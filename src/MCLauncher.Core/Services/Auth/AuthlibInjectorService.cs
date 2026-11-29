@@ -5,10 +5,7 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services.Auth;
 
-/// <summary>
-/// 管理 authlib-injector 的运行时 jar：首次外置登录启动前自动下载并缓存。
-/// 下载源为官方 artifact 与 BMCLAPI 镜像，二者内容一致。
-/// </summary>
+// 首次外置登录前自动下载并缓存 authlib-injector，官方 artifact 与 BMCLAPI 内容一致
 public sealed class AuthlibInjectorService
 {
     private const string LatestUrl = "https://authlib-injector.yushi.moe/artifact/latest.json";
@@ -16,7 +13,7 @@ public sealed class AuthlibInjectorService
     private const int FallbackBuild = 56;
     private const long MinimumJarSize = 100_000;
 
-    /// <summary>latest.json 不可达时使用固定版本的 SHA-256，避免在没有哈希的情况下下载 jar。</summary>
+    // latest.json 拿不到时用固定版本的哈希，不能在没有哈希的情况下下载 jar
     private const string FallbackSha256 =
         "9c7f4343e6c82034958ffb48c14a2cb0c85928be7283103ce17da00c6d5a7b10";
 
@@ -29,7 +26,6 @@ public sealed class AuthlibInjectorService
         _log = log;
     }
 
-    /// <summary>确保 jar 存在并返回绝对路径。</summary>
     public async Task<string> EnsureJarAsync(string cacheDirectory, CancellationToken ct = default)
     {
         var directory = Path.Combine(cacheDirectory, "authlib-injector");
@@ -59,7 +55,6 @@ public sealed class AuthlibInjectorService
 
         if (File.Exists(target))
         {
-            // 上次没下完或被篡改的残片，删掉重来。
             TryDelete(target);
         }
 
@@ -104,7 +99,6 @@ public sealed class AuthlibInjectorService
         return target;
     }
 
-    /// <summary>校验缓存 jar：优先用元数据里的 SHA-256，其次用同目录的 <c>.sha256</c> 旁路文件。</summary>
     private static bool Matches(string path, string? sha256)
     {
         if (!File.Exists(path) || new FileInfo(path).Length < MinimumJarSize)
@@ -142,7 +136,6 @@ public sealed class AuthlibInjectorService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 旁路文件只是缓存加速，写失败不影响本次启动。
         }
     }
 

@@ -1,9 +1,5 @@
 namespace MCLauncher.App;
 
-/// <summary>
-/// 把工作线程上的回调安全地丢回 UI 线程。
-/// Core 层完全不认识 Dispatcher，所有 marshal 都集中在这里做。
-/// </summary>
 public static class UiThread
 {
     public static void Post(Action action)
@@ -23,8 +19,7 @@ public static class UiThread
             return;
         }
 
-        // 用 BeginInvoke 而不是 Invoke：调用方多半是下载/启动的后台线程，
-        // 不能让它等 UI 线程（否则容易出现互相等待）。
+        // 调用方多是下载/启动的后台线程，用 BeginInvoke 免得两边互相等。
         dispatcher.BeginInvoke(action);
     }
 }

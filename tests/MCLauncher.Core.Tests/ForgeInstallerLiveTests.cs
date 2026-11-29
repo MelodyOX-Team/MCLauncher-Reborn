@@ -4,10 +4,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// Forge 处理器流程的真实验证：下载官方安装器、执行处理器、直装自洽实例。
-/// 会访问外网并下载数十 MB，日常按名称过滤时跳过。
-/// </summary>
 [Trait("Category", "Live")]
 public sealed class ForgeInstallerLiveTests
 {
@@ -33,7 +29,7 @@ public sealed class ForgeInstallerLiveTests
             loaderVersion,
             baseVersion,
             VersionRepository.VersionJarPath(temp.Path, instanceId),
-            // 资源对象有 600 MB，本用例只验证处理器与磁盘布局，资源下载由 GameInstallerLiveTests 覆盖。
+            // 资源对象 600 MB，不在这里下
             new InstallOptions { DownloadAssets = false },
             progress: null,
             cts.Token);
@@ -52,7 +48,6 @@ public sealed class ForgeInstallerLiveTests
 
         Assert.True(report.Success, GameInstallerLiveTests.Describe(report));
 
-        // ---- 磁盘布局：只有一个实例目录，且不再生成 .mclauncher 元数据目录 ----
         var versions = Directory.GetDirectories(VersionRepository.VersionsDirectory(temp.Path));
         Assert.Single(versions);
         Assert.Equal(instanceId, Path.GetFileName(versions[0]));
@@ -61,7 +56,6 @@ public sealed class ForgeInstallerLiveTests
         Assert.True(File.Exists(VersionRepository.VersionJsonPath(temp.Path, instanceId)));
         Assert.True(File.Exists(VersionRepository.VersionJarPath(temp.Path, instanceId)));
 
-        // ---- 处理器产物 ----
         var patched = GameInstaller.LibraryFilePath(
             temp.Path, $"net/minecraftforge/forge/1.20.1-{loaderVersion}/forge-1.20.1-{loaderVersion}-client.jar");
         Assert.True(File.Exists(patched), "补丁后的客户端 jar 缺失");

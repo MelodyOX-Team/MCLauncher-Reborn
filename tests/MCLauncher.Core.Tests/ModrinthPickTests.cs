@@ -3,7 +3,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>Modrinth 版本挑选与资源类别映射。</summary>
 public class ModrinthPickTests
 {
     private static ModrinthVersion MakeVersion(

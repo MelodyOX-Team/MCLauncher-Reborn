@@ -1,273 +1,118 @@
-# MCLauncher Reborn
+<div align="center">
+  <img src="docs/icon.png" width="120" alt="MCLauncher Reborn">
+  <h1>MCLauncher Reborn</h1>
+  <p>Minecraft Java 版第三方启动器 · Windows · .NET 10 + WPF</p>
 
-**Minecraft: Java Edition** 第三方启动器，面向 Windows 桌面端，基于 **.NET 10 + WPF（C#）**。
+  <p>
+    <a href="https://github.com/MelodyOX-Team/MCLauncher-Reborn/releases/latest"><img src="https://img.shields.io/github/v/release/MelodyOX-Team/MCLauncher-Reborn?style=flat-square&label=%E7%89%88%E6%9C%AC&color=orange" alt="版本"></a>
+    <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%2F11-0078D4?style=flat-square" alt="平台">
+    <img src="https://img.shields.io/badge/.NET-10.0-512BD4?style=flat-square" alt=".NET">
+    <a href="https://github.com/MelodyOX-Team/MCLauncher-Reborn/releases"><img src="https://img.shields.io/github/downloads/MelodyOX-Team/MCLauncher-Reborn/total?style=flat-square&label=%E4%B8%8B%E8%BD%BD&color=brightgreen" alt="下载量"></a>
+  </p>
+</div>
 
-原「忘却的旋律 Minecraft 启动器」（MCLauncher 5.31）的正统续作：由易语言重构为 C#，并延续原项目的后续更新。界面保留 5.31 的视觉标识——无边框窗口、铺满整窗的背景皮肤、贴角关闭按钮与左下角署名；信息架构扩展为「左侧导航 + 右侧内容区」的多页面布局。
+最初那个「忘却的旋律 Minecraft 启动器」（5.31）是易语言写的。这个项目把它整个重写成了 C#，界面还是老样子：无边框窗口、整窗背景图、贴角的窗口按钮、左下角署名。
 
-> **当前版本 6.0.0.1（Reborn）· 开发收尾阶段**
->
-> 主要功能已全部接入界面，核心链路「下载 → 校验 → 安装 → 启动 → 登录 → 加载器 → 联机」已打通，核心逻辑有自动化测试覆盖。目前正在做稳定性、兼容性与界面细节打磨；尚未提供安装包与代码签名，发布形式为单文件 exe，新版本由启动器自行下载、替换并重启。
+> 当前版本 6.0.0.3，还在收尾。没有安装包也没有代码签名，只发单文件 exe，更新由启动器自己下载、替换、重启。
 
-![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4)
-![框架](https://img.shields.io/badge/.NET-10.0-512BD4)
-![版本](https://img.shields.io/badge/version-6.0.0.1-orange)
+## 现在能干什么
 
----
-
-## 功能
-
-### 页面一览
-
-| 页面 | 主要能力 |
-|---|---|
-| **首页** | 当前账号与实例、启动游戏、更新游戏、打开目录；启动后显示进度与实时输出，检测到游戏主窗口后自动收起；崩溃时弹出全屏分析覆盖层 |
-| **账号** | 离线、微软（正版）、外置登录三种账号；表格展示头像 / 游戏 ID / Xbox 用户名 / 类型 / 当前标记；支持设为当前与删除，微软账号支持皮肤个性化 |
-| **实例列表** | 多游戏目录管理；安装原版与 Forge / NeoForge / Fabric / Quilt；本地或链接安装整合包；启动、管理、打开目录、校验补全、删除、设为当前 |
-| **实例管理** | 模组、资源包、光影包、世界、原理图、服务器的管理；在线检索下载、启用 / 禁用、导入 / 删除、更新与备份；独立的游戏设置与引擎管理 |
-| **联机** | 好友直连、樱花穿透、陶瓦联机三种方式，以及按地址直接加入；支持自动启动对应实例进服 |
-| **启动日志** | 实时查看游戏输出、退出码与崩溃报告 |
-| **设置** | 游戏目录、下载源、下载线程、背景图、Java、内存、游戏窗口、快速游玩、运行路径、环境变量、进程优先级、启动器可见性、自定义命令、版本隔离与配置位置 |
-
-### 启动与安装
-
-- **原版安装**：从官方版本清单安装，支持正式版、快照与远古版本；自动下载客户端、依赖库、资源文件与 natives。
-- **加载器**：Forge / NeoForge 自行实现官方 installer 的 processors 流程；Fabric / Quilt 通过官方元数据安装。安装完成后合并为单个自洽实例，卸载时还原为继承原版并保留 mods、存档等用户数据。
-- **整合包**：支持本地文件与下载链接，识别 MCBBS、MultiMC / Prism、Modrinth、CurseForge 等格式；安装时创建独立实例，不影响当前实例。
-- **校验补全**：按版本 JSON 检查缺失或损坏的文件并重新下载。
-- **版本隔离**：每个实例可独立存放 mods、存档与配置；可在全局与实例两级设置。
-- **启动参数**：自动匹配 Java，支持内存、JVM 参数、游戏参数、窗口类型与尺寸；首次启动按主显示器分辨率选择窗口大小，之后可在设置中调整。
-- **进程与启动行为**：可设置游戏运行路径、额外环境变量、进程优先级、启动器可见性（保持 / 隐藏 / 退出 / 隐藏后重新打开），以及包装命令、启动前与结束后命令。跳过完整性检查可在文件齐全时加快启动。
-- **Java 运行时**：自动探测本机 Java，可在设置页从列表直接选用；没有符合版本要求的 64 位 Java 时，启动或安装加载器会自动从 Azul 下载对应的 Zulu JDK（SHA-256 校验后解压），已有可用版本时不会重复下载。
-- **首次使用**：内置初始化引导，逐步完成账号、Java 与内存设置。
-
-### 资源与实例
-
-- **实例管理**：模组、资源包、光影包、世界、原理图与服务器六类内容管理，支持启用 / 禁用、导入、删除、检查更新与备份。
-- **在线资源**：默认使用 Modrinth，可切换 CurseForge；支持按游戏版本与加载器筛选、查看前置依赖并安装。世界存档仅通过 CurseForge 检索。
-- **服务器管理**：直接读写实例的 `servers.dat`，与游戏内多人游戏列表互通，可添加、删除、排序并一键启动进服。
-- **引擎管理**：查看并安装 / 卸载 Forge、NeoForge、Fabric、Quilt；安装基于当前实例创建新实例，不修改原实例。
-- **下载调度**：所有文件统一进入下载队列，实时显示整体进度与网速；失败自动切换候选源，支持断点续传与哈希校验。
-
-### 账号
-
-- **离线账号**：无需密码，UUID 按协议从玩家名派生；头像按 UUID 从内置默认皮肤中选取。
-- **微软账号**：OAuth 2.0 设备码流程，打开验证页前自动复制验证码；优先加载真实皮肤，失败时回退默认头像。
-- **外置登录**：基于 authlib-injector，默认内置 LittleSkin；启动前自动校验令牌，失效时自动续期。
-- 账号列表采用表格布局，双击可设为当前账号；微软账号支持皮肤个性化。
-
-### 联机
-
-- **好友直连**：从游戏日志自动识别「对局域网开放」端口，提供公网 IPv6 / 公网 IPv4 / 局域网地址；可选 UPnP 映射，生成 24 小时有效的邀请码。好友粘贴邀请码后自动匹配同版本实例并进服。
-- **樱花穿透**：自动下载官方 frpc 客户端，也可在界面里手动「下载 / 校验 frpc」；填写访问密钥与隧道 ID 后建立隧道，从日志解析远程地址并展示运行状态与日志。
-- **陶瓦联机**：下载官方工具并按包与可执行文件双重 SHA-256 校验，支持创建房间、输入房间码加入；工具下载过程不会阻断界面。
-- **按地址加入**：可直接填写服务器地址进服；进服前写入对应实例的 `servers.dat`。
-- **快速游玩**：可在设置中选择直接进入多人服务器、单人存档或 Realms；1.20 及以上使用原版快速游玩参数，旧版本的多人服务器退回 `--server` / `--port`；IPv6 地址自动添加方括号。
-
-### 界面与体验
-
-- **启动页**：启动时显示小加载窗，并行预取公告、更新检查与网络背景图，可随时点「跳过」直接进入主界面；状态文案按实际剩余阶段刷新。
-- **自动更新**：发现新版本时在右上角滑出更新抽屉（5 秒后自动收回为边缘小方块）；点击正文即下载并校验 SHA-256，替换当前 exe 后重启，下次启动自动清理旧文件。
-- **背景图**：默认底图、`bgskin` 目录随机图、自定义图片 / 目录、网络图片 URL 四种来源。
-- **无边框窗口**：支持拖动与缩放，默认 720×450，可拉大为多页面完整布局。
-- **崩溃分析**：游戏异常退出时优先读取本次启动新生成的 `crash-reports`，给出可能原因与处理建议，并提供查看日志、打开目录、重新启动等操作。
-- **下载网速**：所有下载进度条实时显示当前网速，无速度时自动隐藏。
-- **便携配置**：设置、账号与日志统一保存在启动器目录下的 `mclcfg`，替换 exe 升级时可原样保留。
-
----
-
-## 当前开发阶段
-
-### 已完成
-
-- 版本安装、文件校验、Java 探测与自动补全、启动参数与进程管理
-- Forge / NeoForge / Fabric / Quilt 安装与卸载
-- 实例管理、资源管理、整合包导入、服务器管理
-- 离线 / 微软 / 外置登录完整链路
-- Modrinth / CurseForge 资源检索与下载
+- 装原版和 Forge / NeoForge / Fabric / Quilt。装完就是一个自洽实例，不会在 versions 里留一个原版基底目录
+- 装整合包：本地文件、下载链接、CurseForge / Modrinth 在线浏览都行；认得 MCBBS、MultiMC、Modrinth、CurseForge 这几种结构
+- 实例隔离、补全缺失文件、改内存和 Java、设窗口大小、快速游玩
+- 管理模组、资源包、光影、世界、原理图、服务器；文件直接拖进窗口也能装
+- 离线 / 微软 / 外置登录，外置登录走 authlib-injector
 - 好友直连、樱花穿透、陶瓦联机
-- 崩溃检测与崩溃分析覆盖层
-- 启动页预取与启动器自动更新（下载校验、自我替换、重启）
-- xUnit 自动化测试；联网用例单独标记为 `Live`
+- 启动器自己检查更新、下载、替换、重启
+- 游戏崩了会去读 crash-report，给个大概原因
 
-### 尚未完成
+其他的界面上都能看到，就不一条条列了。
 
-- 安装包与代码签名（当前只提供单文件 exe）
-- 高 DPI、多显示器与更多系统版本的兼容性回归
-- 更多整合包格式、加载器组合与服务器的实际兼容性验证
-- 界面细节打磨与文档补全
+## 跑起来
 
-### 已知限制
+运行需要 Windows 10 1809+ 或 Windows 11，x64 / arm64 都行。发的是自包含单文件，不用另装 .NET。
 
-- 仅支持 Windows 10 1809+ / Windows 11，x64 与 arm64。
-- 微软正版登录需要构建时写入自己的 Azure 应用客户端 ID，并通过 Mojang AppID 审核；审核通过前可使用离线或外置登录。
-- 好友直连需要先在游戏内选择「对局域网开放」；樱花穿透需要自备访问密钥与隧道；陶瓦联机需要联网下载官方工具。
-- 部分镜像源在特定网络环境下可能不可达，启动器会自动回退官方源。
-- 单文件 exe 体积约 65 MB，首次启动需要解压运行时，可能比后续启动略慢。
-
----
-
-## 环境要求
-
-- **运行**：Windows 10 1809+ / Windows 11，x64 或 arm64。单文件发布为自包含程序，无需安装 .NET 运行时。
-- **构建**：.NET 10 SDK、Windows 10 / 11。
-- **游戏**：对应版本所需的 JDK。启动器会自动探测已安装的 Java；缺少合适版本时会自动下载 Zulu JDK。1.17+ 需要 Java 17，1.20.5+ 需要 Java 21。
-
----
-
-## 构建与运行
+构建需要 .NET 10 SDK：
 
 ```powershell
 git clone https://github.com/MelodyOX-Team/MCLauncher-Reborn.git
 cd MCLauncher-Reborn
-
-# 构建
-dotnet build MCLauncher-reborn.slnx -c Debug
-
-# 运行
+dotnet build MCLauncher-reborn.slnx
 dotnet run --project src/MCLauncher.App
 ```
 
-可执行文件：`src/MCLauncher.App/bin/Debug/net10.0-windows/MCLauncher-Reborn.exe`
-
-### 发布单文件
+发布单文件：
 
 ```powershell
 dotnet publish src\MCLauncher.App\MCLauncher.App.csproj -c Release -p:PublishProfile=FolderProfile
 ```
 
-输出：`artifacts/publish/win-x64/MCLauncher-Reborn.exe`。发布配置为自包含、单文件、压缩，并包含 WPF 原生库；WPF 不支持裁剪，已关闭 `PublishTrimmed`。
+输出在 `artifacts/publish/win-x64/MCLauncher-Reborn.exe`。
 
-### 测试
+测试：
 
 ```powershell
-# 仅运行不联网的用例（默认）
 dotnet test tests/MCLauncher.Core.Tests --filter "Category!=Live"
-
-# 需要验证真实网络与下载链路时
 dotnet test tests/MCLauncher.Core.Tests --filter "Category=Live"
 ```
 
----
+后者要真联网，会慢一些。
 
-## 首次使用
+## 第一次用
 
-1. 首次启动会进入初始化引导，添加账号并确认内存与 Java 设置。
-2. 打开「设置」，确认已探测到合适的 Java；需要时可手动指定 `javaw.exe`，或直接点击列表中的运行时；缺少合适版本时启动会自动安装 Zulu JDK。
-3. 进入「实例列表」，点击「安装新游戏」，选择 Minecraft 版本与可选的模组加载器。
-4. 回到「首页」，选择实例后点击「启动游戏」。
-5. 需要正版账号时，到「账号」页登录；只想本地游玩时使用离线账号即可。
+1. 启动后跟着初始化向导走一遍，加账号、确认 Java 和内存。
+2. 去「实例列表」装游戏，要加载器就一起勾上。
+3. 回首页点启动。
 
-游戏目录默认为启动器同级的 `.minecraft`，可在设置中追加其他游戏目录。启动器启动时会自动创建缺失的游戏目录。
+游戏目录默认在启动器旁边的 `.minecraft`，设置里可以追加别的目录。
 
----
+## 微软登录
 
-## 微软正版登录
+用的是 OAuth 2.0 设备码流程，仓库里不带客户端 ID。要登录正版得自己注册一个 Azure 应用：
 
-启动器使用 **OAuth 2.0 设备码流程（Device Code Flow）**，不包含内置凭据，也不需要注册回调地址。需要构建者自己注册 Azure 应用：
+- 账户类型要包含个人 Microsoft 账户
+- 「允许公共客户端流」打开
+- 把客户端 ID 填进 `src/MCLauncher.Core/Secrets/LocalSecrets.cs`，或者设环境变量 `MCLR_MS_CLIENT_ID`
 
-1. **Azure 门户 → 应用注册 → 新注册**
-   - 「支持的账户类型」必须包含 **个人 Microsoft 账户**
-2. **身份验证 → 高级设置**
-   - 「允许公共客户端流」设为 **是**（设备码流程必需）
-3. 把「应用程序(客户端) ID」写入本机私有凭据文件（见下文），或通过环境变量提供。
+登录时启动器会申请一个短码并自动复制，然后打开微软的验证页。别往地址后面拼 `?otc=`，微软会把这种走法当成第一方应用，第三方应用过不去，只能手动粘贴短码。
 
-登录流程：启动器申请一次性短码并自动复制，随后打开微软验证页；粘贴短码并完成授权后，启动器在后台轮询令牌端点并自动登录。若浏览器未自动打开，可手动打开验证页。
+另外一个绕不开的限制：Mojang 对新的 Java 版服务 API 应用实行白名单，没通过审核时调用 `login_with_xbox` 会直接 403。申请入口是 <https://aka.ms/mce-reviewappid>，表单里的应用名别带 Mojang、Minecraft、Microsoft 这类词。审核没过之前，离线账号和外置登录都能正常用。
 
-> **不要给登录地址附加 `?otc=<短码>`**。微软会把这条免输入路径当作第一方应用授权处理，普通第三方应用会被拒绝，页面会报 `first party application ... invalid_request`。只能手动粘贴短码。
+## 配置和凭据
 
-### Mojang AppID 审核
+整个启动器是绿色版，东西都在自己的目录里：
 
-Mojang 对访问 Java 版游戏服务 API 的新应用实行允许清单制度。未通过审核的应用调用 `api.minecraftservices.com/authentication/login_with_xbox` 会被直接拒绝（HTTP 403，`Invalid app registration`）。
+- `mclcfg/settings.json`：设置、账号、实例覆盖项
+- `mclcfg/logs/launcher-<日期>.log`：运行日志
+- `.minecraft`：默认游戏目录
+- `src/MCLauncher.Core/Secrets/LocalSecrets.cs`：本机凭据，已经在 .gitignore 里
 
-- 提交入口：<https://aka.ms/mce-reviewappid>
-- 审核每周进行一次，重复提交不会加快
-- 表单中的应用名称不得包含 Mojang、Minecraft、Microsoft、Live、Xbox、Discord、Hypixel 等关键词
-- 已有的成熟启动器属于历史保留豁免，不能作为「新应用无需申请」的依据
+凭据读取顺序是 settings.json → 环境变量 → LocalSecrets。环境变量名是 `MCLR_MS_CLIENT_ID` 和 `MCLR_CURSEFORGE_API_KEY`。同目录有个 `LocalSecrets.example.cs` 可以照着填。
 
-审核通过前，离线账号与外置登录可正常使用。
+## 实现上的一些坑
 
----
+- 下载源按文件类型分别映射官方和 BMCLAPI，失败自动换源；断点续传只认 206，服务端返回 200 就丢弃重下
+- Forge / NeoForge 没有去跑 installer 的 `--installClient`，而是自己解析 install_profile、自己跑 processors
+- 合并 inheritsFrom 时，libraries 是子在前父在后，arguments 反过来；继承成环会直接报错
+- 1.7 及更早的资源索引是 virtual / map_to_resources，得真的把目录展开，不然贴图全丢
+- 离线 UUID 是 `MD5("OfflinePlayer:" + name)`，版本位和变体位要按协议改，不然皮肤和统计会出问题
 
-## 配置与凭据
+## 已知问题
 
-| 内容 | 位置 |
-|---|---|
-| 设置、账号、实例信息 | `<启动器目录>\mclcfg\settings.json` |
-| 运行日志 | `<启动器目录>\mclcfg\logs\launcher-<日期>.log` |
-| 游戏目录 | 默认 `<启动器目录>\.minecraft` |
-| 本机私有凭据 | `src\MCLauncher.Core\Secrets\LocalSecrets.cs`（已被 `.gitignore` 排除） |
-
-设置与数据都保存在启动器目录下，属于便携式布局；升级时替换 exe 即可保留配置。
-
-凭据解析优先级（高 → 低）：
-
-```
-settings.json > 环境变量 > 代码内 LocalSecrets
-```
-
-- `MCLR_MS_CLIENT_ID`、`MCLR_CURSEFORGE_API_KEY` 可用于环境变量
-- `LocalSecrets.cs` 用于本地开发时写入默认值，**严禁提交**
-- 模板见同目录 `LocalSecrets.example.cs`；首次构建缺少真实文件时会自动复制模板，此时值为空
-
----
-
-## 项目结构
-
-```
-MCLauncher-reborn/
-├─ MCLauncher-reborn.slnx
-├─ src/
-│  ├─ MCLauncher.Core/          # 纯业务逻辑（net10.0，不引用任何 UI 框架）
-│  │  ├─ Abstractions/          # 日志、配置存储、服务容器
-│  │  ├─ Models/                # 版本 JSON、库、规则、账号、实例等模型
-│  │  ├─ Network/               # 多源下载、断点续传、校验、镜像映射、下载队列
-│  │  ├─ Services/              # 安装、启动、Java、实例、加载器、资源、整合包、服务器
-│  │  │  └─ Auth/               # 微软设备码与外置登录
-│  │  ├─ Connect/               # 好友直连、TCP 转发、UPnP、樱花穿透、陶瓦联机
-│  │  ├─ Utils/                 # 路径、哈希、归档、NBT、版本号、窗口尺寸
-│  │  └─ Logging/
-│  └─ MCLauncher.App/           # WPF 界面（net10.0-windows）
-│     ├─ Shell/                 # 无边框窗口、导航、页面工厂
-│     ├─ Views/                 # 页面与弹窗
-│     ├─ ViewModels/            # MVVM（手写，无第三方 MVVM 框架）
-│     ├─ Themes/
-│     └─ Assets/
-└─ tests/
-   └─ MCLauncher.Core.Tests/    # xUnit；Live 测试需显式筛选
-```
-
-`Core` 与 `App` 拆成两个工程，用编译期约束保证业务层不依赖 WPF，便于复用到 CLI、测试或其他前端。
-
----
-
-## 实现要点
-
-- **多源下载**：官方源与镜像源按 URL 类型分别映射；失败自动切换候选源，Modrinth 请求失败时回退镜像。
-- **Java 补全**：通过 Azul Metadata API 查询 Community Availability 的 Zulu JDK，按 SHA-256 与解压后探测双重确认；运行时存放在 `mclcfg\java`，无需用户手动配置。
-- **断点续传**：`.part` 文件严格校验 `206 + Content-Length + ETag`，服务端返回 200 时丢弃重下。
-- **版本合并**：处理 `inheritsFrom` 时保持库与参数顺序，并检测循环继承。
-- **natives**：按架构优先匹配分类器（`natives-windows-arm64` → `-64` → 通用），解压后排除 `META-INF`。
-- **远古资源**：`virtual` / `map_to_resources` 索引会展开到对应目录，避免 1.7 及更早版本贴图丢失。
-- **进程启动**：使用 `ProcessStartInfo.ArgumentList` 逐项传参，避免 Windows 引号拼接问题；启动日志实时接管。
-- **实例合并**：加载器安装后解析继承链并合并为单目录实例，`jar` 指向自身；卸载时还原为仅继承原版的薄配置。
-- **崩溃分析**：优先读取本次启动后新生成的 `crash-reports/crash-*.txt`，失败时回退游戏标准输出。
-- **离线 UUID**：`MD5("OfflinePlayer:" + name)` 按协议设置版本位与变体位。
-
----
+- 只支持 Windows
+- 没有安装包，也没签名
+- 个别网络下部分镜像不通，会自动回退官方源
+- 单文件 exe 大概 65 MB，第一次启动要解压运行时，会比后面几次慢
 
 ## 免责声明
 
-- 本项目为**非官方**第三方启动器，与 Mojang Studios、Microsoft 没有任何隶属或背书关系。
-- 本项目**不包含** Minecraft 游戏本体、资源文件或任何 Mojang 资产，下载内容均来自官方或公开镜像；使用前请自行购买正版。
-- 「Minecraft」是 Mojang Studios 的商标。本项目名称仅用于说明用途。
-- 使用本启动器造成的任何账号、数据或游戏问题，由使用者自行承担。
+非官方项目，和 Mojang Studios、Microsoft 没有隶属、授权或认可关系。仓库不包含游戏本体、资源文件或任何 Mojang 资产；启动器只从官方或第三方公开镜像获取文件，版权归各自权利人所有。请先通过官方渠道购买正版并遵守最终用户许可协议，第三方镜像的内容和可用性由提供方负责。
 
----
+因为使用本启动器造成的账号、数据或游戏问题，只能自己承担。
 
 ## 致谢
 
-- **Terracotta（陶瓦联机）**：运行时仅下载并调用其官方二进制（AGPL-3.0），不修改、不重打包、不内置其代码。
-- **SakuraFrp**：运行时下载官方 frpc 客户端，凭据由用户自备。
-- **authlib-injector**：外置登录的注入组件，启动前按官方源下载，失败时回退镜像。
-- **Modrinth / CurseForge**：资源检索与下载的公开 API。
-
+- Terracotta（陶瓦联机）：运行时只下载调用官方二进制，不内置也不重打包
+- SakuraFrp：调用官方 frpc 客户端
+- authlib-injector：外置登录的注入组件
+- Modrinth、CurseForge：资源检索和下载用的公开 API

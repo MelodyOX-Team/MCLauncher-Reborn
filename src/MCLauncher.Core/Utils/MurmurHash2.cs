@@ -4,21 +4,14 @@ using System.IO;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// MurmurHash2（32 位）及其 CurseForge 文件指纹变体。
-/// <para>
-/// CurseForge 的指纹规则是：把文件里所有空白字节（0x09 / 0x0A / 0x0D / 0x20）剔除，
-/// 再对剩余内容做 seed=1 的 MurmurHash2。这里分两遍读文件：第一遍统计长度，第二遍流式计算，
-/// 避免把几十 MB 的 jar 整个读进内存。
-/// </para>
-/// </summary>
+// CurseForge 指纹：先剔掉所有空白字节（09/0A/0D/20），再对剩余内容做 seed=1 的 MurmurHash2。
+// 分两遍读文件（先数长度再流过），不把几十 MB 的 jar 整个读进内存。
 public static class MurmurHash2
 {
     private const uint M = 0x5bd1e995;
     private const int R = 24;
     private const uint DefaultSeed = 1;
 
-    /// <summary>标准 MurmurHash2 32 位哈希。</summary>
     public static uint Hash32(ReadOnlySpan<byte> data, uint seed = DefaultSeed)
     {
         var h = seed ^ (uint)data.Length;
@@ -56,7 +49,6 @@ public static class MurmurHash2
         return h;
     }
 
-    /// <summary>计算 CurseForge 文件指纹；文件读不到时抛出 IO 异常，由调用方决定是否跳过。</summary>
     public static uint ComputeFileFingerprint(string filePath)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);

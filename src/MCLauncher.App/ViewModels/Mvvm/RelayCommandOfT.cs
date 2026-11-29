@@ -2,7 +2,6 @@ using System.Windows.Input;
 
 namespace MCLauncher.App.ViewModels.Mvvm;
 
-/// <summary>泛型同步命令，省掉到处写装箱/拆箱。</summary>
 public sealed class RelayCommand<T> : ICommand
 {
     private readonly Action<T?> _execute;

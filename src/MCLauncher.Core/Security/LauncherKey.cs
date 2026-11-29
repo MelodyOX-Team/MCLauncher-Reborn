@@ -1,10 +1,6 @@
 namespace MCLauncher.Core.Security;
 
-/// <summary>
-/// 启动器固定密钥：账号数据必须先过这一层，再交给本机密钥包装。
-/// 密钥不直接以明文常量出现——拆成三段混淆份额，运行时按位异或还原，
-/// 提高逆向时直接从字符串/常量表拿到完整密钥的门槛（属于防呆，不是强安全边界）。
-/// </summary>
+// 拆成三段异或还原，只是提高逆向门槛的防呆，不是安全边界。
 internal static class LauncherKey
 {
     private static readonly byte[] ShareA =

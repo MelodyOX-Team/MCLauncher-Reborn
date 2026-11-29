@@ -3,10 +3,7 @@ using System.Security.Cryptography;
 
 namespace MCLauncher.Core.Security;
 
-/// <summary>
-/// TPM 2.0 机器密钥（Windows Platform Crypto Provider）：
-/// 密钥持久化在 TPM 中，只有同一块 TPM 才能解密。创建或打开失败时返回 null，由调用方降级到 DPAPI。
-/// </summary>
+// 密钥存在 TPM 里，只有同一块 TPM 能解。创建/打开失败返回 null，调用方降级到 DPAPI。
 internal sealed class TpmMachineKey : IDisposable
 {
     private const string ProviderName = "Microsoft Platform Crypto Provider";
@@ -25,11 +22,7 @@ internal sealed class TpmMachineKey : IDisposable
         _key = key;
     }
 
-    /// <summary>
-    /// 只打开已存在的 TPM 持久化密钥，不创建。
-    /// 解密旧文件时用这个：如果密钥已被清除，必须如实失败，
-    /// 而不是新建一把永远解不开旧数据的密钥。
-    /// </summary>
+    // 只开已存在的密钥。密钥被清掉时必须如实失败，不能新建一把永远解不开旧数据的。
     public static TpmMachineKey? TryOpenExisting(string keyName)
     {
         if (!OperatingSystem.IsWindows())
@@ -58,7 +51,6 @@ internal sealed class TpmMachineKey : IDisposable
         }
     }
 
-    /// <summary>打开（不存在时创建）一个 TPM 持久化 RSA-2048 密钥；任何失败都返回 null。</summary>
     public static TpmMachineKey? TryOpen(string keyName)
     {
         var existing = TryOpenExisting(keyName);
@@ -86,9 +78,8 @@ internal sealed class TpmMachineKey : IDisposable
                 return null;
             }
 
-            // 长度尽力设置为 2048；不要设置 KeyUsage：部分固件（如 Intel PTT）不支持
-            // 创建时设置该属性（0x80090029 NTE_NOT_SUPPORTED），而默认创建的 RSA 密钥本来就允许解密。
-            // 密钥是否真的可用由 MachineKey.Wrap 的「加密后回解验证」兜底，此处宽松即可。
+            // 别设 KeyUsage：部分固件（如 Intel PTT）创建时设会报 0x80090029，默认 RSA 密钥本来就能解密。
+            // 是否真能用由 MachineKey.Wrap 的回解验证兜底。
             SetDwordProperty(key, LengthProperty, 2048);
 
             if (NCryptFinalizeKey(key, 0) != 0)
@@ -107,7 +98,6 @@ internal sealed class TpmMachineKey : IDisposable
         }
     }
 
-    /// <summary>删除 TPM 中的持久化密钥（释放本机密钥）；不存在或本机无 TPM 时返回 false。</summary>
     public static bool Delete(string keyName)
     {
         if (!OperatingSystem.IsWindows())
@@ -149,7 +139,6 @@ internal sealed class TpmMachineKey : IDisposable
         }
     }
 
-    /// <summary>用 TPM 密钥的公开部分做 RSA-OAEP(SHA-256) 加密。</summary>
     public byte[] Wrap(byte[] data)
     {
         var parameters = ExportPublicParameters();
@@ -158,10 +147,7 @@ internal sealed class TpmMachineKey : IDisposable
         return rsa.Encrypt(data, RSAEncryptionPadding.OaepSHA256);
     }
 
-    /// <summary>
-    /// 用 TPM 内的私钥做 RSA-OAEP 解密。优先 OAEP-SHA256，少数 TPM 固件只实现了 OAEP-SHA1，
-    /// 失败时自动退回。解密走 NCryptDecrypt，与创建/打开同一套 API，结构体用 Unicode 封送。
-    /// </summary>
+    // 先试 OAEP-SHA256，少数固件只实现了 SHA1，失败再退回。
     public byte[] Unwrap(byte[] data)
     {
         var status = TryDecrypt(data, "SHA256", out var result);
@@ -170,7 +156,6 @@ internal sealed class TpmMachineKey : IDisposable
             return result;
         }
 
-        // 部分固件只支持 OAEP-SHA1。
         status = TryDecrypt(data, "SHA1", out result);
         if (status != 0)
         {
@@ -289,7 +274,7 @@ internal sealed class TpmMachineKey : IDisposable
     [DllImport("ncrypt.dll")]
     private static extern int NCryptFreeObject(IntPtr hObject);
 
-    /// <summary>OAEP padding 结构体；pszAlgId 用 Unicode 封送，由运行时管理字符串生命周期。</summary>
+    // OAEP padding 结构体，pszAlgId 传 Unicode 字符串。
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct BcryptOaepPaddingInfo
     {

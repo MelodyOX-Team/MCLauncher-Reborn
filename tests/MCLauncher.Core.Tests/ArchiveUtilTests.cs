@@ -105,7 +105,7 @@ public sealed class ArchiveUtilTests
 
         var dest = temp.File("out");
 
-        // 预先在目标路径建同名目录，写文件必然失败，模拟安全软件拦截 DLL 落盘。
+        // 建同名目录让写入失败，模拟安全软件拦截 DLL 落盘
         Directory.CreateDirectory(Path.Combine(dest, "bin", "msvcp140.dll"));
 
         var blocked = ArchiveUtil.ExtractZipSkippingBlocked(zip, dest);

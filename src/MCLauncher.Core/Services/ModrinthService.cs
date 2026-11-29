@@ -8,14 +8,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// Modrinth 检索与文件挑选。
-/// <para>
-/// 使用 v2 接口，无需 API Key；请求必须带可识别的 User-Agent。
-/// 搜索用 facets 过滤项目类型、游戏版本与加载器，版本接口按加载器筛选后
-/// 由 <see cref="PickBestFile"/> 选出正式版优先的最新文件。
-/// </para>
-/// </summary>
 public sealed class ModrinthService
 {
     private const string BaseUrl = "https://api.modrinth.com/v2";
@@ -36,12 +28,10 @@ public sealed class ModrinthService
         _log = log;
     }
 
-    /// <summary>Modrinth 是否提供该类资源（世界存档只有 CurseForge）。</summary>
     public static bool SupportsDownload(ResourceKind kind) =>
         kind is ResourceKind.Mod or ResourceKind.ResourcePack or ResourceKind.ShaderPack
             or ResourceKind.Modpack;
 
-    /// <summary>资源类别对应的 Modrinth project_type。</summary>
     public static string? ProjectTypeFor(ResourceKind kind) => kind switch
     {
         ResourceKind.Mod => "mod",
@@ -51,7 +41,6 @@ public sealed class ModrinthService
         _ => null,
     };
 
-    /// <summary>把实例的加载器名转成 Modrinth 的 loader 值。</summary>
     public static string? NormalizeLoader(string? loaderName) => loaderName?.Trim().ToLowerInvariant() switch
     {
         "forge" => "forge",
@@ -61,13 +50,13 @@ public sealed class ModrinthService
         _ => null,
     };
 
-    /// <summary>按名称检索项目。</summary>
     public async Task<ModrinthSearchPage> SearchAsync(
         ResourceKind kind,
         string? search,
         string? gameVersion,
         string sortIndex,
         string? loaderName,
+        IReadOnlyList<IReadOnlyList<string>>? filterFacets,
         int pageIndex,
         int pageSize,
         CancellationToken ct)
@@ -87,6 +76,18 @@ public sealed class ModrinthService
         if (loader is not null)
         {
             facets.Add(new[] { "categories:" + loader });
+        }
+
+        // 每组内部是 OR，组与组之间是 AND，和 Modrinth 网页的筛选一致
+        if (filterFacets is not null)
+        {
+            foreach (var group in filterFacets)
+            {
+                if (group.Count > 0)
+                {
+                    facets.Add(group.ToArray());
+                }
+            }
         }
 
         var parameters = new List<string>
@@ -114,7 +115,6 @@ public sealed class ModrinthService
         };
     }
 
-    /// <summary>获取项目在某个游戏版本 / 加载器下的全部版本（按发布时间倒序）。</summary>
     public async Task<IReadOnlyList<ModrinthVersion>> GetVersionsAsync(
         string projectId,
         ResourceKind kind,
@@ -153,7 +153,6 @@ public sealed class ModrinthService
                 .ToList();
     }
 
-    /// <summary>查询并挑选项目当前最合适的文件。</summary>
     public async Task<ResourceFile?> PickFileAsync(
         string projectId,
         ResourceKind kind,
@@ -166,10 +165,6 @@ public sealed class ModrinthService
         return PickBestFile(versions, kind, loaderName);
     }
 
-    /// <summary>
-    /// 用 SHA-1 批量反查本地文件对应的 Modrinth 版本（更新检查用）。
-    /// 返回 <c>sha1 → 版本</c>；没有命中的文件不会出现在结果里。
-    /// </summary>
     public async Task<IReadOnlyDictionary<string, ModrinthVersion>> MatchHashesAsync(
         IReadOnlyCollection<string> hashes,
         CancellationToken ct)
@@ -206,7 +201,6 @@ public sealed class ModrinthService
         return result;
     }
 
-    /// <summary>获取项目详情（详情页头部使用）。</summary>
     public async Task<ResourceProjectSummary> GetProjectAsync(string idOrSlug, CancellationToken ct)
     {
         var json = await SendAsync(
@@ -220,7 +214,6 @@ public sealed class ModrinthService
         return ToSummary(dto);
     }
 
-    /// <summary>批量获取项目摘要（一次解析一个版本的全部前置内容）。</summary>
     public async Task<IReadOnlyList<ResourceProjectSummary>> GetProjectsAsync(
         IReadOnlyCollection<string> ids,
         CancellationToken ct)
@@ -230,20 +223,32 @@ public sealed class ModrinthService
             return Array.Empty<ResourceProjectSummary>();
         }
 
-        // 批量接口只支持 GET + ids（JSON 数组），POST 会 404。
-        var query = Uri.EscapeDataString(JsonSerializer.Serialize(ids, JsonUtil.Options));
-        var json = await SendAsync($"{BaseUrl}/projects?ids={query}", ct)
-            .ConfigureAwait(false);
+        // 本地实例可能装了几百个模组，分批请求，别把 URL 撑爆
+        const int batchSize = 50;
+        var idList = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var result = new List<ResourceProjectSummary>(idList.Count);
 
-        var response = JsonUtil.Deserialize<List<ProjectDto>>(json);
-        return response is null
-            ? Array.Empty<ResourceProjectSummary>()
-            : response.Select(ToSummary).ToList();
+        for (var offset = 0; offset < idList.Count; offset += batchSize)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var batch = idList.Skip(offset).Take(batchSize).ToList();
+
+            // 批量接口只认 GET + ids，POST 会 404
+            var query = Uri.EscapeDataString(JsonSerializer.Serialize(batch, JsonUtil.Options));
+            var json = await SendAsync($"{BaseUrl}/projects?ids={query}", ct)
+                .ConfigureAwait(false);
+
+            var response = JsonUtil.Deserialize<List<ProjectDto>>(json);
+            if (response is not null)
+            {
+                result.AddRange(response.Select(ToSummary));
+            }
+        }
+
+        return result;
     }
 
-    /// <summary>
-    /// 获取项目全部版本的下载信息（不做游戏版本 / 加载器过滤，交给界面按实例推荐分组）。
-    /// </summary>
     public async Task<IReadOnlyList<ResourceVersionInfo>> GetVersionInfosAsync(
         string projectId,
         ResourceKind kind,
@@ -286,9 +291,6 @@ public sealed class ModrinthService
         return result;
     }
 
-    /// <summary>
-    /// 从版本列表里挑文件：加载器匹配优先、正式版优先，再按发布时间取最新。
-    /// </summary>
     public static ResourceFile? PickBestFile(
         IReadOnlyList<ModrinthVersion> versions,
         ResourceKind kind,
@@ -298,7 +300,6 @@ public sealed class ModrinthService
         return version is null ? null : ToResourceFile(version, kind);
     }
 
-    /// <summary>挑出最合适的版本对象（更新检查还需要它的发布时间和 id 做比较）。</summary>
     public static ModrinthVersion? PickBestVersion(
         IReadOnlyList<ModrinthVersion> versions,
         ResourceKind kind,
@@ -343,7 +344,6 @@ public sealed class ModrinthService
                ?? ordered[0];
     }
 
-    /// <summary>把版本里合适的文件转成下载服务通用的文件描述。</summary>
     public static ResourceFile? ToResourceFile(ModrinthVersion version, ResourceKind kind)
     {
         var file = PickFile(version, kind);
@@ -358,8 +358,6 @@ public sealed class ModrinthService
                 FileLength = file.Size,
             };
     }
-
-    // ---------------------------------------------------------------- 请求
 
     private async Task<string> SendAsync(
         string url,
@@ -412,8 +410,6 @@ public sealed class ModrinthService
 
         throw new InvalidOperationException(hint, lastError);
     }
-
-    // ---------------------------------------------------------------- 映射
 
     private static ModrinthProject ToProject(HitDto hit) => new()
     {
@@ -479,8 +475,7 @@ public sealed class ModrinthService
         };
     }
 
-    /// <summary>把版本里的依赖压成「必需 / 可选」两类，同一项目出现多次时以必修为准。</summary>
-    private static IReadOnlyList<ResourceDependency> ToDependencies(ModrinthVersion version)
+    public static IReadOnlyList<ResourceDependency> ToDependencies(ModrinthVersion version)
     {
         var result = new List<ResourceDependency>();
 
@@ -508,13 +503,15 @@ public sealed class ModrinthService
                 Source = ResourceSource.Modrinth,
                 Kind = kind.Value,
                 ModrinthProjectId = group.Key,
+                ModrinthVersionId = group
+                    .Select(dependency => dependency.VersionId)
+                    .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id)),
             });
         }
 
         return result;
     }
 
-    /// <summary>按资源类别选版本里合适的文件：优先 primary，其次第一个符合扩展名的。</summary>
     private static ModrinthVersionFile? PickFile(ModrinthVersion version, ResourceKind kind)
     {
         var candidates = version.Files
@@ -543,8 +540,6 @@ public sealed class ModrinthService
             _ => false,
         };
     }
-
-    // ---------------------------------------------------------------- DTO
 
     private sealed class SearchResponse
     {

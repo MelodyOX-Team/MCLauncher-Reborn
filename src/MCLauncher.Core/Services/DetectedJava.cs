@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>缓存下来的 Java 探测结果，避免每次启动都重新跑一遍进程探测。</summary>
+// 缓存 Java 探测结果，免得每次启动都再跑一遍进程探测
 public sealed class DetectedJava
 {
     public string Path { get; set; } = string.Empty;

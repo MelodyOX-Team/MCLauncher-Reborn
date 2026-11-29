@@ -9,21 +9,15 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.App;
 
-/// <summary>
-/// 窗口背景图：按设置在默认底图、bgskin 目录、自定义路径、网络 URL 之间切换。
-/// 目录模式每次启动随机取一张；网络模式支持启动页预加载，避免主窗口先默认后换图。
-/// </summary>
 internal static class BackgroundPicker
 {
     private static readonly string[] Extensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif" };
 
-    /// <summary>每次应用递增，防止旧的网络下载结果覆盖新的设置。</summary>
+    // 防止旧的网络下载结果覆盖新的设置。
     private static int _applyVersion;
 
-    /// <summary>启动器目录下的 bgskin 路径。</summary>
     public static string FolderPath(string launcherDirectory) => Path.Combine(launcherDirectory, "bgskin");
 
-    /// <summary>确保 bgskin 目录存在；在用户选择目录模式或打开目录时调用。</summary>
     public static void EnsureFolder(string launcherDirectory, ILogger log)
     {
         var folder = FolderPath(launcherDirectory);
@@ -43,9 +37,7 @@ internal static class BackgroundPicker
         }
     }
 
-    /// <summary>按当前设置应用背景，必须在 UI 线程调用。</summary>
-    /// <param name="preloadedNetworkImage">启动页已下载好的网络图；有值时直接使用，不再重下。</param>
-    /// <param name="allowNetworkLoad">没有预加载图时是否仍发起后台下载；用户跳过启动页时传 false。</param>
+    // 必须在 UI 线程调用。
     public static void Apply(
         Window window,
         AppSettings settings,
@@ -66,7 +58,7 @@ internal static class BackgroundPicker
                 return;
             }
 
-            // 网络图需要等待下载：先铺默认底图，避免窗口开场空白。
+            // 网络图要等下载，先铺默认底图，免得窗口开场空白。
             window.Background = CreateBrush(LoadDefault());
 
             if (allowNetworkLoad)
@@ -87,7 +79,6 @@ internal static class BackgroundPicker
         window.Background = CreateBrush(image);
     }
 
-    /// <summary>启动页期间预取网络背景图；非网络模式、跳过或失败时返回 null。</summary>
     public static async Task<ImageSource?> PreloadNetworkAsync(
         AppSettings settings,
         HttpDownloader downloader,
@@ -161,7 +152,6 @@ internal static class BackgroundPicker
         }
     }
 
-    /// <summary>自定义路径：目录则随机取图，图片文件则固定使用该文件。</summary>
     private static ImageSource LoadCustom(string? path, ILogger log)
     {
         if (string.IsNullOrWhiteSpace(path))

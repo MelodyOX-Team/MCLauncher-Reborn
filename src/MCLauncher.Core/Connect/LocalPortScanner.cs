@@ -4,28 +4,19 @@ using System.Runtime.InteropServices;
 
 namespace MCLauncher.Core.Connect;
 
-/// <summary>本机正在监听的一个 TCP 端口。</summary>
 public sealed record LocalListeningPort(int Port, string ProcessName);
 
-/// <summary>
-/// 枚举本机处于 LISTEN 状态的 TCP 端口（IPv4），带上持有它的进程名。
-/// 直接读 iphlpapi 的 TCP 表，避免起 netstat 子进程、也不会被本地化输出影响。
-/// 用于「新建樱花穿透隧道」时给本地端口做候选。
-/// </summary>
 public static class LocalPortScanner
 {
     private const int AddressFamilyInet = 2;
 
-    /// <summary>TCP_TABLE_OWNER_PID_LISTENER，行结构含 OwningPid。</summary>
     private const int TableClassListener = 3;
 
-    /// <summary>MIB_TCPROW_OWNER_PID：5 个 DWORD + PID = 24 字节。</summary>
+    // MIB_TCPROW_OWNER_PID：5 个 DWORD + PID = 24 字节。
     private const int RowSize = 24;
 
-    /// <summary>ERROR_INSUFFICIENT_BUFFER：两次取表之间监听端口变多，缓冲区不够。</summary>
     private const int ErrorInsufficientBuffer = 122;
 
-    /// <summary>按端口升序返回，重复端口（同一端口绑了多个地址）只保留一条。</summary>
     public static IReadOnlyList<LocalListeningPort> GetListeningTcpPorts()
     {
         var buffer = IntPtr.Zero;
@@ -42,8 +33,7 @@ public static class LocalPortScanner
             buffer = Marshal.AllocHGlobal(size);
             var result = 0;
 
-            // 第一次取表只是探长度，紧跟着的取表可能仍返回 122；
-            // 此时 size 已被写成新长度，按新长度重新分配再取，避免直接返回空列表。
+            // 探完长度再取还可能撞上 122：端口又多了。此时 size 已是新长度，重分配再取。
             for (var attempt = 0; attempt < 3; attempt++)
             {
                 result = GetExtendedTcpTable(buffer, ref size, false, AddressFamilyInet, TableClassListener, 0);
@@ -103,7 +93,7 @@ public static class LocalPortScanner
         }
     }
 
-    /// <summary><c>dwLocalPort</c> 用网络字节序存低 16 位。</summary>
+    // dwLocalPort 是网络字节序。
     private static ushort ReadLocalPort(IntPtr row) =>
         (ushort)IPAddress.NetworkToHostOrder((short)Marshal.ReadInt32(row, 8));
 

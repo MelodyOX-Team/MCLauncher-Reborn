@@ -3,10 +3,6 @@ using System.Net.Sockets;
 
 namespace MCLauncher.Core.Connect;
 
-/// <summary>
-/// 房主本机的双栈 TCP 转发器：把公网/IPv6 入站连接原样接到 Minecraft 的局域网监听端口。
-/// 只转发字节流，不解析、不改写游戏协议；最多 32 条并发连接。
-/// </summary>
 public sealed class LocalTcpForwarder : IAsyncDisposable
 {
     private const int MaxConnections = 32;
@@ -26,7 +22,6 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
         _acceptLoop = Task.Run(AcceptLoopAsync);
     }
 
-    /// <summary>对外监听端口。</summary>
     public int Port { get; }
 
     public int Connections => Volatile.Read(ref _connections);
@@ -53,14 +48,13 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
             }
             catch
             {
-                // Bind 或 Listen 失败都要立刻释放，否则回退 IPv4 前会泄漏一个句柄。
+                // Bind/Listen 失败也要立即释放，不然回退 IPv4 前先漏一个句柄。
                 listener.Dispose();
                 throw;
             }
         }
         catch (SocketException)
         {
-            // 系统未启用 IPv6 时退回 IPv4。
             listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
             try
@@ -121,7 +115,6 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
 
             try
             {
-                // 联机是小型交互报文，禁用 Nagle 可减少额外延迟。
                 client.NoDelay = true;
 
                 await upstream
@@ -136,8 +129,7 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
                 var up = PumpAsync(inbound, outbound, upstream.Client);
                 var down = PumpAsync(outbound, inbound, client);
 
-                // 半关闭：两个方向都读到 EOF 才算结束，单方向 EOF 只关目标的写方向。
-                // 再给一个短暂排空上限，防止对端半开时连接永久占用。
+                // 要两个方向都 EOF 才算完，单边 EOF 只关目标写方向。对端半开时靠这个超时收尾。
                 try
                 {
                     await Task.WhenAll(up, down)
@@ -146,12 +138,10 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
                 }
                 catch (TimeoutException)
                 {
-                    // 排空超时，交给 finally 关闭两端。
                 }
             }
             catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
             {
-                // 对端关闭、游戏世界关闭或转发器停止，直接回收连接。
             }
             finally
             {
@@ -186,7 +176,6 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
                 var read = await source.ReadAsync(buffer, _cts.Token).ConfigureAwait(false);
                 if (read <= 0)
                 {
-                    // 源端读到 EOF：只对目标端关写方向，另一方向仍可继续传完剩余数据。
                     try
                     {
                         destinationSocket.Shutdown(SocketShutdown.Send);

@@ -11,7 +11,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>「版本列表源 / 下载源」下拉里的一项。</summary>
 public sealed class DownloadSourceChoice
 {
     public required DownloadSourcePreference Value { get; init; }
@@ -19,7 +18,6 @@ public sealed class DownloadSourceChoice
     public required string Label { get; init; }
 }
 
-/// <summary>附加内容默认下载源下拉里的一项。</summary>
 public sealed class ContentSourceChoice
 {
     public required ResourceSource Value { get; init; }
@@ -27,7 +25,6 @@ public sealed class ContentSourceChoice
     public required string Label { get; init; }
 }
 
-/// <summary>进程优先级下拉里的一项。</summary>
 public sealed class ProcessPriorityChoice
 {
     public required GameProcessPriority Value { get; init; }
@@ -35,7 +32,6 @@ public sealed class ProcessPriorityChoice
     public required string Label { get; init; }
 }
 
-/// <summary>启动器可见性下拉里的一项。</summary>
 public sealed class LauncherVisibilityChoice
 {
     public required LauncherVisibilityMode Value { get; init; }
@@ -43,10 +39,6 @@ public sealed class LauncherVisibilityChoice
     public required string Label { get; init; }
 }
 
-/// <summary>
-/// 设置页：只放全局设置。
-/// 实例的独立设置由实例管理页的「游戏设置」在右侧原地展示。
-/// </summary>
 public sealed class SettingsViewModel : ViewModelBase
 {
     private static readonly Regex WindowSizePattern =
@@ -64,8 +56,7 @@ public sealed class SettingsViewModel : ViewModelBase
     {
         _stack = stack;
 
-        // 背景图文本输入防抖：输入框是逐字符触发，网络模式边打边下会刷出大量无效请求，
-        // 停止输入 600ms 后才应用一次。
+        // 输入框逐字符触发，网络模式下会刷出大量请求，停手 600ms 再应用。
         _backgroundApplyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _backgroundApplyTimer.Tick += OnBackgroundApplyTimerTick;
 
@@ -87,8 +78,6 @@ public sealed class SettingsViewModel : ViewModelBase
 
         SyncSelectedJava();
     }
-
-    // ---------------------------------------------------------------- 全局设置
 
     public ObservableCollection<DetectedJava> Javas { get; } = new();
 
@@ -147,7 +136,6 @@ public sealed class SettingsViewModel : ViewModelBase
         new ContentSourceChoice { Value = ResourceSource.CurseForge, Label = "CurseForge" },
     };
 
-    /// <summary>版本清单、版本 JSON 的下载源。</summary>
     public DownloadSourcePreference VersionListSource
     {
         get => _stack.Config.Settings.VersionListSource;
@@ -164,7 +152,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>客户端、依赖库、资源对象等游戏文件的下载源。</summary>
     public DownloadSourcePreference FileSource
     {
         get => _stack.Config.Settings.FileSource;
@@ -181,7 +168,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>模组 / 资源包 / 光影等附加内容的默认源。</summary>
     public ResourceSource DefaultContentSource
     {
         get => _stack.Config.Settings.DefaultContentSource;
@@ -241,8 +227,6 @@ public sealed class SettingsViewModel : ViewModelBase
         ? $"自动（{AppSettings.AutoThreadCount} 线程）"
         : $"{_stack.Config.Settings.DownloadThreads} 线程";
 
-    // ---------------------------------------------------------------- 背景图
-
     public string BackgroundFolderPath => BackgroundPicker.FolderPath(AppContext.BaseDirectory);
 
     public bool IsBackgroundDefault
@@ -293,7 +277,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>自定义背景：目录（随机取图）或单张图片路径。</summary>
     public string BackgroundCustomPath
     {
         get => _stack.Config.Settings.BackgroundCustomPath ?? string.Empty;
@@ -330,16 +313,11 @@ public sealed class SettingsViewModel : ViewModelBase
 
     private bool _backgroundDirty;
 
-    /// <summary>
-    /// 背景图设置是否被改过：离开设置页时据此刷新窗口背景，
-    /// 避免每次切页都重设背景（网络模式会触发一次下载）。
-    /// </summary>
+    // 每次切页都重设背景在网络模式下等于重新下载一次，离开设置页时才刷新。
     public bool IsBackgroundDirty => _backgroundDirty;
 
-    /// <summary>背景已重新应用（或已随保存落盘）后清除脏标记。</summary>
     public void ClearBackgroundDirty() => _backgroundDirty = false;
 
-    /// <summary>模式/路径等即时修改：立刻重新应用窗口背景。</summary>
     private void ApplyBackgroundNow()
     {
         _backgroundApplyTimer.Stop();
@@ -347,7 +325,6 @@ public sealed class SettingsViewModel : ViewModelBase
         _backgroundDirty = false;
     }
 
-    /// <summary>文本输入：防抖后应用，避免逐字符触发（网络模式会重复下载）。</summary>
     private void ScheduleBackgroundApply()
     {
         _backgroundDirty = true;
@@ -381,7 +358,6 @@ public sealed class SettingsViewModel : ViewModelBase
             BackgroundPicker.EnsureFolder(AppContext.BaseDirectory, _stack.Log);
         }
 
-        // 默认底图 / 目录模式：点一下单选就立即换背景。
         ApplyBackgroundNow();
 
         OnPropertyChanged(nameof(IsBackgroundDefault));
@@ -405,7 +381,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>窗口大小的常用预设；下拉框允许直接输入任意「宽x高」。</summary>
     public IReadOnlyList<string> WindowSizePresets { get; } = new[]
     {
         "854x480",
@@ -452,7 +427,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>窗口化尺寸，格式「宽x高」；选预设或直接改数字都走这里。</summary>
     public string GameWindowSize
     {
         get
@@ -470,7 +444,6 @@ public sealed class SettingsViewModel : ViewModelBase
                 || !int.TryParse(match.Groups[2].Value, out var height)
                 || width < 100 || height < 100)
             {
-                // 输入不合法：还原成当前有效值（失焦时才触发，不会打断输入过程）。
                 OnPropertyChanged();
                 return;
             }
@@ -517,7 +490,6 @@ public sealed class SettingsViewModel : ViewModelBase
 
             if (normalized is not null && Directory.Exists(normalized))
             {
-                // 有效目录直接交给栈处理：会补进目录列表并保存/通知其它页面。
                 _stack.SelectGameFolder(normalized);
             }
             else
@@ -548,7 +520,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>设置页 Java 列表里选中的项；选中即写入 <see cref="JavaPath"/>。</summary>
     public DetectedJava? SelectedJava
     {
         get => _selectedJava;
@@ -568,7 +539,6 @@ public sealed class SettingsViewModel : ViewModelBase
         ? "留空时按版本要求自动挑选；缺少合适版本会在启动时自动下载 Zulu JDK。"
         : "已手动指定：适配当前版本时优先使用，不匹配时自动改用合适版本。";
 
-    /// <summary>让列表选中项跟随当前 Java 路径（手动输入或探测完成后调用）。</summary>
     private void SyncSelectedJava()
     {
         var path = _stack.Config.Settings.JavaPath;
@@ -616,8 +586,6 @@ public sealed class SettingsViewModel : ViewModelBase
             OnPropertyChanged();
         }
     }
-
-    // ---------------------------------------------------------------- 快速游玩
 
     public QuickPlayMode QuickPlayMode
     {
@@ -686,7 +654,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>快速游玩：服务器地址（host:port，可省略端口）。</summary>
     public string QuickPlayServer
     {
         get => _stack.Config.Settings.QuickPlayServer ?? string.Empty;
@@ -703,7 +670,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>快速游玩：单人存档的文件夹名。</summary>
     public string QuickPlayWorld
     {
         get => _stack.Config.Settings.QuickPlayWorld ?? string.Empty;
@@ -720,7 +686,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>快速游玩：Realms 服务器 ID。</summary>
     public string QuickPlayRealmsId
     {
         get => _stack.Config.Settings.QuickPlayRealmsId ?? string.Empty;
@@ -737,9 +702,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 进程与启动器
-
-    /// <summary>游戏进程工作目录；留空时使用实例目录。</summary>
     public string LaunchWorkingDirectory
     {
         get => _stack.Config.Settings.LaunchWorkingDirectory ?? string.Empty;
@@ -756,7 +718,7 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>额外环境变量，每行 NAME=VALUE。</summary>
+    // 每行 NAME=VALUE。
     public string EnvironmentVariablesText
     {
         get => _stack.Config.Settings.EnvironmentVariablesText ?? string.Empty;
@@ -821,7 +783,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>启动前跳过完整性检查，直接启动。</summary>
     public bool SkipIntegrityCheck
     {
         get => _stack.Config.Settings.SkipIntegrityCheck;
@@ -837,7 +798,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>放在 java 命令前面的包装命令。</summary>
     public string WrapperCommand
     {
         get => _stack.Config.Settings.WrapperCommand ?? string.Empty;
@@ -854,7 +814,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>游戏启动前执行的命令（cmd 语法）。</summary>
     public string PreLaunchCommand
     {
         get => _stack.Config.Settings.PreLaunchCommand ?? string.Empty;
@@ -871,7 +830,6 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>游戏结束后执行的命令（cmd 语法）。</summary>
     public string PostLaunchCommand
     {
         get => _stack.Config.Settings.PostLaunchCommand ?? string.Empty;
@@ -925,8 +883,6 @@ public sealed class SettingsViewModel : ViewModelBase
     public ICommand OpenLogDirectoryCommand { get; }
 
     public ICommand DetectJavaCommand { get; }
-
-    // ---------------------------------------------------------------- 全局操作
 
     private void Save()
     {

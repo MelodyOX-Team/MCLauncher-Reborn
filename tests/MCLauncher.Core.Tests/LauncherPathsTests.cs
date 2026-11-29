@@ -60,7 +60,7 @@ public sealed class LauncherPathsTests
         var log = new TestLog();
 
         string directory;
-        // 模拟另一个实例仍占用旧目录里的日志文件，Windows 下无法重命名该目录。
+        // 占用旧目录里的文件，Windows 下无法重命名该目录
         using (File.Open(settings, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             directory = LauncherPaths.EnsureConfigDirectory(temp.Path, log);
@@ -70,7 +70,6 @@ public sealed class LauncherPathsTests
         Assert.True(File.Exists(settings));
         Assert.True(log.Contains("配置目录迁移失败"));
 
-        // 占用解除后再次调用即可完成迁移。
         Assert.Equal(
             Path.Combine(temp.Path, LauncherPaths.ConfigFolderName),
             LauncherPaths.EnsureConfigDirectory(temp.Path));

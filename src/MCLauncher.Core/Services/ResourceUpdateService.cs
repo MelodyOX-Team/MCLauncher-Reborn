@@ -1,33 +1,22 @@
 using System.IO;
-using System.Security.Cryptography;
 using MCLauncher.Core.Abstractions;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>一次检查更新的汇总。</summary>
 public sealed class ResourceUpdateCheckResult
 {
     public IReadOnlyList<ResourceUpdateInfo> Updates { get; init; } = Array.Empty<ResourceUpdateInfo>();
 
-    /// <summary>参与检查的文件数。</summary>
     public int Checked { get; init; }
 
-    /// <summary>在资源站上匹配到的文件数。</summary>
     public int Matched { get; init; }
 
     public int Unmatched => Math.Max(Checked - Matched, 0);
 }
 
-/// <summary>
-/// 已安装资源的更新检查。
-/// <para>
-/// 先用设置的「附加内容默认下载源」匹配本地文件，没匹配到的再换另一个源：
-/// Modrinth 用 SHA-1 反查版本，CurseForge 用 MurmurHash2 指纹。
-/// 匹配到项目后只取当前游戏版本 / 加载器下发布时间更新的文件。
-/// </para>
-/// </summary>
+// 先用默认源匹配，没匹配到的再换另一个源；Modrinth 用 SHA-1 反查，CurseForge 用指纹
 public sealed class ResourceUpdateService
 {
     private const int FingerprintBatchSize = 100;
@@ -78,7 +67,6 @@ public sealed class ResourceUpdateService
                 break;
             }
 
-            // CurseForge 没配置 API Key 时直接跳过，交给另一个源。
             if (source == ResourceSource.CurseForge && !_curseForge.IsConfigured)
             {
                 _log.Info("未配置 CurseForge API Key，跳过 CurseForge 更新检查");
@@ -125,9 +113,7 @@ public sealed class ResourceUpdateService
         };
     }
 
-    // ---------------------------------------------------------------- Modrinth
-
-    /// <returns>键为本地文件路径；键存在表示匹配到了项目，值为 null 表示没有可更新版本。</returns>
+    // 键存在=匹配到项目，值为 null=没有可更新版本
     private async Task<IReadOnlyDictionary<string, ResourceUpdateInfo?>> CheckModrinthAsync(
         IReadOnlyList<LocalResource> files,
         string? gameVersion,
@@ -135,8 +121,7 @@ public sealed class ResourceUpdateService
         IProgress<string>? status,
         CancellationToken ct)
     {
-        // 同一个哈希可能对应多份本地文件（例如两份完全相同的整合包副本），
-        // 用列表保存，保证它们都参与匹配而不是只算第一份。
+        // 同一哈希可能对应多份副本，用列表保证都参与匹配
         var hashMap = new Dictionary<string, List<LocalResource>>(StringComparer.OrdinalIgnoreCase);
         status?.Report("正在计算本地文件 SHA-1…");
 
@@ -145,7 +130,7 @@ public sealed class ResourceUpdateService
             ct.ThrowIfCancellationRequested();
             try
             {
-                var sha1 = await Task.Run(() => ComputeSha1(resource.FilePath, ct), ct).ConfigureAwait(false);
+                var sha1 = await Task.Run(() => FileHash.ComputeSha1(resource.FilePath, ct), ct).ConfigureAwait(false);
                 if (hashMap.TryGetValue(sha1, out var sameFiles))
                 {
                     sameFiles.Add(resource);
@@ -232,25 +217,6 @@ public sealed class ResourceUpdateService
     private static string CurrentVersionText(ModrinthVersion version) =>
         string.IsNullOrWhiteSpace(version.Name) ? version.VersionNumber : version.Name;
 
-    /// <summary>分块计算 SHA-1，便于在大文件处理过程中及时响应取消。</summary>
-    private static string ComputeSha1(string path, CancellationToken ct)
-    {
-        using var stream = File.OpenRead(path);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
-        var buffer = new byte[81920];
-
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            ct.ThrowIfCancellationRequested();
-            hash.AppendData(buffer, 0, read);
-        }
-
-        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-    }
-
-    // ---------------------------------------------------------------- CurseForge
-
     private async Task<IReadOnlyDictionary<string, ResourceUpdateInfo?>> CheckCurseForgeAsync(
         IReadOnlyList<LocalResource> files,
         string? gameVersion,
@@ -258,7 +224,6 @@ public sealed class ResourceUpdateService
         IProgress<string>? status,
         CancellationToken ct)
     {
-        // 相同指纹可能对应多份本地文件，全部保留才能都算作已匹配。
         var fingerprintMap = new Dictionary<uint, List<LocalResource>>();
         status?.Report("正在计算本地文件指纹…");
 

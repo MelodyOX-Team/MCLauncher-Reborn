@@ -9,16 +9,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Network;
 
-/// <summary>
-/// 健壮的文件下载器。关键行为：
-/// <list type="bullet">
-/// <item>多候选源轮询：官方失败自动切镜像，镜像失败回头试官方。</item>
-/// <item><c>.part</c> 断点续传：发 <c>Range</c> 且只接受 206；服务器返回 200 说明不支持续传，丢弃重来。</item>
-/// <item>下载完成后严格校验（SHA-1 / 大小），不合格立即删除并换源。</item>
-/// <item>按主机限流：镜像 4 并发 + 100ms 间隔，官方 16 并发无限流。</item>
-/// <item>进度节流：每 100ms 或每 256 KiB 报一次，避免 UI 被高频回调淹没。</item>
-/// </list>
-/// </summary>
 public sealed class HttpDownloader : IDisposable
 {
     private const int BufferSize = 64 * 1024;
@@ -32,10 +22,7 @@ public sealed class HttpDownloader : IDisposable
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MirrorMinInterval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>
-    /// 默认 User-Agent。不要带括号里的站点地址：部分镜像（BMCLAPI）的 WAF 会把带链接的 UA 判成爬虫并回 403，
-    /// 导致镜像全部失效、只能退回官方源。
-    /// </summary>
+    // 别在 UA 里带站点链接：BMCLAPI 的 WAF 会把带链接的 UA 当爬虫回 403。
     public const string UserAgent = "MCLauncher-Reborn/6.0";
 
     private readonly ILogger _log;
@@ -58,18 +45,12 @@ public sealed class HttpDownloader : IDisposable
 
         _http = new HttpClient(messageHandler, disposeHandler: true)
         {
-            // 用逐请求 / 逐次读取超时；整体超时会把大文件下载拦腰掐断。
+            // 用逐请求/逐次读取超时，整体超时会把大文件下载掐断。
             Timeout = Timeout.InfiniteTimeSpan,
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
     }
 
-    // ---------------------------------------------------------------- 通用请求
-
-    /// <summary>
-    /// 发起一次带响应体的请求并返回文本。非 2xx 时抛出
-    /// <see cref="HttpApiException"/>（带上响应体，便于解析服务端错误码）。
-    /// </summary>
     public async Task<string> RequestStringAsync(
         string url,
         HttpMethod method,
@@ -88,10 +69,6 @@ public sealed class HttpDownloader : IDisposable
         return await RequestContentAsync(url, method, stringContent, headers, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 发送任意 <see cref="HttpContent"/>（如表单 multipart）并返回响应文本。
-    /// <paramref name="content"/> 随请求一起释放，调用方不要复用。
-    /// </summary>
     public async Task<string> RequestContentAsync(
         string url,
         HttpMethod method,
@@ -129,7 +106,6 @@ public sealed class HttpDownloader : IDisposable
         return body;
     }
 
-    /// <summary>获取二进制内容（皮肤、披风这类小图片）。</summary>
     public async Task<byte[]> GetBytesAsync(string url, CancellationToken ct = default)
     {
         using var gate = await EnterHostAsync(url, ct).ConfigureAwait(false);
@@ -151,7 +127,6 @@ public sealed class HttpDownloader : IDisposable
         return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>表单 POST（OAuth token 端点用）。</summary>
     public Task<string> PostFormAsync(
         IReadOnlyDictionary<string, string> form,
         string url,
@@ -164,7 +139,6 @@ public sealed class HttpDownloader : IDisposable
             null,
             ct);
 
-    /// <summary>JSON POST。</summary>
     public Task<string> PostJsonAsync(
         string url,
         string json,
@@ -172,9 +146,6 @@ public sealed class HttpDownloader : IDisposable
         CancellationToken ct = default) =>
         RequestStringAsync(url, HttpMethod.Post, json, "application/json", headers, ct);
 
-    // ---------------------------------------------------------------- 文本获取
-
-    /// <summary>按候选顺序获取文本，全部失败时抛出最后一个异常。</summary>
     public async Task<string> GetStringAsync(
         IReadOnlyList<DownloadCandidate> candidates,
         CancellationToken ct = default)
@@ -200,11 +171,6 @@ public sealed class HttpDownloader : IDisposable
         throw new HttpRequestException($"所有候选源均获取失败：{DescribeCandidates(candidates)}", lastError);
     }
 
-    /// <summary>
-    /// 并行请求所有候选源，返回最先成功的一份文本，其余请求立即取消。
-    /// 适合公告这类「必须马上拿到、卡住就换源」的小请求：官方源不通时镜像能立刻补上，
-    /// 不用等官方源超时。
-    /// </summary>
     public async Task<string> GetStringRaceAsync(
         IReadOnlyList<DownloadCandidate> candidates,
         CancellationToken ct = default)
@@ -246,7 +212,6 @@ public sealed class HttpDownloader : IDisposable
         throw new HttpRequestException($"所有候选源均获取失败：{DescribeCandidates(candidates)}", lastError);
     }
 
-    /// <summary>一个候选源的完整获取流程：主机限流 + 最多 <see cref="MaxAttemptsPerCandidate"/> 次重试。</summary>
     private async Task<string> GetStringFromCandidateAsync(DownloadCandidate candidate, CancellationToken ct)
     {
         Exception? lastError = null;
@@ -259,9 +224,8 @@ public sealed class HttpDownloader : IDisposable
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(HeaderTimeout);
 
-                // 用 ResponseContentRead 而不是 ResponseHeadersRead：
-                // 前者让上面这个超时把**响应体**也一起覆盖住。
-                // 用后者的话，只有响应头受超时保护，服务端在响应体中途卡住会让这里永久挂起。
+                // 用 ResponseContentRead，让上面的超时连响应体一起覆盖；
+                // HeadersRead 只保护响应头，服务端正文卡住会一直挂着。
                 using var response = await _http
                     .GetAsync(candidate.Url, HttpCompletionOption.ResponseContentRead, timeoutCts.Token)
                     .ConfigureAwait(false);
@@ -287,7 +251,6 @@ public sealed class HttpDownloader : IDisposable
             }
             catch (HttpRequestException ex) when (IsPermanentClientError(ex))
             {
-                // 404 / 403 这类客户端错误重试没有意义，直接放弃这个候选源。
                 lastError = ex;
                 _log.Info($"获取文本失败（{candidate.SourceName}，HTTP {ex.StatusCode}，不再重试）：{candidate.Url}");
                 break;
@@ -306,7 +269,6 @@ public sealed class HttpDownloader : IDisposable
         throw lastError ?? new HttpRequestException($"获取文本失败：{candidate.Url}");
     }
 
-    /// <summary>已经拿到结果后吸收其余请求的失败/取消，避免留下未观察的异常。</summary>
     private static async Task IgnoreRemainingAsync(IEnumerable<Task> tasks)
     {
         try
@@ -315,15 +277,9 @@ public sealed class HttpDownloader : IDisposable
         }
         catch
         {
-            // 竞速已经结束，剩余候选源的结果不再需要。
         }
     }
 
-    // ---------------------------------------------------------------- 文件下载
-
-    /// <summary>
-    /// 下载文件到 <paramref name="targetPath"/>。目标已存在且通过校验时直接跳过。
-    /// </summary>
     public async Task<DownloadOutcome> DownloadAsync(
         IReadOnlyList<DownloadCandidate> candidates,
         string targetPath,
@@ -360,7 +316,7 @@ public sealed class HttpDownloader : IDisposable
                 }
                 catch (HttpRequestException ex) when (IsPermanentClientError(ex))
                 {
-                    // 404 / 403 / 401 这类永久性客户端错误重试没有意义，直接换下一个候选源。
+                    // 4xx 重试没用，换下一个候选源。
                     lastError = ex;
                     _log.Info(
                         $"下载失败（{candidate.SourceName}，HTTP {ex.StatusCode}，不再重试，文件 {Path.GetFileName(targetPath)}）");
@@ -412,7 +368,7 @@ public sealed class HttpDownloader : IDisposable
 
         using (response)
         {
-            // 服务器认为请求范围无效（本地分片比远端文件还长，通常是远端换过文件）：清空重下。
+            // 本地分片比远端文件还长（远端换过文件）会吃到 416，清空重下。
             if (existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
             {
                 _log.Warn($"{candidate.SourceName} 拒绝了续传范围（416），已清空本地分片");
@@ -420,7 +376,7 @@ public sealed class HttpDownloader : IDisposable
                 throw new HttpRequestException("HTTP 416：断点续传范围无效，已重置本地分片");
             }
 
-            // 服务器忽略 Range 直接返回 200：已下载分片作废，从头再来。
+            // 回 200 说明服务端根本不支持续传，已下载的分片作废，从头下。
             if (existing > 0 && response.StatusCode == HttpStatusCode.OK)
             {
                 _log.Trace($"{candidate.SourceName} 不支持断点续传，丢弃已下载的 {existing} 字节");
@@ -430,12 +386,11 @@ public sealed class HttpDownloader : IDisposable
 
             if (response.StatusCode is not HttpStatusCode.OK and not HttpStatusCode.PartialContent)
             {
-                // 带上状态码，外层才能识别永久性的 4xx 并跳过无意义的重试。
                 throw new HttpRequestException(
                     $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
             }
 
-            // 206 必须从本地已有长度处继续，否则拼接出来的文件是错的。
+            // 206 必须从本地已有长度接着写，否则拼出来的文件是坏的。
             if (existing > 0 && response.StatusCode == HttpStatusCode.PartialContent)
             {
                 var range = response.Content.Headers.ContentRange;
@@ -473,8 +428,7 @@ public sealed class HttpDownloader : IDisposable
                 await fileStream.FlushAsync(ct).ConfigureAwait(false);
             }
 
-            // 对端可能在响应体传完前就关闭连接；总长度已知时必须确认收全，
-            // 否则截断的文件会被 ExistenceOnly 当成下载成功。
+            // 对端可能在正文传完前就断开，总长已知时必须确认收全，不然截断文件会被 ExistenceOnly 当成成功。
             if (totalBytes >= 0 && received != totalBytes)
             {
                 TryDelete(partPath);
@@ -554,10 +508,7 @@ public sealed class HttpDownloader : IDisposable
         }
     }
 
-    /// <summary>
-    /// BMCLAPI 会在响应头里回传文件的真实 SHA-1（<c>X-BMCLAPI-Hash</c>）。
-    /// 命中相同即说明镜像缓存与元数据一致；不一致时只告警，最终仍以本地校验为准。
-    /// </summary>
+    // BMCLAPI 会在 X-BMCLAPI-Hash 里回传真实 SHA-1，对不上只告警，最终以本地校验为准。
     private void InspectBmclapiHashHint(HttpResponseMessage response, FileChecker checker)
     {
         if (!response.Headers.TryGetValues("X-BMCLAPI-Hash", out var values))
@@ -586,8 +537,6 @@ public sealed class HttpDownloader : IDisposable
             _log.Warn($"BMCLAPI 回传哈希与期望不符（回传 {hint}，期望 {checker.Sha1}），将以本地校验结果为准");
         }
     }
-
-    // ---------------------------------------------------------------- 主机限流
 
     private async Task<IDisposable> EnterHostAsync(string url, CancellationToken ct)
     {
@@ -626,7 +575,6 @@ public sealed class HttpDownloader : IDisposable
         }
         catch (IOException)
         {
-            // 删除失败不影响后续重试（下次会以追加模式继续）。
         }
         catch (UnauthorizedAccessException)
         {
@@ -659,7 +607,6 @@ public sealed class HttpDownloader : IDisposable
         _http.Dispose();
     }
 
-    /// <summary>单主机并发桶 + 最小请求间隔。间隔只作用于镜像主机，官方主机不节流。</summary>
     private sealed class HostGate
     {
         private readonly SemaphoreSlim _semaphore;

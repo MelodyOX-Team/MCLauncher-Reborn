@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 
 namespace MCLauncher.Core.Security;
 
-/// <summary>AES-256-GCM 小封装：输出为 <c>nonce(12) + tag(16) + ciphertext</c>。</summary>
+// 输出布局：nonce(12) + tag(16) + ciphertext。
 internal static class AesGcmBox
 {
     private const int NonceSize = 12;

@@ -5,10 +5,7 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 合并顺序是这个模块的全部意义：libraries 子在前父在后、arguments 父在前子在后。
-/// 这两条顺序一旦写反，加载器版本要么起不来，要么用到错误的类。
-/// </summary>
+// libraries 子在前父在后、arguments 父在前子在后，写反了加载器会起不来或用到错误的类
 public sealed class VersionResolverTests
 {
     private const string ParentJson = """

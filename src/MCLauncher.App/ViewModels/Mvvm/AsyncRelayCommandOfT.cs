@@ -2,10 +2,6 @@ using System.Windows.Input;
 
 namespace MCLauncher.App.ViewModels.Mvvm;
 
-/// <summary>
-/// 带参数的异步命令（非泛型版在同目录的 RelayCommand.cs 里）。
-/// 执行期间自动禁止重复触发，避免用户连点两次装两遍游戏。
-/// </summary>
 public sealed class AsyncRelayCommand<T> : ICommand
 {
     private readonly Func<T?, Task> _execute;
@@ -41,11 +37,10 @@ public sealed class AsyncRelayCommand<T> : ICommand
         }
         catch (OperationCanceledException)
         {
-            // 用户主动取消，不算错误。
         }
         catch (Exception ex)
         {
-            // 命令内部应自行处理异常；这里兜底避免 async void 把进程带崩，同时交给全局处理器记录。
+            // async void 里漏出去的异常会直接崩进程，必须兜住。
             AsyncCommandErrors.Report(ex);
         }
         finally

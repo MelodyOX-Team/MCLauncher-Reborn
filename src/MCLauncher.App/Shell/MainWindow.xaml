@@ -66,7 +66,6 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- ===== 顶部横向导航 ===== -->
         <Border Grid.Row="0" Background="{StaticResource NavPanelBrush}" Padding="8,7">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -104,12 +103,10 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <!-- 空白拖动区：按住即可移动窗口 -->
                 <Border Grid.Column="1"
                         Background="Transparent"
                         MouseLeftButtonDown="OnDragMove"/>
 
-                <!-- 窗口按钮：最小化始终显示；不提供最大化；关闭贴角 -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="MinimizeButton"
                             Style="{StaticResource WindowButton}"
@@ -133,7 +130,6 @@
             </Grid>
         </Border>
 
-        <!-- ===== 内容区：页面 + 右侧更新抽屉 ===== -->
         <Grid Grid.Row="1">
             <Border>
                 <Border.Style>
@@ -155,7 +151,6 @@
                 <ContentControl Content="{Binding CurrentPage}"/>
             </Border>
 
-            <!-- 更新抽屉：有更新时从右侧滑出，点正文直接下载，启动 5 秒后自动缩回 -->
             <Grid Width="336" HorizontalAlignment="Right" VerticalAlignment="Top"
                   Margin="0,14,0,0"
                   Panel.ZIndex="90"
@@ -214,7 +209,6 @@
                             <TextBlock Text="{Binding UpdateTitle}"
                                        Foreground="#FFFFD400" FontSize="14" FontWeight="SemiBold"
                                        TextWrapping="Wrap" VerticalAlignment="Center"/>
-                            <!-- 整块抽屉都可点，这里只是把「可点击更新」做成明确的操作提示 -->
                             <Border Grid.Column="1" Margin="10,0,0,0" Padding="8,3"
                                     VerticalAlignment="Center"
                                     Background="#26FFD400" BorderBrush="#66FFD400"
@@ -228,7 +222,6 @@
                     </StackPanel>
                 </Button>
 
-                <!-- 抽屉最左侧的 >：点击缩回右边缘 -->
                 <Button Style="{StaticResource DrawerBarButton}"
                         Width="20" HorizontalAlignment="Left" VerticalAlignment="Stretch"
                         Content="&gt;" FontSize="13" ToolTip="收起"
@@ -236,7 +229,6 @@
                         Command="{Binding CollapseUpdateDrawerCommand}"/>
             </Grid>
 
-            <!-- 收起态：右边缘的小方块，点 < 抽出抽屉 -->
             <Button Width="26" Height="56"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,14,0,0"
@@ -250,7 +242,6 @@
             </Button>
         </Grid>
 
-        <!-- ===== 左下角署名：悬停变蓝，点击打开项目主页 ===== -->
         <Button Grid.Row="1"
                 Style="{StaticResource CreditLink}"
                 Click="OnCreditClick"
@@ -258,7 +249,6 @@
                 HorizontalAlignment="Left" VerticalAlignment="Bottom"
                 Margin="8,0,0,7"/>
 
-        <!-- ===== 状态栏文字：限制宽度并裁剪，避免长文本盖住左下角署名 ===== -->
         <TextBlock Grid.Row="1"
                    Text="{Binding StatusText}"
                    Style="{StaticResource OverlayText}"
@@ -268,12 +258,10 @@
                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
                    Margin="0,0,12,8"/>
 
-        <!-- ===== 首次启动的初始化设置：完成前覆盖整个窗口 ===== -->
         <views:SetupView Grid.RowSpan="2" Panel.ZIndex="110"
                          DataContext="{Binding Setup}"
                          Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}"/>
 
-        <!-- ===== 拖入文件时的提示遮罩：松开即开始识别 ===== -->
         <Border x:Name="DropHint" Grid.RowSpan="2" Panel.ZIndex="140"
                 Background="#66000000" IsHitTestVisible="False"
                 Visibility="Collapsed">
@@ -292,7 +280,6 @@
             </Border>
         </Border>
 
-        <!-- ===== 拖放安装：选择实例后把文件复制到对应资源目录 ===== -->
         <Grid Grid.RowSpan="2" Panel.ZIndex="95" Background="#66000000"
               DataContext="{Binding Drop}"
               Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
@@ -390,7 +377,6 @@
             </Border>
         </Grid>
 
-        <!-- ===== 崩溃界面：游戏异常退出后覆盖整个窗口 ===== -->
         <Grid Grid.RowSpan="2" Panel.ZIndex="100" Background="#66000000"
               DataContext="{Binding Crash}"
               Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
@@ -405,7 +391,6 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 顶部提示 -->
                     <Border Grid.Row="0" Background="#FDECEA" CornerRadius="6" Padding="12,9">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -423,7 +408,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- 错误摘要 / 可能的原因 -->
                     <ScrollViewer Grid.Row="1" MaxHeight="132" Margin="0,10,0,0"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
@@ -454,7 +438,6 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- 崩溃日志 -->
                     <DockPanel Grid.Row="2" Margin="0,8,0,0">
                         <TextBlock DockPanel.Dock="Top" Text="崩溃日志" FontSize="11"
                                    FontWeight="SemiBold" Foreground="#6A6A6A" Margin="2,0,0,4"/>
@@ -467,7 +450,6 @@
                                  MinHeight="90"/>
                     </DockPanel>
 
-                    <!-- 操作 -->
                     <Grid Grid.Row="3" Margin="0,10,0,0">
                         <TextBlock Text="{Binding Hint}" FontSize="10.5" Foreground="#7A7A7A"
                                    HorizontalAlignment="Left" ToolTip="{Binding Hint}"

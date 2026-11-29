@@ -6,10 +6,8 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>一次启动请求。</summary>
 public sealed class GameLaunchRequest
 {
-    /// <summary>游戏根目录（<c>.minecraft</c>）。</summary>
     public required string GameRoot { get; init; }
 
     public required string VersionId { get; init; }
@@ -18,20 +16,13 @@ public sealed class GameLaunchRequest
 
     public LaunchOptions Options { get; init; } = new();
 
-    /// <summary>是否版本隔离（true 时游戏目录为 <c>versions/&lt;id&gt;</c>，mods/存档都在里面）。</summary>
     public bool Isolated { get; init; }
 
-    /// <summary>指定 Java；为空时自动按版本要求挑选。</summary>
     public JavaInfo? JavaOverride { get; init; }
 
-    /// <summary>启动器配置目录（外置登录时缓存 authlib-injector）。</summary>
     public string? AuthlibCacheDirectory { get; init; }
 }
 
-/// <summary>
-/// 「启动游戏」按钮背后的完整流程：补全文件 → 选 Java → 拼参数 → 起进程。
-/// 把这条链放在 Core 里，界面层只剩一次调用。
-/// </summary>
 public sealed class GameLaunchService
 {
     private readonly VersionRepository _repository;
@@ -121,7 +112,6 @@ public sealed class GameLaunchService
             logConfigPath = null;
         }
 
-        // 外置登录：准备 authlib-injector 与认证服务器元数据。
         string? authlibJar = null;
         string? authlibPrefetched = null;
         if (request.Account.IsExternal)
@@ -152,7 +142,7 @@ public sealed class GameLaunchService
             }
             catch (Exception ex)
             {
-                // 预取只是加速；失败时让 authlib-injector 自己拉取。
+                // 预取只为加速，失败就让 authlib-injector 自己拉
                 _log.Warn("预取认证服务器元数据失败，将由游戏内自行获取", ex);
             }
         }
@@ -192,10 +182,6 @@ public sealed class GameLaunchService
         return _launcher.Start(command, logBuffer, java.MajorVersion);
     }
 
-    /// <summary>
-    /// 规范游戏进程的工作目录：相对路径按游戏根目录解析，目录不存在时自动创建。
-    /// 留空则返回 null，由参数构建器回退到实例目录。
-    /// </summary>
     private static string? ResolveWorkingDirectory(GameLaunchRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Options.WorkingDirectory))
@@ -221,10 +207,6 @@ public sealed class GameLaunchService
         }
     }
 
-    /// <summary>
-    /// 把窗口类型落到 <c>options.txt</c> 的 fullscreen 开关：全屏为 true，窗口化/最大化为 false。
-    /// 其它行原样保留，避免覆盖玩家的按键、音量等设置。
-    /// </summary>
     private void ApplyFullscreenOption(string gameDirectory, bool fullscreen)
     {
         try
@@ -255,7 +237,6 @@ public sealed class GameLaunchService
         }
         catch (Exception ex)
         {
-            // 写不进去也不影响启动，最多是不按用户选择的窗口类型显示。
             _log.Warn($"写入 options.txt 的 fullscreen 开关失败：{gameDirectory}", ex);
         }
     }

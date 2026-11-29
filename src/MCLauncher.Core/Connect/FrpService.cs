@@ -19,15 +19,12 @@ public enum FrpStatusKind
     Stopped,
 }
 
-/// <summary>樱花穿透（SakuraFrp）运行状态快照（多隧道汇总）。</summary>
 public sealed class FrpState
 {
     public FrpStatusKind Status { get; init; }
 
-    /// <summary>第一个已连通隧道的远程地址（兼容单隧道展示）。</summary>
     public string? RemoteAddress { get; init; }
 
-    /// <summary>所有已连通隧道的远程地址，key = 隧道 id。</summary>
     public IReadOnlyDictionary<int, string> RemoteAddresses { get; init; } = new Dictionary<int, string>();
 
     public string Message { get; init; } = string.Empty;
@@ -37,10 +34,6 @@ public sealed class FrpState
     public IReadOnlyList<string> Logs { get; init; } = Array.Empty<string>();
 }
 
-/// <summary>
-/// 樱花穿透 frpc 集成：使用 SakuraFrp 官方 frpc 客户端，支持同时启动多条隧道（多进程）。
-/// 每个隧道独立一个 frpc 进程，共用同一个 Job Object（启动器崩溃时内核级联清理）。
-/// </summary>
 public sealed class FrpService : IDisposable
 {
     private const string FrpcUrl =
@@ -74,13 +67,10 @@ public sealed class FrpService : IDisposable
     private readonly object _logLock = new();
     private readonly JobObject _job;
 
-    /// <summary>保护 <see cref="_processes"/> 与 <see cref="_remoteAddresses"/> 的唯一锁。</summary>
     private readonly object _processLock = new();
 
-    /// <summary>隧道 id → 进程。多进程并存，每个对应一条勾选的隧道。</summary>
     private readonly Dictionary<string, Process> _processes = new();
 
-    /// <summary>隧道 id → 已解析出的远程地址。用于汇总状态。</summary>
     private readonly Dictionary<int, string> _remoteAddresses = new();
 
     private FrpState _state = new() { Status = FrpStatusKind.Idle, Message = "尚未启动" };
@@ -100,7 +90,6 @@ public sealed class FrpService : IDisposable
 
     public event EventHandler<FrpState>? StateChanged;
 
-    /// <summary>每收到一行 frpc 日志时触发（已脱敏，带隧道 id 前缀）。</summary>
     public event EventHandler<string>? LogReceived;
 
     public string BinaryPath => Path.Combine(_directory, "frpc.exe");
@@ -120,7 +109,6 @@ public sealed class FrpService : IDisposable
         return true;
     }
 
-    /// <summary>下载官方 frpc（已存在时直接复用）。</summary>
     public async Task EnsureBinaryAsync(Action<string>? log = null, CancellationToken ct = default)
     {
         var path = BinaryPath;
@@ -197,10 +185,6 @@ public sealed class FrpService : IDisposable
         }
     }
 
-    /// <summary>
-    /// 批量启动多条隧道。每个隧道独立一个 frpc 进程。
-    /// 已在运行但不在新列表里的隧道会被停止。
-    /// </summary>
     public async Task<FrpState> StartAsync(
         string accessKey,
         IReadOnlyList<string> tunnelIds,
@@ -235,7 +219,7 @@ public sealed class FrpService : IDisposable
             throw new OperationCanceledException("启动已取消");
         }
 
-        // 停掉不再需要的隧道（用户之前勾过、现在没勾的）
+        // 之前勾过、这次没勾的隧道停掉。
         List<string> toStop;
         lock (_processLock)
         {
@@ -266,7 +250,6 @@ public sealed class FrpService : IDisposable
                 throw new OperationCanceledException("启动已取消");
             }
 
-            // 这条已经在跑了，跳过。
             bool alreadyRunning;
             lock (_processLock)
             {
@@ -298,7 +281,6 @@ public sealed class FrpService : IDisposable
                 continue;
             }
 
-            // 挂到 Job Object。Job Object 整个服务共用一个句柄，多条进程都放进去。
             try
             {
                 _job.AssignProcess(process);
@@ -308,8 +290,7 @@ public sealed class FrpService : IDisposable
                 _log.Warn("frpc 未成功挂到 Job Object，崩溃时可能残留子进程", ex);
             }
 
-            // 必须先登记再开始读输出：进程可能瞬间退出，
-            // 若 Exited 回调早于登记触发，HandleExit 的引用校验会找不到当前进程而漏掉清理。
+            // 先登记再读输出：进程可能秒退，Exited 早于登记会漏掉清理。
             lock (_processLock)
             {
                 _processes[tunnelId] = process;
@@ -325,7 +306,6 @@ public sealed class FrpService : IDisposable
         return _state;
     }
 
-    /// <summary>停止所有隧道。</summary>
     public async Task<FrpState> StopAsync()
     {
         ++_epoch;
@@ -356,7 +336,6 @@ public sealed class FrpService : IDisposable
         return _state;
     }
 
-    /// <summary>停止某一条隧道（其他不受影响）。</summary>
     public async Task<FrpState> StopOneAsync(string tunnelId)
     {
         var key = tunnelId.Trim();
@@ -465,8 +444,7 @@ public sealed class FrpService : IDisposable
         AppendLog($"[隧道 #{tunnelId}] frpc 已退出（code={code}）");
         _log.Info($"隧道 #{tunnelId} frpc 已退出（code={code}）");
 
-        // 只认当前登记的同一条进程：旧进程的退出事件可能晚到，
-        // 若不校验引用，会把刚启动的新进程从表里误删。
+        // 旧进程的退出事件可能晚到，不校验引用会把刚起的新进程误删。
         lock (_processLock)
         {
             if (_processes.TryGetValue(tunnelId, out var current) && ReferenceEquals(current, process))
@@ -484,10 +462,9 @@ public sealed class FrpService : IDisposable
         RebuildState();
     }
 
-    /// <summary>按当前所有存活进程 + 已解析地址重建汇总状态。</summary>
     private void RebuildState(FrpStatusKind? forceStatus = null)
     {
-        // 先在锁内取快照，计算与事件触发都放到锁外，避免回调里再次进锁造成死锁。
+        // 只在锁内取快照，计算和触发事件放锁外，免得回调里再进锁死锁。
         List<Process> alive;
         Dictionary<int, string> remoteAddrs;
         lock (_processLock)
@@ -499,7 +476,6 @@ public sealed class FrpService : IDisposable
         var total = alive.Count;
         var connected = remoteAddrs.Count;
 
-        // 全部进程都退出了 → Error
         if (total == 0)
         {
             var finalStatus = forceStatus ?? FrpStatusKind.Error;
@@ -522,7 +498,6 @@ public sealed class FrpService : IDisposable
             return;
         }
 
-        // 至少还有一个进程活着
         var remote = remoteAddrs.Values.FirstOrDefault();
         var hasConnected = remoteAddrs.Count > 0;
 
@@ -708,7 +683,7 @@ public sealed class FrpService : IDisposable
             }
         }
 
-        // Job Object 句柄关闭 → 内核自动级联杀所有子进程。
+        // 句柄一关，内核自动把子进程一起杀掉。
         _job.Dispose();
 
         if (_ownsDownloader) _downloader.Dispose();

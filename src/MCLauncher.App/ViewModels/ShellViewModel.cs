@@ -9,7 +9,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>导航项。</summary>
 public sealed class NavItem
 {
     public NavItem(string id, string title, string glyph)
@@ -23,16 +22,12 @@ public sealed class NavItem
 
     public string Title { get; }
 
-    /// <summary>图标字形（Segoe MDL2 Assets 或普通字符）。</summary>
     public string Glyph { get; }
 
-    /// <summary>列表项的自动化名称；屏幕阅读器与 UI 测试都依赖它。</summary>
+    // 屏幕阅读器和 UI 测试都靠这个取名字。
     public override string ToString() => Title;
 }
 
-/// <summary>
-/// 外壳 ViewModel：负责导航与状态栏文字。
-/// </summary>
 public sealed class ShellViewModel : ViewModelBase
 {
     private readonly Dictionary<string, object> _pageCache = new();
@@ -91,13 +86,10 @@ public sealed class ShellViewModel : ViewModelBase
         OpenUpdateDrawerCommand = new RelayCommand(() => IsUpdateDrawerOpen = true);
     }
 
-    /// <summary>全局崩溃界面，盖在所有页面之上。</summary>
     public CrashOverlayViewModel Crash { get; }
 
-    /// <summary>首次启动的初始化设置，未完成时盖在主界面上。</summary>
     public SetupViewModel Setup { get; }
 
-    /// <summary>拖放文件后的实例选择弹层。</summary>
     public DropInstallViewModel Drop { get; }
 
     public ObservableCollection<NavItem> NavItems { get; }
@@ -106,7 +98,6 @@ public sealed class ShellViewModel : ViewModelBase
 
     public int InitialHeight { get; }
 
-    /// <summary>当前页面 ViewModel。</summary>
     public object? CurrentPage
     {
         get => _currentPage;
@@ -119,10 +110,8 @@ public sealed class ShellViewModel : ViewModelBase
         }
     }
 
-    /// <summary>当前停在首页：首页不铺白色底板，直接露出背景图。</summary>
     public bool IsHomePage => _currentPage is HomeViewModel;
 
-    /// <summary>选中的导航项；赋值即切页。</summary>
     public NavItem? SelectedNavItem
     {
         get => _selectedNavItem;
@@ -142,8 +131,6 @@ public sealed class ShellViewModel : ViewModelBase
         get => _statusText;
         set => SetProperty(ref _statusText, value);
     }
-
-    // ---------------------------------------------------------------- 启动公告 / 更新抽屉
 
     public bool HasNotice
     {
@@ -195,7 +182,6 @@ public sealed class ShellViewModel : ViewModelBase
         private set => SetProperty(ref _updateMessage, value);
     }
 
-    /// <summary>更新抽屉是否展开：展开时从右侧滑出，收起后只在右边缘留一个小方块。</summary>
     public bool IsUpdateDrawerOpen
     {
         get => _isUpdateDrawerOpen;
@@ -208,23 +194,18 @@ public sealed class ShellViewModel : ViewModelBase
         }
     }
 
-    /// <summary>抽屉已收起（有更新、但当前是收起态）。</summary>
     public bool IsUpdateDrawerCollapsed => _hasUpdate && !_isUpdateDrawerOpen;
 
     public ICommand OpenNoticeCommand { get; }
 
     public ICommand DismissNoticeCommand { get; }
 
-    /// <summary>点抽屉正文：下载更新；已下载则替换并重启；没有 exe 附件时打开 Release 页面。</summary>
     public ICommand UpdateActionCommand { get; }
 
-    /// <summary>点抽屉左侧的「&gt;」：缩回右边缘。</summary>
     public ICommand CollapseUpdateDrawerCommand { get; }
 
-    /// <summary>点右边缘小方块的「&lt;」：把抽屉抽出来。</summary>
     public ICommand OpenUpdateDrawerCommand { get; }
 
-    /// <summary>显示公告横幅；<paramref name="onDismiss"/> 用于记住「不再显示」。</summary>
     public void ShowNotice(string title, string message, string? url, Action? onDismiss = null)
     {
         NoticeTitle = title;
@@ -247,10 +228,6 @@ public sealed class ShellViewModel : ViewModelBase
         dismiss?.Invoke();
     }
 
-    /// <summary>
-    /// 处理拖入窗口的文件：单个整合包直接进入整合包安装确认，
-    /// 其余资源弹出实例选择；整合包混在多个文件里时提示需要单独拖入。
-    /// </summary>
     public async Task HandleDropAsync(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0 || Drop.IsBusy)
@@ -271,7 +248,6 @@ public sealed class ShellViewModel : ViewModelBase
 
         if (files.Count == 1 && files[0].Kind == DroppedFileKind.Modpack)
         {
-            // 整合包走独立的安装确认弹窗，先把拖放弹层收起来。
             Drop.Hide();
             _openModpack(files[0].Path);
             return;
@@ -290,7 +266,6 @@ public sealed class ShellViewModel : ViewModelBase
 
             if (Drop.IsOpen)
             {
-                // 弹层已经打开：继续拖入的文件直接追加到列表。
                 Drop.AddFiles(visible, note);
             }
             else
@@ -304,7 +279,6 @@ public sealed class ShellViewModel : ViewModelBase
         }
     }
 
-    /// <summary>显示更新抽屉；<paramref name="source"/> 带附件信息时支持原地自更新。</summary>
     public void ShowUpdate(
         string title,
         string message,
@@ -318,10 +292,10 @@ public sealed class ShellViewModel : ViewModelBase
         HasUpdate = true;
         IsUpdateDrawerOpen = true;
 
-        // 命令是在构造时创建的，那时还没有更新；这里要主动让按钮重新按 CanExecute 求值。
+        // 命令是构造时建的，那会儿还没有更新，得手动让按钮重算 CanExecute。
         (UpdateActionCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
 
-        // 每次显示都替换上一轮的收起计时器：旧计时器不取消会在新抽屉刚打开时把它提前收起。
+        // 旧计时器不取消，会在新抽屉刚打开时把它提前收起来。
         _collapseDrawerCts?.Cancel();
         _collapseDrawerCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -329,7 +303,6 @@ public sealed class ShellViewModel : ViewModelBase
         _ = CollapseUpdateDrawerLaterAsync(cts);
     }
 
-    /// <summary>启动时展示 5 秒，然后自动缩回右侧边缘。</summary>
     private async Task CollapseUpdateDrawerLaterAsync(CancellationTokenSource cts)
     {
         try
@@ -356,7 +329,6 @@ public sealed class ShellViewModel : ViewModelBase
         }
     }
 
-    /// <summary>点抽屉正文：下载新版本；下载完成后再点一次替换并重启。</summary>
     private async Task RunUpdateAsync()
     {
         if (_updateSource is null)
@@ -384,7 +356,6 @@ public sealed class ShellViewModel : ViewModelBase
         var asset = _updateSource.ExecutableAsset;
         if (asset is null || _updater is null)
         {
-            // 没有可替换的 exe 附件（或不是单文件 exe 启动）：退回打开 Release 页面。
             OpenUrl(_updateUrl);
             return;
         }
@@ -432,7 +403,6 @@ public sealed class ShellViewModel : ViewModelBase
         }
     });
 
-    /// <summary>切换到指定 id 的页面（带缓存，保证页面状态不丢失）。</summary>
     public void NavigateTo(string pageId)
     {
         var item = NavItems.FirstOrDefault(n => n.Id == pageId);
@@ -442,9 +412,6 @@ public sealed class ShellViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 打开不在顶部导航里的页面（如实例管理）：清空导航选中项，仍复用页面缓存。
-    /// </summary>
     public void NavigateToPage(string pageId, string title)
     {
         RefreshBackgroundIfLeavingSettings();
@@ -479,9 +446,6 @@ public sealed class ShellViewModel : ViewModelBase
         StatusText = item.Title;
     }
 
-    /// <summary>
-    /// 离开设置页时，如果改过背景图设置就立即重新应用窗口背景，不用等保存或重启。
-    /// </summary>
     private void RefreshBackgroundIfLeavingSettings()
     {
         if (_currentPage is not SettingsViewModel settings || !settings.IsBackgroundDirty)

@@ -7,10 +7,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 凭据落盘、认证服务器地址与版本元数据路径的安全约束。
-/// 这些行为一旦回退，用户令牌就会重新以明文出现在磁盘上。
-/// </summary>
 public sealed class SecurityHardeningTests
 {
     [Fact]
@@ -18,9 +14,7 @@ public sealed class SecurityHardeningTests
     {
         if (!OperatingSystem.IsWindows())
         {
-            // DPAPI 只在 Windows 上可用，非 Windows 时跳过。
-            // 项目用的 xunit 2.9.3 没有 Assert.Skip（动态跳过是 v3 的能力），
-            // 也没有引入跳过相关的扩展包，只能直接返回。
+            // DPAPI 仅 Windows 可用；xunit 2.9.3 无 Assert.Skip，只能直接返回
             return;
         }
 

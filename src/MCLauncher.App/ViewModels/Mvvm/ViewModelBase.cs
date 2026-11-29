@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 
 namespace MCLauncher.App.ViewModels.Mvvm;
 
-/// <summary>所有 ViewModel 的基类：属性变更通知 + 批量抑制。</summary>
 public abstract class ViewModelBase : INotifyPropertyChanged
 {
     private int _suppressDepth;
@@ -32,7 +31,6 @@ public abstract class ViewModelBase : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 
-    /// <summary>批量更新多个属性时抑制通知，结束时只发一次。</summary>
     protected IDisposable SuppressNotifications()
     {
         _suppressDepth++;

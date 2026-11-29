@@ -11,7 +11,7 @@ public partial class SetupView : UserControl
         InitializeComponent();
     }
 
-    /// <summary>外置登录：密码从 PasswordBox 直接取，不经过数据绑定。</summary>
+    // PasswordBox 不能绑定，密码直接取。
     private async void OnExternalLoginClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not SetupViewModel viewModel)

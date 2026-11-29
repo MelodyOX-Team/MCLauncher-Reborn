@@ -3,7 +3,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>设置服务：启动时自动把游戏目录建出来。</summary>
 public class ConfigServiceTests
 {
     private static ConfigService CreateService(string root, out TestLog log)

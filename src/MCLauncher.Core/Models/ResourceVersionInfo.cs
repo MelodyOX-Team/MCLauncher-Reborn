@@ -1,16 +1,11 @@
 namespace MCLauncher.Core.Models;
 
-/// <summary>
-/// 项目在资源站上的摘要信息，供详情页头部展示与前置模组跳转使用。
-/// </summary>
 public sealed class ResourceProjectSummary
 {
     public required ResourceSource Source { get; init; }
 
-    /// <summary>Modrinth 项目 id；CurseForge 项目为 null。</summary>
     public string? ModrinthId { get; init; }
 
-    /// <summary>CurseForge 项目 id；Modrinth 项目为 0。</summary>
     public int CurseForgeId { get; init; }
 
     public required string Name { get; set; }
@@ -35,17 +30,12 @@ public sealed class ResourceProjectSummary
     };
 }
 
-/// <summary>前置内容的性质。</summary>
 public enum ResourceDependencyKind
 {
-    /// <summary>必需：缺失时游戏可能无法启动。</summary>
     Required,
-
-    /// <summary>可选：缺失时游戏能运行，但部分功能缺失。</summary>
     Optional,
 }
 
-/// <summary>一个版本声明的前置项目。项目名称等元数据在打开下载弹窗时才批量补全。</summary>
 public sealed class ResourceDependency
 {
     public required ResourceSource Source { get; init; }
@@ -54,31 +44,29 @@ public sealed class ResourceDependency
 
     public string? ModrinthProjectId { get; init; }
 
+    // 作者指定了具体版本时优先用它，没指定就按游戏版本和加载器挑
+    public string? ModrinthVersionId { get; init; }
+
     public int CurseForgeProjectId { get; init; }
 
-    /// <summary>补全后的项目信息；为 null 表示尚未解析或解析失败。</summary>
     public ResourceProjectSummary? Project { get; set; }
 }
 
-/// <summary>资源站上一个具体的可下载版本。</summary>
 public sealed class ResourceVersionInfo
 {
     public required ResourceSource Source { get; init; }
 
-    /// <summary>版本 id（Modrinth 为字符串、CurseForge 为数字转字符串）。</summary>
     public required string Id { get; init; }
 
     public required string Name { get; init; }
 
-    /// <summary>release / beta / alpha。</summary>
     public string VersionType { get; init; } = "release";
 
     public DateTimeOffset PublishedAt { get; init; }
 
-    /// <summary>支持的游戏版本（CurseForge 里还会混入加载器名）。</summary>
+    // CurseForge 的 GameVersions 里会混进加载器名。
     public IReadOnlyList<string> GameVersions { get; init; } = Array.Empty<string>();
 
-    /// <summary>加载器标签（Fabric / Forge / NeoForge / Quilt）。</summary>
     public IReadOnlyList<string> Loaders { get; init; } = Array.Empty<string>();
 
     public required ResourceFile File { get; init; }
@@ -88,10 +76,27 @@ public sealed class ResourceVersionInfo
     public bool IsRelease => string.Equals(VersionType, "release", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>按游戏版本聚合的一组版本。</summary>
 public sealed class ResourceVersionGroup
 {
     public required string GameVersion { get; init; }
 
     public required IReadOnlyList<ResourceVersionInfo> Versions { get; init; }
+}
+
+// 缺失的必需前置，File 已经按当前游戏的版本和加载器选好
+public sealed class MissingDependencyInfo
+{
+    public required ResourceSource Source { get; init; }
+
+    public string? ModrinthProjectId { get; init; }
+
+    public int CurseForgeProjectId { get; init; }
+
+    public required string Name { get; init; }
+
+    public string? Summary { get; init; }
+
+    public string? IconUrl { get; init; }
+
+    public required ResourceFile File { get; init; }
 }

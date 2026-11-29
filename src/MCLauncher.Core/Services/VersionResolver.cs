@@ -3,14 +3,7 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// <c>inheritsFrom</c> 链的合并。合并顺序有硬性要求，弄反了会直接导致启动失败：
-/// <list type="bullet">
-/// <item><b>libraries：子在前、父在后</b>。classpath 的顺序会影响同名类的取用优先级，加载器必须排在原版之前。</item>
-/// <item><b>arguments：父在前、子在后</b>。后写的 JVM/游戏参数才能覆盖前面的默认值。</item>
-/// <item>标量字段（mainClass / assetIndex / downloads / javaVersion …）：子有则用子，否则用父。</item>
-/// </list>
-/// </summary>
+// libraries 子在前、父在后（classpath 顺序决定同名类优先级）；arguments 父在前、子在后（子才能覆盖默认值）
 public sealed class VersionResolver
 {
     private readonly ILogger _log;
@@ -20,9 +13,6 @@ public sealed class VersionResolver
         _log = log;
     }
 
-    /// <summary>
-    /// 展开继承链（叶 → 根），并检测循环引用。
-    /// </summary>
     public IReadOnlyList<GameVersionJson> BuildChain(
         GameVersionJson leaf,
         Func<string, GameVersionJson?> parentLookup)
@@ -58,7 +48,6 @@ public sealed class VersionResolver
         return chain;
     }
 
-    /// <summary>把继承链合并成一个可直接安装/启动的自洽版本 JSON。</summary>
     public GameVersionJson Resolve(GameVersionJson leaf, Func<string, GameVersionJson?> parentLookup)
     {
         var chain = BuildChain(leaf, parentLookup);
@@ -69,7 +58,6 @@ public sealed class VersionResolver
 
         _log.Trace($"合并继承链：{string.Join(" → ", chain.Select(v => v.Id))}");
 
-        // 从根往叶合并：先以根为基底，再逐层把子覆盖上去。
         var merged = chain[^1];
         for (var i = chain.Count - 2; i >= 0; i--)
         {
@@ -80,7 +68,6 @@ public sealed class VersionResolver
         return merged;
     }
 
-    /// <summary>把 <paramref name="child"/> 覆盖到 <paramref name="parent"/> 上。</summary>
     public static GameVersionJson Merge(GameVersionJson parent, GameVersionJson child) => new()
     {
         Id = child.Id ?? parent.Id,
@@ -105,7 +92,6 @@ public sealed class VersionResolver
         Libraries = MergeLibraries(parent.Libraries, child.Libraries),
     };
 
-    /// <summary>父在前、子在后。</summary>
     private static ArgumentsBlock? MergeArguments(ArgumentsBlock? parent, ArgumentsBlock? child)
     {
         if (parent is null)
@@ -126,7 +112,6 @@ public sealed class VersionResolver
         return result;
     }
 
-    /// <summary>子在前、父在后；按坐标去重，先出现的（子的）胜出。</summary>
     private static List<Library>? MergeLibraries(List<Library>? parent, List<Library>? child)
     {
         if (child is null || child.Count == 0)

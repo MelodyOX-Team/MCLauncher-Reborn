@@ -4,11 +4,7 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 整合包的**类型识别顺序**是这个模块最容易写错的地方：
-/// MCBBS 的包里常常同时带 manifest.json，顺序错了就会把它当成 CurseForge。
-/// 这里用合成压缩包逐条锁死。
-/// </summary>
+// MCBBS 包常同时带 manifest.json，识别顺序错了会被当成 CurseForge
 public sealed class ModpackImporterTests
 {
     private static ModpackImporter Create(out TestLog log, out HttpDownloader downloader)

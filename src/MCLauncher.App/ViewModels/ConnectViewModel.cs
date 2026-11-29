@@ -8,7 +8,6 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>联机方式。</summary>
 public enum ConnectMethod
 {
     Choose,
@@ -17,9 +16,6 @@ public enum ConnectMethod
     Terracotta,
 }
 
-/// <summary>
-/// 联机页：好友直连、樱花穿透、陶瓦联机三种方式，以及按地址直接加入。
-/// </summary>
 public sealed class ConnectViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -42,7 +38,6 @@ public sealed class ConnectViewModel : ViewModelBase
     private ConnectMethod _method = ConnectMethod.Choose;
     private InstalledVersionInfo? _selectedInstance;
 
-    // ---- 直连 ----
     private string _lanPortText = string.Empty;
     private bool _useUpnp = true;
     private string _publicAddress = string.Empty;
@@ -51,7 +46,6 @@ public sealed class ConnectViewModel : ViewModelBase
     private string _directStatus = "先在游戏里选择「对局域网开放」，再开启房间。";
     private string _directConnectionsText = string.Empty;
 
-    // ---- 樱花穿透 ----
     private string _frpAccessKey = string.Empty;
     private string _frpStatusText = "尚未启动";
     private string _frpRemoteAddress = string.Empty;
@@ -59,7 +53,6 @@ public sealed class ConnectViewModel : ViewModelBase
     private bool _isFrpInstalling;
     private bool _frpBinaryReady;
 
-    // ---- 樱花穿透隧道管理（API v4） ----
     private readonly AsyncRelayCommand _loadFrpTunnelsCommand;
     private readonly AsyncRelayCommand _openTunnelEditorCommand;
     private readonly AsyncRelayCommand _createTunnelCommand;
@@ -81,7 +74,6 @@ public sealed class ConnectViewModel : ViewModelBase
     private LocalPortOption? _selectedLocalPort;
     private FrpTunnelItem? _selectedTunnel;
 
-    // ---- 陶瓦联机 ----
     private string _tcPlayerName = string.Empty;
     private string _tcStatusText = "尚未检测陶瓦联机工具。";
     private string _tcRoom = string.Empty;
@@ -94,7 +86,6 @@ public sealed class ConnectViewModel : ViewModelBase
     private double _tcInstallProgress;
     private string _tcSpeedText = string.Empty;
 
-    // ---- 加入 ----
     private string _joinInviteText = string.Empty;
     private string _joinAddressText = string.Empty;
     private string _joinStatusText = string.Empty;
@@ -211,8 +202,6 @@ public sealed class ConnectViewModel : ViewModelBase
         ApplyFrpState(_stack.Frp.State);
     }
 
-    // ---------------------------------------------------------------- 导航
-
     public bool IsChoosePage => _method == ConnectMethod.Choose;
 
     public bool IsDirectPage => _method == ConnectMethod.Direct;
@@ -247,8 +236,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand BackCommand { get; }
 
-    // ---------------------------------------------------------------- 实例
-
     public ObservableCollection<InstalledVersionInfo> Instances { get; } = new();
 
     public InstalledVersionInfo? SelectedInstance
@@ -271,8 +258,6 @@ public sealed class ConnectViewModel : ViewModelBase
     public string SelectedInstanceSummary => SelectedInstance is null
         ? "还没有选择实例。"
         : SelectedInstance.Subtitle;
-
-    // ---------------------------------------------------------------- 直连
 
     public string LanPortText
     {
@@ -350,8 +335,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ObservableCollection<string> NetworkLines { get; } = new();
 
-    // ---------------------------------------------------------------- 樱花穿透
-
     public string FrpAccessKey
     {
         get => _frpAccessKey;
@@ -388,7 +371,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>frpc 二进制是否已下载并通过基本校验。</summary>
     public bool FrpBinaryReady
     {
         get => _frpBinaryReady;
@@ -401,7 +383,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>正在下载或校验 frpc。</summary>
     public bool IsFrpInstalling
     {
         get => _isFrpInstalling;
@@ -432,16 +413,12 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand CopyFrpAddressCommand { get; }
 
-    /// <summary>账号下的隧道列表（来自 SakuraFrp API）。</summary>
     public ObservableCollection<FrpTunnelItem> FrpTunnels { get; } = new();
 
-    /// <summary>可用于新建隧道的节点。</summary>
     public ObservableCollection<FrpNodeOption> FrpNodes { get; } = new();
 
-    /// <summary>当前节点支持的隧道类型（禁 UDP 的节点没有 UDP / WOL，不能建站的节点没有 HTTP / HTTPS）。</summary>
     public ObservableCollection<TunnelTypeOption> AvailableTunnelTypes { get; } = new();
 
-    /// <summary>本机正在监听的 TCP 端口，供新建隧道时挑选。</summary>
     public ObservableCollection<LocalPortOption> FrpLocalPorts { get; } = new();
 
     public string FrpTunnelStatus
@@ -486,7 +463,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>新建隧道的本地端口；可从下拉候选里选，也可直接输入。</summary>
     public string NewTunnelPort
     {
         get => _newTunnelPort;
@@ -505,14 +481,12 @@ public sealed class ConnectViewModel : ViewModelBase
         set => SetProperty(ref _newTunnelNote, value);
     }
 
-    /// <summary>HTTP / HTTPS 隧道绑定的域名，留空由服务端分配。</summary>
     public string NewTunnelRemote
     {
         get => _newTunnelRemote;
         set => SetProperty(ref _newTunnelRemote, value);
     }
 
-    /// <summary>新建隧道选择的类型（TCP / UDP / HTTP / HTTPS / WOL）。</summary>
     public TunnelTypeOption? SelectedTunnelType
     {
         get => _selectedTunnelType;
@@ -529,13 +503,10 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>WOL 隧道不用填本地端口。</summary>
     public bool IsTunnelPortVisible => SelectedTunnelType?.NeedsPort ?? true;
 
-    /// <summary>只有 HTTP / HTTPS 隧道需要绑定域名。</summary>
     public bool IsTunnelDomainVisible => SelectedTunnelType?.NeedsDomain ?? false;
 
-    /// <summary>当前节点能力受限时的提示；没有任何限制时为空串。</summary>
     public string TunnelNodeCapabilityHint
     {
         get
@@ -591,7 +562,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand DeleteTunnelCommand => _deleteTunnelCommand;
 
-    /// <summary>从下拉里选一个已检测到的端口，选中后自动写进「本地端口」。</summary>
     public LocalPortOption? SelectedLocalPort
     {
         get => _selectedLocalPort;
@@ -608,10 +578,7 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand CloseTunnelEditorCommand => _closeTunnelEditorCommand;
 
-    /// <summary>
-    /// 列表视觉选中项（保留 ListBox 高亮）。
-    /// 真正决定要穿透哪几条隧道的是每条的 <see cref="FrpTunnelItem.IsSelected"/> 勾选状态。
-    /// </summary>
+    // 这个只是 ListBox 高亮；真正要穿透哪几条看每条的 IsSelected。
     public FrpTunnelItem? SelectedTunnel
     {
         get => _selectedTunnel;
@@ -623,8 +590,6 @@ public sealed class ConnectViewModel : ViewModelBase
             }
         }
     }
-
-    // ---------------------------------------------------------------- 陶瓦联机
 
     public string TcPlayerName
     {
@@ -743,8 +708,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand CopyTcUrlCommand { get; }
 
-    // ---------------------------------------------------------------- 加入
-
     public string JoinInviteText
     {
         get => _joinInviteText;
@@ -779,8 +742,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand JoinAddressCommand => _joinAddressCommand;
 
-    // ---------------------------------------------------------------- 实现
-
     private void SwitchMethod(ConnectMethod method)
     {
         if (_method == method)
@@ -797,7 +758,6 @@ public sealed class ConnectViewModel : ViewModelBase
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(HeaderSubtitle));
 
-        // 离开樱花穿透页时把新建弹层收起来，避免覆盖在其他页面上。
         if (method != ConnectMethod.Frp)
         {
             IsTunnelEditorOpen = false;
@@ -812,7 +772,6 @@ public sealed class ConnectViewModel : ViewModelBase
         {
             _ = DetectPortAsync(silent: true);
 
-            // 已保存访问密钥就直接把隧道列表拉回来，用户打开页面即可选择。
             if (FrpTunnels.Count == 0
                 && !IsFrpBusy
                 && !string.IsNullOrWhiteSpace(FrpAccessKey))
@@ -1135,9 +1094,7 @@ public sealed class ConnectViewModel : ViewModelBase
 
             ApplyTunnels(tunnels);
 
-            // 密钥确实能通才落盘，避免把写错的密钥存进设置；
-            // 请求期间用户可能已经改了输入，只有当前输入仍是这次的 token 才回写，
-            // 否则会把旧密钥覆盖到用户刚填的新值上。
+            // 密钥能通才落盘。请求期间用户可能改了输入，只有输入还是这次的 token 才回写。
             if (string.Equals(FrpAccessKey.Trim(), token, StringComparison.Ordinal))
             {
                 _stack.Config.Settings.FrpAccessKey = token;
@@ -1171,15 +1128,11 @@ public sealed class ConnectViewModel : ViewModelBase
             FrpNodes.Add(new FrpNodeOption(node));
         }
 
-        // 优先保留用户已选的节点；没有就挑一个允许公开游戏的，再退到第一个。
         SelectedTunnelNode = FrpNodes.FirstOrDefault(n => n.Id == selectedId)
                              ?? FrpNodes.FirstOrDefault(n => n.PublicGameAllowed)
                              ?? FrpNodes.FirstOrDefault();
     }
 
-    /// <summary>
-    /// 按当前节点的能力刷新可选类型；原来选中的类型仍在列表里就保留，否则回退到第一项。
-    /// </summary>
     private void SyncTunnelTypes()
     {
         var node = SelectedTunnelNode;
@@ -1238,10 +1191,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 扫描本机正在监听的 TCP 端口填进候选列表；优先选游戏日志里的局域网端口，
-    /// 其次 25565，最后退到第一个检测到的端口。
-    /// </summary>
     private void ScanLocalPorts()
     {
         FrpLocalPorts.Clear();
@@ -1320,7 +1269,6 @@ public sealed class ConnectViewModel : ViewModelBase
             NewTunnelRemote = string.Empty;
 
             await LoadFrpTunnelsAsync().ConfigureAwait(true);
-            // 新建的隧道自动勾选，方便直接点启动穿透。
             if (FrpTunnels.FirstOrDefault(t => t.Id == created.Id) is { } newItem) newItem.IsSelected = true;
             FrpTunnelStatus = $"已创建 {kind.Display}「{created.Name}」（#{created.Id}），远程地址 {created.Remote ?? "由服务端分配"}。";
         }
@@ -1358,7 +1306,6 @@ public sealed class ConnectViewModel : ViewModelBase
                 .DeleteTunnelsAsync(FrpAccessKey.Trim(), new[] { item.Id })
                 .ConfigureAwait(true);
 
-            // 如果这条正在穿透就停掉它。
             await _stack.Frp.StopOneAsync(item.Id.ToString()).ConfigureAwait(true);
 
             await LoadFrpTunnelsAsync().ConfigureAwait(true);
@@ -1374,9 +1321,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 重建隧道列表并保留原来的勾选状态（刷新时不丢用户勾选）。
-    /// </summary>
     private void ApplyTunnels(IReadOnlyList<SakuraFrpTunnel> tunnels)
     {
         var prevSelected = FrpTunnels
@@ -1392,7 +1336,6 @@ public sealed class ConnectViewModel : ViewModelBase
             FrpTunnels.Add(item);
         }
 
-        // 视觉选中保留（如果原来有）
         if (SelectedTunnel is { } oldSel)
         {
             SelectedTunnel = FrpTunnels.FirstOrDefault(t => t.Id == oldSel.Id) ?? FrpTunnels.FirstOrDefault();
@@ -1681,7 +1624,6 @@ public sealed class ConnectViewModel : ViewModelBase
     }
 }
 
-/// <summary>隧道列表里的一行。</summary>
 public class FrpTunnelItem : ViewModelBase
 {
     public required int Id { get; init; }
@@ -1698,12 +1640,11 @@ public class FrpTunnelItem : ViewModelBase
 
     public bool Online { get; init; }
 
-    /// <summary>0 正常、2 封禁。</summary>
+    // 0 正常、2 封禁
     public int Status { get; init; }
 
     public string? StatusReason { get; init; }
 
-    /// <summary>是否勾选为要穿透的隧道（可以勾多条）。</summary>
     public bool IsSelected
     {
         get => _isSelected;
@@ -1718,7 +1659,6 @@ public class FrpTunnelItem : ViewModelBase
 
     private bool _isSelected;
 
-    /// <summary>勾选状态变化时通知外层 ConnectViewModel 刷新 StartFrpCommand 的 CanExecute。</summary>
     public event Action? SelectionChanged;
 
     public string Title => $"{Name}  #{Id}";
@@ -1746,7 +1686,6 @@ public class FrpTunnelItem : ViewModelBase
     };
 }
 
-/// <summary>新建隧道时可选的节点。</summary>
 public sealed class FrpNodeOption
 {
     public FrpNodeOption(SakuraFrpNode node)
@@ -1766,16 +1705,12 @@ public sealed class FrpNodeOption
 
     public string Host { get; }
 
-    /// <summary>是否可用于公开游戏服务器（节点名带「多线」或 flag 第 12 位）。</summary>
     public bool PublicGameAllowed { get; }
 
-    /// <summary>是否支持建站（HTTP / HTTPS）。</summary>
     public bool WebsiteAllowed { get; }
 
-    /// <summary>是否支持 UDP；false 即面板标记的「禁 UDP」。</summary>
     public bool SupportsUdp { get; }
 
-    /// <summary>BETA 测试节点。</summary>
     public bool IsBeta { get; }
 
     public bool Supports(string type) => type switch
@@ -1788,7 +1723,6 @@ public sealed class FrpNodeOption
         _ => false,
     };
 
-    /// <summary>节点标签，例如「可建站 / 公开游戏 / 禁 UDP / BETA」。</summary>
     public string Tags
     {
         get
@@ -1814,7 +1748,6 @@ public sealed class FrpNodeOption
     public override string ToString() => Display;
 }
 
-/// <summary>新建隧道时可以选择的隧道类型。</summary>
 public sealed class TunnelTypeOption
 {
     public TunnelTypeOption(string type, string display, bool needsPort, bool needsDomain)
@@ -1825,7 +1758,6 @@ public sealed class TunnelTypeOption
         NeedsDomain = needsDomain;
     }
 
-    /// <summary>全部可选类型（实际可选项按节点能力过滤）。</summary>
     public static readonly IReadOnlyList<TunnelTypeOption> All = new[]
     {
         new TunnelTypeOption(SakuraFrpTunnelTypes.Tcp, "TCP 隧道", needsPort: true, needsDomain: false),
@@ -1835,21 +1767,17 @@ public sealed class TunnelTypeOption
         new TunnelTypeOption(SakuraFrpTunnelTypes.Wol, "WOL 开机隧道", needsPort: false, needsDomain: false),
     };
 
-    /// <summary>API 的 <c>type</c> 取值。</summary>
     public string Type { get; }
 
     public string Display { get; }
 
-    /// <summary>需要填写本地端口。</summary>
     public bool NeedsPort { get; }
 
-    /// <summary>需要填写绑定域名。</summary>
     public bool NeedsDomain { get; }
 
     public override string ToString() => Display;
 }
 
-/// <summary>本机监听端口下拉里的一项。</summary>
 public sealed class LocalPortOption
 {
     public LocalPortOption(LocalListeningPort port)

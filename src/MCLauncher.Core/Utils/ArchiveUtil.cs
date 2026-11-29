@@ -2,19 +2,12 @@ using System.IO.Compression;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// 压缩包处理。Minecraft 用到的场景：natives 解压（需排除 META-INF）、整合包导入、单条目读取。
-/// 只使用 BCL 自带的 <see cref="ZipArchive"/>，不引入第三方解压库。
-/// </summary>
 public static class ArchiveUtil
 {
-    /// <summary>单个压缩包允许解压出的最大字节数（按条目声明的大小累计），防止 zip 炸弹撑爆磁盘。</summary>
     private const long MaxUncompressedBytes = 2L * 1024 * 1024 * 1024;
 
-    /// <summary>单个压缩包允许的条目数。</summary>
     private const int MaxEntryCount = 100_000;
 
-    /// <summary>常见压缩包魔数判断（zip 的本地文件头以 PK\x03\x04 开头）。</summary>
     public static bool LooksLikeZip(string path)
     {
         try
@@ -31,18 +24,13 @@ public static class ArchiveUtil
         }
     }
 
-    /// <summary>列出压缩包内全部条目名（正斜杠分隔）。</summary>
     public static IReadOnlyList<string> ListEntries(string archivePath)
     {
         using var archive = ZipFile.OpenRead(archivePath);
         return archive.Entries.Select(e => e.FullName).ToList();
     }
 
-    /// <summary>
-    /// 解压整个压缩包到目录。
-    /// <paramref name="excludePrefixes"/> 命中的条目会被跳过（natives 必须排除 <c>META-INF/</c>，
-    /// 否则会覆盖签名文件导致校验失败）。
-    /// </summary>
+    // 解 natives 必须排掉 META-INF/，覆盖签名文件会让校验失败。
     public static void ExtractZip(
         string archivePath,
         string destinationDirectory,
@@ -76,7 +64,6 @@ public static class ArchiveUtil
         }
     }
 
-    /// <summary>只解压满足谓词的条目（整合包按需取用）。</summary>
     public static void ExtractEntries(
         string archivePath,
         string destinationDirectory,
@@ -110,10 +97,7 @@ public static class ArchiveUtil
         }
     }
 
-    /// <summary>
-    /// 解压整个压缩包；写入被安全软件拦截（例如防护规则禁止向该目录写 DLL）的条目跳过并记录，
-    /// 由调用方探测结果是否仍然可用。返回被跳过的条目名。
-    /// </summary>
+    // 安全软件可能拦住往某目录写 DLL，这类条目跳过并记下来，由调用方判断结果还能不能用。
     public static IReadOnlyList<string> ExtractZipSkippingBlocked(string archivePath, string destinationDirectory)
     {
         PathUtil.EnsureDirectory(destinationDirectory);
@@ -154,7 +138,6 @@ public static class ArchiveUtil
         return blocked;
     }
 
-    /// <summary>把压缩包内某个条目解压到指定文件路径。</summary>
     public static bool ExtractEntryTo(string archivePath, string entryName, string destinationFile, bool overwrite = true)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -176,7 +159,6 @@ public static class ArchiveUtil
         return true;
     }
 
-    /// <summary>读取压缩包内某个条目的文本内容；条目不存在时返回 null。</summary>
     public static string? ReadTextEntry(string archivePath, string entryName)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -191,7 +173,6 @@ public static class ArchiveUtil
         return reader.ReadToEnd();
     }
 
-    /// <summary>读取压缩包内某个条目的字节内容；条目不存在时返回 null。</summary>
     public static byte[]? ReadBytesEntry(string archivePath, string entryName)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -207,10 +188,6 @@ public static class ArchiveUtil
         return memory.ToArray();
     }
 
-    /// <summary>
-    /// 在压缩包内按「路径后缀 + 文件名」模糊查找第一个匹配的条目。
-    /// 整合包结构千奇百怪（一层套一层目录），用后缀匹配最稳。
-    /// </summary>
     public static string? FindEntryName(string archivePath, string fileName)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -220,14 +197,12 @@ public static class ArchiveUtil
             .FirstOrDefault(name => Path.GetFileName(name).Equals(fileName, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>压缩包内是否存在某个文件名（不区分目录层级）。</summary>
     public static bool ContainsFileName(string archivePath, string fileName)
     {
         using var archive = ZipFile.OpenRead(archivePath);
         return archive.Entries.Any(e => e.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>压缩包内是否存在某个路径后缀（如 <c>/mods/foo.jar</c>）。</summary>
     public static bool ContainsSuffix(string archivePath, string suffix)
     {
         var normalized = Normalize(suffix);
@@ -258,7 +233,6 @@ public static class ArchiveUtil
         return excludePrefixes.Any(prefix => name.StartsWith(Normalize(prefix), StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>目录条目与空文件名条目直接跳过。</summary>
     private static bool ShouldSkipBasic(ZipArchiveEntry entry) =>
         string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/');
 
@@ -266,7 +240,7 @@ public static class ArchiveUtil
     {
         var target = Path.GetFullPath(Path.Combine(destinationDirectory, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
 
-        // 防目录穿越：压缩包里的 ../../ 不能写到目标目录之外。
+        // 防目录穿越：../ 不能写到目标目录外面。
         if (!PathUtil.IsParentOf(destinationDirectory, target))
         {
             throw new InvalidDataException($"压缩包条目试图越出目标目录：{entry.FullName}");
@@ -274,7 +248,7 @@ public static class ArchiveUtil
 
         PathUtil.EnsureParentDirectory(target);
 
-        // 安全软件可能在文件刚落盘时独占扫描，稍等重试几次再放弃。
+        // 安全软件可能在文件刚落地时独占扫描，等一会儿再试。
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -289,7 +263,6 @@ public static class ArchiveUtil
         }
     }
 
-    /// <summary>累计条目数与声明解压大小；超过安全上限时直接中止。</summary>
     private static void GuardLimits(ZipArchiveEntry entry, ref int entryCount, ref long totalBytes)
     {
         entryCount++;
@@ -306,7 +279,6 @@ public static class ArchiveUtil
         }
     }
 
-    /// <summary>解压失败时删除本次已经写出的文件，避免留下半成品。</summary>
     private static void CleanupExtracted(IEnumerable<string> files)
     {
         foreach (var path in files)
@@ -320,7 +292,6 @@ public static class ArchiveUtil
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // 清理失败无法回滚，至少不要掩盖原始异常。
             }
         }
     }

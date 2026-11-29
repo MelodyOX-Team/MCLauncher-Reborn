@@ -15,7 +15,7 @@
     </UserControl.Resources>
 
     <Grid Background="#66000000">
-        <!-- ===== 初始化设置卡片 ===== -->
+
         <Border Width="580" Background="White" CornerRadius="8" Padding="24,18"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 BorderBrush="#D8D8D8" BorderThickness="1">
@@ -23,7 +23,6 @@
                 <TextBlock Text="设置" FontSize="17" FontWeight="SemiBold" Foreground="#1A1A1A"/>
                 <TextBlock Text="请完成以下设置" FontSize="13" Foreground="#5A5A5A" Margin="0,8,0,0"/>
 
-                <!-- 账户 -->
                 <Grid Margin="0,18,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="72"/>
@@ -43,7 +42,6 @@
                             Command="{Binding AddAccountCommand}"/>
                 </Grid>
 
-                <!-- 最大内存 -->
                 <Grid Margin="0,14,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="72"/>
@@ -61,7 +59,6 @@
                                TextTrimming="CharacterEllipsis"/>
                 </Grid>
 
-                <!-- Java 路径 -->
                 <Grid Margin="0,14,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="72"/>
@@ -79,7 +76,6 @@
                 <TextBlock Text="{Binding JavaStatusText}" Margin="72,7,0,0"
                            FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap"/>
 
-                <!-- 没有可用 Java：按想玩的版本下载对应 Java -->
                 <Border Margin="72,10,0,0" Padding="12,10" CornerRadius="4"
                         Background="#F2F7FF" BorderBrush="#CFE1F7" BorderThickness="1"
                         Visibility="{Binding IsJavaMissing, Converter={StaticResource BoolToVis}}">
@@ -128,7 +124,6 @@
             </StackPanel>
         </Border>
 
-        <!-- ===== 添加账户弹窗（离线 / 微软 / 外置登录） ===== -->
         <Grid Panel.ZIndex="5" Background="#66000000"
               Visibility="{Binding IsAddAccountOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="480" Background="White" CornerRadius="8" Padding="20,16"
@@ -185,7 +180,7 @@
                         <Border Background="#F7F8FA" BorderBrush="#E2E6EC" BorderThickness="1"
                                 CornerRadius="4" Padding="12,10">
                             <Grid>
-                            <!-- 离线账户 -->
+
                             <StackPanel Visibility="{Binding IsOfflineMode, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="玩家名" FontSize="12.5" Foreground="#5A5A5A"/>
                                 <TextBox Text="{Binding Accounts.NewAccountName, UpdateSourceTrigger=PropertyChanged}"
@@ -199,7 +194,6 @@
                                         Command="{Binding Accounts.AddOfflineCommand}"/>
                             </StackPanel>
 
-                            <!-- 微软账户（设备码） -->
                             <StackPanel Visibility="{Binding IsMicrosoftMode, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="{Binding Accounts.MsClientIdHint}"
                                            Style="{StaticResource BodyText}" FontSize="12"/>
@@ -230,7 +224,6 @@
                                            Style="{StaticResource BodyText}" FontSize="12"/>
                             </StackPanel>
 
-                            <!-- 外置登录 -->
                             <StackPanel Visibility="{Binding IsExternalMode, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="认证服务器" FontSize="12.5" Foreground="#5A5A5A"/>
                                 <ComboBox ItemsSource="{Binding ExternalServerChoices}"
@@ -238,7 +231,6 @@
                                           DisplayMemberPath="Name" Height="28" Margin="0,6,0,0"
                                           FontSize="12.5"/>
 
-                                <!-- 选中「自定义」后展开：填写名称与 API 根地址 -->
                                 <StackPanel Visibility="{Binding IsCustomServer, Converter={StaticResource BoolToVis}}">
                                     <Grid Margin="0,8,0,0">
                                         <Grid.ColumnDefinitions>

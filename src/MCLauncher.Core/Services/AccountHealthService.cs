@@ -6,31 +6,24 @@ using MCLauncher.Core.Services.Auth;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>账号可用性检查结果。</summary>
 public enum AccountHealth
 {
-    /// <summary>可用（离线账号直接算可用）。</summary>
     Usable,
 
-    /// <summary>服务器明确拒绝：令牌失效、账号被封等，需要重新登录或更换账号。</summary>
     Unavailable,
 
-    /// <summary>网络或服务端临时故障，无法判断；不要因此禁用账号。</summary>
     Unknown,
 }
 
-/// <summary>一次账号检查的结果。</summary>
 public sealed class AccountCheckResult
 {
     public required Account Account { get; init; }
 
     public required AccountHealth Health { get; init; }
 
-    /// <summary>可直接展示的说明。</summary>
     public string? Message { get; init; }
 }
 
-/// <summary>当前账号已失效，需要重新登录才能继续。</summary>
 public sealed class AccountUnavailableException : Exception
 {
     public AccountUnavailableException(string message, Exception? inner = null)
@@ -39,13 +32,7 @@ public sealed class AccountUnavailableException : Exception
     }
 }
 
-/// <summary>
-/// 账号可用性检查：外置登录走 authlib 的 validate/refresh，微软账号用刷新令牌重走换链。
-/// <para>
-/// 只有服务器**明确拒绝**才判为失效并置灰；网络错误、限流、服务临时不可用都只算「未知」，
-/// 避免断网一次就把用户账号永久禁用。
-/// </para>
-/// </summary>
+// 只有服务器明确拒绝才算失效；网络错误、限流一律算「未知」，断网一次不能把账号永久禁用
 public sealed class AccountHealthService
 {
     private readonly AccountService _accounts;
@@ -68,7 +55,6 @@ public sealed class AccountHealthService
         _log = log;
     }
 
-    /// <summary>检查一个账号；结果会写回设置（刷新后的令牌、失效标记）。</summary>
     public async Task<AccountCheckResult> CheckAsync(Account account, CancellationToken ct = default)
     {
         if (account.Kind == AccountKind.Offline)
@@ -110,8 +96,7 @@ public sealed class AccountHealthService
         }
         catch (OperationCanceledException)
         {
-            // 取消是调用方的意图（例如窗口关闭），不是账号状态信息；
-            // 当成「暂时无法检查」会把取消伪装成网络故障向上传播。
+            // 取消要原样抛出，别伪装成网络故障
             throw;
         }
         catch (Exception ex)
@@ -126,10 +111,6 @@ public sealed class AccountHealthService
         }
     }
 
-    /// <summary>
-    /// 启动前准备账号：微软账号临近过期时刷新，外置登录校验/续期。
-    /// 明确失效时置灰并抛出 <see cref="AccountUnavailableException"/>。
-    /// </summary>
     public async Task<Account> PrepareForLaunchAsync(Account account, CancellationToken ct = default)
     {
         if (account.Kind == AccountKind.Offline)
@@ -199,7 +180,6 @@ public sealed class AccountHealthService
         $"账号「{account.Name}」已失效（{account.DisabledReason ?? "需要重新登录"}），"
         + "请到「账号」页重新登录后再启动。";
 
-    /// <summary>微软侧的永久性失败：重新尝试也不会恢复，只能重新登录或换账号。</summary>
     private static bool IsPermanent(MsAuthFailure failure) => failure is
         MsAuthFailure.MustSignInAgain
         or MsAuthFailure.AccountBanned
@@ -209,11 +189,7 @@ public sealed class AccountHealthService
         or MsAuthFailure.RegionBlocked
         or MsAuthFailure.ChildAccount;
 
-    /// <summary>
-    /// 外置登录的永久性失败：只有服务器以 401/403 或明确的 Yggdrasil 错误码拒绝才判失效。
-    /// JSON 解析失败、响应格式不对、没有访问令牌都只说明这次读不懂服务器在说什么，
-    /// 不能据此把账号置灰——否则一次服务端故障就会让用户被迫重新登录。
-    /// </summary>
+    // 只有 401/403 或明确的 Yggdrasil 错误码才算失效，JSON 解析失败不能置灰
     private static bool IsPermanent(AuthlibAuthException ex)
     {
         if (ex.ErrorCode is "ForbiddenOperationException" or "TokenExpiredException")

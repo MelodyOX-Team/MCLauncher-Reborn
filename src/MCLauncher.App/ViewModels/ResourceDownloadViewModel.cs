@@ -13,19 +13,11 @@ using Microsoft.Win32;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>
-/// 资源下载对话框：检索 → 项目详情 → 版本选择 → 前置提示 → 安装 / 另存。
-/// <para>
-/// 详情页参考 HMCL：按当前实例的游戏版本与加载器给出一条推荐版本，
-/// 其余版本按 Minecraft 版本分组折叠；前置内容分必需 / 可选，点击可跳转。
-/// </para>
-/// </summary>
 public sealed class ResourceDownloadViewModel : ViewModelBase
 {
     private const int PageSize = 20;
     private const string AllVersions = "全部";
 
-    /// <summary>详情页的一次快照，用于从前置项目返回。</summary>
     private sealed class DetailSnapshot
     {
         public required ResourceProjectSummary Project { get; init; }
@@ -43,6 +35,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     private readonly RelayCommand _nextPageCommand;
     private readonly RelayCommand _installCommand;
     private readonly RelayCommand _downloadToFolderCommand;
+    private readonly AsyncRelayCommand _installMissingDependenciesCommand;
+    private readonly RelayCommand _skipDependencyPromptCommand;
 
     private readonly Stack<DetailSnapshot> _detailHistory = new();
     private DetailSnapshot? _currentDetail;
@@ -58,8 +52,15 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     private bool _isDownloading;
     private bool _isSearchMode = true;
     private bool _initializingSource;
+    private bool _isFilterPanelOpen = true;
+    private bool _filterSectionsBuilt;
     private bool _suppressFilterReload;
     private CancellationTokenSource? _filterReloadCts;
+    private readonly List<DownloadFilterSection> _modrinthFilterSections = new();
+    private readonly List<DownloadFilterSection> _curseForgeFilterSections = new();
+    private ResourceKind? _curseForgeSectionsKind;
+    private bool _curseForgeCategoriesLoaded;
+    private CancellationTokenSource? _categoryCts;
     private string _title = "下载";
     private string _statusText = string.Empty;
     private string _searchText = string.Empty;
@@ -95,10 +96,19 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     private string _fileNameError = string.Empty;
     private bool _canConfirmFileName;
 
+    private bool _isDependencyPromptOpen;
+    private bool _isDependencyInstalling;
+    private string _dependencyPromptText = string.Empty;
+    private string _dependencyStatus = string.Empty;
+    private double _dependencyProgress;
+    private readonly ObservableCollection<MissingDependencyRow> _missingDependencies = new();
+
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _downloadCts;
     private CancellationTokenSource? _detailCts;
     private CancellationTokenSource? _resolveCts;
+    private CancellationTokenSource? _dependencyCheckCts;
+    private CancellationTokenSource? _dependencyInstallCts;
 
     public ResourceDownloadViewModel(LauncherStack stack)
     {
@@ -129,6 +139,10 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _downloadToFolderCommand = new RelayCommand(
             DownloadToFolder,
             () => _pendingVersion is not null && !IsDownloading);
+        _installMissingDependenciesCommand = new AsyncRelayCommand(
+            InstallMissingDependenciesAsync,
+            () => !IsDependencyInstalling && _missingDependencies.Any(row => row.IsSelected));
+        _skipDependencyPromptCommand = new RelayCommand(SkipDependencyPrompt);
 
         SearchCommand = _searchCommand;
         DownloadCommand = _downloadCommand;
@@ -139,25 +153,25 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         NextPageCommand = _nextPageCommand;
         InstallToInstanceCommand = _installCommand;
         DownloadToFolderCommand = _downloadToFolderCommand;
+        InstallMissingDependenciesCommand = _installMissingDependenciesCommand;
+        SkipDependencyPromptCommand = _skipDependencyPromptCommand;
         SelectVersionCommand = new RelayCommand<DownloadVersionRow>(SelectVersion, row => row is not null);
         BackCommand = new RelayCommand(GoBack);
         CloseCommand = new RelayCommand(Close);
         CancelVersionDialogCommand = new RelayCommand(CancelVersionDialog);
         CancelFileNameCommand = new RelayCommand(() => IsFileNameDialogOpen = false);
+        ToggleFilterPanelCommand = new RelayCommand(ToggleFilterPanel);
+        ClearFiltersCommand = new RelayCommand(ClearFilters);
 
         RebuildSortOptions();
     }
 
-    /// <summary>下载完成后通知实例管理页刷新列表。</summary>
     public event Action? ResourceDownloaded;
 
-    /// <summary>整合包下载完成：把压缩包路径交给实例页走导入流程。</summary>
     public event Action<string>? ModpackDownloaded;
 
-    /// <summary>整合包不是装进当前实例，而是创建一个独立实例。</summary>
     public bool IsModpackMode => _kind == ResourceKind.Modpack;
 
-    /// <summary>版本弹窗里的主按钮文案：整合包语义是「下载并安装成新实例」。</summary>
     public string InstallButtonText => IsModpackMode ? "下载并安装" : "安装到当前实例";
 
     public ObservableCollection<DownloadProjectRow> Results { get; } = new();
@@ -167,6 +181,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     public ObservableCollection<DownloadSourceOption> Sources { get; } = new();
 
     public ObservableCollection<DownloadSortOption> SortOptions { get; } = new();
+
+    public ObservableCollection<DownloadFilterSection> FilterSections { get; } = new();
 
     public ObservableCollection<DownloadVersionRow> RecommendedVersions { get; } = new();
 
@@ -194,6 +210,10 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
     public ICommand DownloadToFolderCommand { get; }
 
+    public ICommand InstallMissingDependenciesCommand { get; }
+
+    public ICommand SkipDependencyPromptCommand { get; }
+
     public ICommand SelectVersionCommand { get; }
 
     public ICommand BackCommand { get; }
@@ -204,13 +224,16 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
     public ICommand CancelFileNameCommand { get; }
 
+    public ICommand ToggleFilterPanelCommand { get; }
+
+    public ICommand ClearFiltersCommand { get; }
+
     public bool IsOpen
     {
         get => _isOpen;
         private set => SetProperty(ref _isOpen, value);
     }
 
-    /// <summary>检索列表或项目详情。两者互斥。</summary>
     public bool IsSearchMode
     {
         get => _isSearchMode;
@@ -232,6 +255,25 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     }
 
     public string SubtitleText => SelectedSource is null ? string.Empty : "从 " + SelectedSource.Label + " 检索并下载";
+
+    public bool IsFilterAvailable => FilterSections.Count > 0;
+
+    public bool IsFilterPanelVisible => IsFilterAvailable && IsFilterPanelOpen;
+
+    public bool IsFilterPanelOpen
+    {
+        get => _isFilterPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isFilterPanelOpen, value))
+            {
+                OnPropertyChanged(nameof(IsFilterPanelVisible));
+                OnPropertyChanged(nameof(FilterButtonText));
+            }
+        }
+    }
+
+    public string FilterButtonText => IsFilterPanelOpen ? "收起筛选" : "筛选";
 
     public string SearchText
     {
@@ -264,6 +306,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             }
 
             OnPropertyChanged(nameof(SubtitleText));
+            ApplyFilterSectionsForSource();
             RebuildSortOptions();
 
             if (IsOpen && !_initializingSource)
@@ -334,26 +377,21 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         private set => SetProperty(ref _downloadProgress, value);
     }
 
-    /// <summary>资源下载时的实时速度文案（底部进度条与版本弹窗共用）。</summary>
     public string DownloadSpeedText
     {
         get => _downloadSpeedText;
         private set => SetProperty(ref _downloadSpeedText, value);
     }
 
-    /// <summary>资源下载时的文件队列（单文件时只有一行）。</summary>
     public ObservableCollection<InstallFileItem> DownloadFiles => _downloadRows.Items;
 
     public bool CanPage => !IsBusy && Results.Count > 0;
 
-    /// <summary>世界存档只有 CurseForge 一个源，选择器不可用。</summary>
     public bool CanSelectSource => Sources.Count > 1;
 
     public string PageText => _totalCount == 0
         ? "暂无结果"
         : $"第 {_pageIndex + 1} / {Math.Max(_totalPages, 1)} 页 · 共 {_totalCount} 个";
-
-    // ---------------------------------------------------------------- 详情页
 
     public string DetailName
     {
@@ -411,8 +449,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         private set => SetProperty(ref _hasRecommended, value);
     }
 
-    // ---------------------------------------------------------------- 版本下载弹窗
-
     public bool IsVersionDialogOpen
     {
         get => _isVersionDialogOpen;
@@ -453,7 +489,51 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
     public bool HasOptionalDependencies => OptionalDependencies.Count > 0;
 
-    // ---------------------------------------------------------------- 文件名弹窗
+    public ObservableCollection<MissingDependencyRow> MissingDependencies => _missingDependencies;
+
+    public bool IsDependencyPromptOpen
+    {
+        get => _isDependencyPromptOpen;
+        private set => SetProperty(ref _isDependencyPromptOpen, value);
+    }
+
+    public string DependencyPromptText
+    {
+        get => _dependencyPromptText;
+        private set => SetProperty(ref _dependencyPromptText, value);
+    }
+
+    public string DependencyStatus
+    {
+        get => _dependencyStatus;
+        private set
+        {
+            if (SetProperty(ref _dependencyStatus, value))
+            {
+                OnPropertyChanged(nameof(HasDependencyStatus));
+            }
+        }
+    }
+
+    public bool HasDependencyStatus => _dependencyStatus.Length > 0;
+
+    public double DependencyProgress
+    {
+        get => _dependencyProgress;
+        private set => SetProperty(ref _dependencyProgress, value);
+    }
+
+    public bool IsDependencyInstalling
+    {
+        get => _isDependencyInstalling;
+        private set
+        {
+            if (SetProperty(ref _isDependencyInstalling, value))
+            {
+                _installMissingDependenciesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
 
     public bool IsFileNameDialogOpen
     {
@@ -499,11 +579,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 打开 / 关闭
-
-    /// <summary>
-    /// 只有真正的版本号才用于筛选；实例名之类的字符串会让资源站查不到结果，直接退回「全部」。
-    /// </summary>
+    // 实例名当版本号传给资源站会查不到结果，只认真实版本号，否则退回「全部」。
     private static string? NormalizeGameVersion(string? gameVersion)
     {
         if (string.IsNullOrWhiteSpace(gameVersion))
@@ -515,7 +591,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         return ResourceVersionCatalog.IsGameVersionName(text) ? text : null;
     }
 
-    /// <summary>打开对话框（由实例管理页调用）。</summary>
     public void Show(
         ResourceKind kind,
         string instanceId,
@@ -523,7 +598,18 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         string? gameVersion,
         string? loaderName)
     {
-        _kind = kind;
+        if (!_filterSectionsBuilt || _kind != kind)
+        {
+            _kind = kind;
+            RebuildFilterSections(kind);
+            _filterSectionsBuilt = true;
+        }
+        else
+        {
+            // 同一类型换了实例，加载器筛选的默认项要跟着实例走
+            ResetCurseForgeFilterSections();
+        }
+
         _instanceId = instanceId;
         _instanceDirectory = instanceDirectory;
         _gameVersion = NormalizeGameVersion(gameVersion);
@@ -535,6 +621,17 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         SearchText = string.Empty;
         IsOpen = true;
         IsSearchMode = true;
+
+        _dependencyCheckCts?.Cancel();
+        _dependencyCheckCts = null;
+        _dependencyInstallCts?.Cancel();
+        _dependencyInstallCts = null;
+        MissingDependencies.Clear();
+        IsDependencyPromptOpen = false;
+        IsDependencyInstalling = false;
+        DependencyProgress = 0;
+        DependencyStatus = string.Empty;
+
         Results.Clear();
         _pageIndex = 0;
         _totalPages = 0;
@@ -562,6 +659,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             _suppressFilterReload = false;
         }
 
+        IsFilterPanelOpen = true;
         _ = LoadPageAsync(0);
     }
 
@@ -577,6 +675,18 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _resolveCts = null;
         _filterReloadCts?.Cancel();
         _filterReloadCts = null;
+        _categoryCts?.Cancel();
+        _categoryCts = null;
+        _dependencyCheckCts?.Cancel();
+        _dependencyCheckCts = null;
+        _dependencyInstallCts?.Cancel();
+        _dependencyInstallCts = null;
+
+        MissingDependencies.Clear();
+        IsDependencyPromptOpen = false;
+        IsDependencyInstalling = false;
+        DependencyProgress = 0;
+        DependencyStatus = string.Empty;
 
         IsOpen = false;
         IsBusy = false;
@@ -592,11 +702,9 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         IsSearchMode = true;
     }
 
-    // ---------------------------------------------------------------- 安装源与排序
-
     private void BuildSources(ResourceKind kind)
     {
-        // 首次打开用设置里的默认源；用户在本页切换过后沿用本页的选择。
+        // 首选用设置里的默认源；用户在本页切换过就沿用本页的选择。
         var preferred = _selectedSource?.Source ?? _stack.Config.Settings.DefaultContentSource;
         Sources.Clear();
 
@@ -652,7 +760,402 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _suppressFilterReload = false;
     }
 
-    /// <summary>筛选条件变化后自动重新检索（防抖），与切换来源的行为保持一致。</summary>
+    private void RebuildFilterSections(ResourceKind kind)
+    {
+        FilterSections.Clear();
+        ResetCurseForgeFilterSections();
+
+        switch (kind)
+        {
+            case ResourceKind.Mod:
+                AddTagSection("类别",
+                    ("冒险", "adventure"),
+                    ("诡异", "cursed"),
+                    ("装饰", "decoration"),
+                    ("经济", "economy"),
+                    ("设备", "equipment"),
+                    ("食物", "food"),
+                    ("游戏机制", "game-mechanics"),
+                    ("图书馆", "library"),
+                    ("魔法", "magic"),
+                    ("管理", "management"),
+                    ("小游戏", "minigame"),
+                    ("暴徒", "mobs"),
+                    ("优化", "optimization"),
+                    ("社会", "social"),
+                    ("存储", "storage"),
+                    ("技术", "technology"),
+                    ("交通", "transportation"),
+                    ("实用性", "utility"),
+                    ("世界生成", "worldgen"));
+                AddEnvironmentSection();
+                break;
+
+            case ResourceKind.ResourcePack:
+                AddTagSection("类别",
+                    ("战斗", "combat"),
+                    ("诡异", "cursed"),
+                    ("装饰", "decoration"),
+                    ("模组化", "modded"),
+                    ("写实", "realistic"),
+                    ("简约", "simplistic"),
+                    ("主题化", "themed"),
+                    ("调整", "tweaks"),
+                    ("实用性", "utility"),
+                    ("原版风格", "vanilla-like"));
+                AddTagSection("功能",
+                    ("音频", "audio"),
+                    ("方块", "blocks"),
+                    ("核心着色器", "core-shaders"),
+                    ("实体", "entities"),
+                    ("环境", "environment"),
+                    ("装备", "equipment"),
+                    ("字体", "fonts"),
+                    ("界面", "gui"),
+                    ("物品", "items"),
+                    ("语言", "locale"),
+                    ("模型", "models"));
+                AddTagSection("分辨率",
+                    ("8x 或更低", "8x-"),
+                    ("16x", "16x"),
+                    ("32x", "32x"),
+                    ("48x", "48x"),
+                    ("64x", "64x"),
+                    ("128x", "128x"),
+                    ("256x", "256x"),
+                    ("512x 或更高", "512x+"));
+                break;
+
+            case ResourceKind.ShaderPack:
+                AddTagSection("类别",
+                    ("卡通", "cartoon"),
+                    ("诡异", "cursed"),
+                    ("幻想", "fantasy"),
+                    ("写实", "realistic"),
+                    ("半写实", "semi-realistic"),
+                    ("原版风格", "vanilla-like"));
+                AddTagSection("功能",
+                    ("氛围", "atmosphere"),
+                    ("泛光", "bloom"),
+                    ("彩色光照", "colored-lighting"),
+                    ("植被", "foliage"),
+                    ("路径追踪", "path-tracing"),
+                    ("PBR", "pbr"),
+                    ("反射", "reflections"),
+                    ("阴影", "shadows"));
+                AddTagSection("性能影响",
+                    ("极低", "potato"),
+                    ("低", "low"),
+                    ("中", "medium"),
+                    ("高", "high"),
+                    ("截图", "screenshot"));
+                AddTagSection("加载器",
+                    ("Iris", "iris"),
+                    ("OptiFine", "optifine"),
+                    ("原版", "vanilla"),
+                    ("Canvas", "canvas"));
+                break;
+
+            case ResourceKind.Modpack:
+                AddTagSection("类别",
+                    ("冒险", "adventure"),
+                    ("挑战", "challenging"),
+                    ("战斗", "combat"),
+                    ("全能整合", "kitchen-sink"),
+                    ("轻量", "lightweight"),
+                    ("魔法", "magic"),
+                    ("多人", "multiplayer"),
+                    ("优化", "optimization"),
+                    ("任务", "quests"),
+                    ("技术", "technology"));
+                AddTagSection("加载器",
+                    ("Fabric", "fabric"),
+                    ("Forge", "forge"),
+                    ("NeoForge", "neoforge"),
+                    ("Quilt", "quilt"));
+                AddEnvironmentSection();
+                break;
+        }
+
+        // 这些是 Modrinth 的 facet，先存起来，切到 Modrinth 时再挂到界面上
+        _modrinthFilterSections.Clear();
+        _modrinthFilterSections.AddRange(FilterSections);
+        FilterSections.Clear();
+    }
+
+    private void ResetCurseForgeFilterSections()
+    {
+        _curseForgeFilterSections.Clear();
+        _curseForgeSectionsKind = null;
+        _curseForgeCategoriesLoaded = false;
+        _categoryCts?.Cancel();
+        _categoryCts = null;
+    }
+
+    private void ApplyFilterSectionsForSource()
+    {
+        FilterSections.Clear();
+
+        if (SelectedSource?.Source == ResourceSource.CurseForge)
+        {
+            EnsureCurseForgeFilterSections();
+            foreach (var section in _curseForgeFilterSections)
+            {
+                FilterSections.Add(section);
+            }
+
+            if (!_curseForgeCategoriesLoaded)
+            {
+                _ = LoadCurseForgeCategoriesAsync();
+            }
+        }
+        else
+        {
+            foreach (var section in _modrinthFilterSections)
+            {
+                FilterSections.Add(section);
+            }
+        }
+
+        NotifyFilterAvailability();
+    }
+
+    // CurseForge 用分类 + 加载器筛选；modLoaderType 只能取一个值
+    private void EnsureCurseForgeFilterSections()
+    {
+        if (_curseForgeSectionsKind == _kind)
+        {
+            return;
+        }
+
+        _curseForgeSectionsKind = _kind;
+        _curseForgeFilterSections.Clear();
+        _curseForgeCategoriesLoaded = false;
+
+        if (_kind is not (ResourceKind.Mod or ResourceKind.Modpack))
+        {
+            return;
+        }
+
+        var section = new DownloadFilterSection { Header = "加载器" };
+        var presetLoaderType = CurseForgeService.LoaderTypeFor(_loaderName);
+        var previousSuppress = _suppressFilterReload;
+
+        _suppressFilterReload = true;
+        try
+        {
+            foreach (var (label, loaderType) in new[]
+                     {
+                         ("Forge", 1),
+                         ("NeoForge", 6),
+                         ("Fabric", 4),
+                         ("Quilt", 5),
+                     })
+            {
+                DownloadFilterOption option = null!;
+                option = new DownloadFilterOption(
+                    label,
+                    Array.Empty<string>(),
+                    () =>
+                    {
+                        if (option.IsSelected)
+                        {
+                            foreach (var other in section.Options)
+                            {
+                                if (!ReferenceEquals(other, option) && other.IsSelected)
+                                {
+                                    other.IsSelected = false;
+                                }
+                            }
+                        }
+
+                        OnFilterChanged();
+                    },
+                    curseForgeLoaderType: loaderType);
+                section.Options.Add(option);
+            }
+
+            // 默认按当前实例的加载器过滤，和 Modrinth 的自动筛选保持一致
+            var preset = section.Options.FirstOrDefault(
+                option => option.CurseForgeLoaderType == presetLoaderType);
+            if (preset is not null)
+            {
+                preset.IsSelected = true;
+            }
+        }
+        finally
+        {
+            _suppressFilterReload = previousSuppress;
+        }
+
+        _curseForgeFilterSections.Add(section);
+    }
+
+    private async Task LoadCurseForgeCategoriesAsync()
+    {
+        var kind = _kind;
+        var classId = CurseForgeService.ClassIdFor(kind);
+        if (_curseForgeCategoriesLoaded
+            || classId <= 0
+            || SelectedSource?.Source != ResourceSource.CurseForge
+            || !_stack.CurseForge.IsConfigured)
+        {
+            return;
+        }
+
+        _categoryCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _categoryCts = cts;
+
+        try
+        {
+            var categories = await _stack.CurseForge
+                .GetCategoriesAsync(classId, cts.Token)
+                .ConfigureAwait(true);
+
+            if (cts.IsCancellationRequested
+                || kind != _kind
+                || SelectedSource?.Source != ResourceSource.CurseForge)
+            {
+                return;
+            }
+
+            var section = new DownloadFilterSection { Header = "分类" };
+            foreach (var category in categories.Where(
+                         category => category.ParentCategoryId is null or <= 0))
+            {
+                section.Options.Add(new DownloadFilterOption(
+                    category.Name,
+                    Array.Empty<string>(),
+                    OnFilterChanged,
+                    curseForgeCategoryId: category.Id));
+            }
+
+            if (section.Options.Count > 0)
+            {
+                _curseForgeFilterSections.Insert(0, section);
+            }
+
+            _curseForgeCategoriesLoaded = true;
+            RefreshFilterSectionsView();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn("获取 CurseForge 分类失败", ex);
+        }
+        finally
+        {
+            if (ReferenceEquals(_categoryCts, cts))
+            {
+                _categoryCts = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private void RefreshFilterSectionsView()
+    {
+        if (SelectedSource?.Source != ResourceSource.CurseForge)
+        {
+            return;
+        }
+
+        FilterSections.Clear();
+        foreach (var section in _curseForgeFilterSections)
+        {
+            FilterSections.Add(section);
+        }
+
+        NotifyFilterAvailability();
+    }
+
+    private void NotifyFilterAvailability()
+    {
+        OnPropertyChanged(nameof(IsFilterAvailable));
+        OnPropertyChanged(nameof(IsFilterPanelVisible));
+    }
+
+    private void AddTagSection(string header, params (string Label, string Slug)[] tags)
+    {
+        var section = new DownloadFilterSection { Header = header };
+
+        foreach (var (label, slug) in tags)
+        {
+            section.Options.Add(new DownloadFilterOption(
+                label,
+                new[] { "categories:" + slug },
+                OnFilterChanged));
+        }
+
+        FilterSections.Add(section);
+    }
+
+    private void AddEnvironmentSection()
+    {
+        var section = new DownloadFilterSection { Header = "环境" };
+        section.Options.Add(new DownloadFilterOption(
+            "客户端",
+            new[] { "client_side:required", "client_side:optional" },
+            OnFilterChanged));
+        section.Options.Add(new DownloadFilterOption(
+            "服务器",
+            new[] { "server_side:required", "server_side:optional" },
+            OnFilterChanged));
+        FilterSections.Add(section);
+    }
+
+    private IReadOnlyList<IReadOnlyList<string>> BuildExtraFacets()
+    {
+        var groups = new List<IReadOnlyList<string>>();
+
+        foreach (var section in FilterSections)
+        {
+            var values = section.Options
+                .Where(option => option.IsSelected)
+                .SelectMany(option => option.Facets)
+                .ToList();
+
+            if (values.Count > 0)
+            {
+                groups.Add(values);
+            }
+        }
+
+        return groups;
+    }
+
+    private void ToggleFilterPanel()
+    {
+        IsFilterPanelOpen = !IsFilterPanelOpen;
+    }
+
+    private void ClearFilters()
+    {
+        if (!FilterSections.Any(section => section.Options.Any(option => option.IsSelected)))
+        {
+            return;
+        }
+
+        _suppressFilterReload = true;
+        try
+        {
+            foreach (var option in FilterSections.SelectMany(section => section.Options))
+            {
+                option.IsSelected = false;
+            }
+        }
+        finally
+        {
+            _suppressFilterReload = false;
+        }
+
+        OnFilterChanged();
+    }
+
     private void OnFilterChanged()
     {
         if (!IsOpen || _suppressFilterReload)
@@ -673,7 +1176,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         {
             try
             {
-                // 连续切换下拉时只让最后一次生效。
                 await Task.Delay(300, cts.Token).ConfigureAwait(true);
             }
             catch (OperationCanceledException)
@@ -693,7 +1195,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             }
             catch (OperationCanceledException)
             {
-                // 新一轮检索取消上一次请求，属于正常流程。
             }
             catch (Exception ex)
             {
@@ -702,8 +1203,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         finally
         {
-            // 每条筛选请求都在自己的 finally 里释放：先摘掉字段引用再 Dispose，
-            // 避免回收掉已属于新请求的 CTS。
+            // 先摘字段再 Dispose，别把已经属于新请求的 CTS 回收掉。
             if (ReferenceEquals(_filterReloadCts, cts))
             {
                 _filterReloadCts = null;
@@ -712,8 +1212,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             cts.Dispose();
         }
     }
-
-    // ---------------------------------------------------------------- 搜索
 
     private Task SearchAsync()
     {
@@ -759,6 +1257,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                     gameVersion,
                     SelectedSort?.ModrinthIndex ?? "relevance",
                     _loaderName,
+                    BuildExtraFacets(),
                     _pageIndex,
                     PageSize,
                     cts.Token);
@@ -784,11 +1283,24 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             }
             else
             {
+                var categoryIds = FilterSections
+                    .SelectMany(section => section.Options)
+                    .Where(option => option.IsSelected && option.CurseForgeCategoryId > 0)
+                    .Select(option => option.CurseForgeCategoryId)
+                    .Distinct()
+                    .ToList();
+                var modLoaderType = FilterSections
+                    .SelectMany(section => section.Options)
+                    .FirstOrDefault(option => option.IsSelected && option.CurseForgeLoaderType > 0)
+                    ?.CurseForgeLoaderType ?? 0;
+
                 var page = await _stack.CurseForge.SearchAsync(
                     _kind,
                     SearchText,
                     gameVersion,
                     SelectedSort?.CurseForgeSort ?? CurseForgeSort.Popularity,
+                    categoryIds,
+                    modLoaderType,
                     _pageIndex,
                     PageSize,
                     cts.Token);
@@ -951,8 +1463,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 项目详情
-
     private async Task OpenDetailAsync(DownloadProjectRow? row)
     {
         if (row is null || IsBusy)
@@ -1111,7 +1621,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             VersionGroups.Add(row);
         }
 
-        // 当前实例版本不在该项目支持列表里时，展开最近的一组，避免一屏全是折叠条。
+        // 当前实例版本不在支持列表里就展开最近一组，免得一屏全是折叠条。
         if (!anyExpanded && VersionGroups.Count > 0)
         {
             VersionGroups[0].IsExpanded = true;
@@ -1123,8 +1633,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         IsVersionDialogOpen = false;
         IsFileNameDialogOpen = false;
 
-        // 这里会换掉 _detailCts，旧请求的 finally 因引用不匹配会跳过复位；
-        // 必须在替换前显式收尾，否则 IsBusy 会永久停在 true。
+        // 这里会换掉 _detailCts，旧请求的 finally 因引用不匹配会跳过复位，
+        // 不先手动收尾 IsBusy 会永远停在 true。
         CancelDetailRequest();
         IsBusy = false;
 
@@ -1147,7 +1657,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _ = LoadDetailIconAsync(snapshot.Project.IconUrl, cts.Token);
     }
 
-    /// <summary>取消并释放当前详情请求；旧请求的 finally 不会复位共享状态，由调用方负责。</summary>
     private void CancelDetailRequest()
     {
         var previous = _detailCts;
@@ -1163,7 +1672,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     {
         CancelDetailRequest();
 
-        // 检索页与详情页共用 IsBusy：旧请求已被放弃，必须显式清除忙碌状态。
+        // 检索页和详情页共用 IsBusy，旧请求已经放弃，得手动清。
         IsBusy = false;
         _detailHistory.Clear();
         _currentDetail = null;
@@ -1213,8 +1722,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         DownloadCount = project.DownloadCount,
         WebsiteUrl = project.WebsiteUrl,
     };
-
-    // ---------------------------------------------------------------- 版本选择与前置
 
     private void SelectVersion(DownloadVersionRow? row)
     {
@@ -1400,8 +1907,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _resolveCts = null;
     }
 
-    // ---------------------------------------------------------------- 安装 / 另存
-
     private void InstallToInstance()
     {
         if (_pendingVersion is null)
@@ -1543,7 +2048,6 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 }
                 else
                 {
-                    // 安装成功只收起版本弹窗，下载窗保持打开，方便接着装其它资源。
                     IsVersionDialogOpen = false;
                     IsFileNameDialogOpen = false;
                     var message = installedName.Length == 0
@@ -1551,6 +2055,13 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                         : $"已安装 {installedName}，可继续下载其它资源。";
                     StatusText = message;
                     DetailStatusText = message;
+
+                    if (_kind == ResourceKind.Mod
+                        && version.Dependencies.Any(dependency =>
+                            dependency.Kind == ResourceDependencyKind.Required))
+                    {
+                        _ = SuggestMissingDependenciesAsync(result.InstalledPath);
+                    }
                 }
             }
             else
@@ -1568,7 +2079,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         finally
         {
-            // 只有当前请求才能复位共享状态：被新下载取消的旧请求不能清掉新任务的行与忙碌标记。
+            // 只有当前请求能复位共享状态，被取消的旧请求别把新任务的行和忙碌标记清掉。
             if (ReferenceEquals(_downloadCts, cts))
             {
                 _downloadCts = null;
@@ -1639,7 +2150,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         finally
         {
-            // 只有当前请求才能复位共享状态：被新下载取消的旧请求不能清掉新任务的行与忙碌标记。
+            // 只有当前请求能复位共享状态，被取消的旧请求别把新任务的行和忙碌标记清掉。
             if (ReferenceEquals(_downloadCts, cts))
             {
                 _downloadCts = null;
@@ -1653,7 +2164,176 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 列表快速下载
+    private async Task SuggestMissingDependenciesAsync(string? installedPath)
+    {
+        if (!IsOpen || _kind != ResourceKind.Mod || _instanceDirectory.Length == 0 || IsDependencyPromptOpen)
+        {
+            return;
+        }
+
+        _dependencyCheckCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _dependencyCheckCts = cts;
+        StatusText = "正在检查前置模组…";
+
+        try
+        {
+            var installed = await _stack.ResourceDependencies
+                .InspectInstalledModsAsync(
+                    _instanceDirectory,
+                    _stack.Config.Settings.DefaultContentSource,
+                    cts.Token)
+                .ConfigureAwait(true);
+
+            var seeds = installedPath is { Length: > 0 }
+                        && installed.DependenciesByPath.TryGetValue(installedPath, out var installedDependencies)
+                ? installedDependencies
+                : installed.RequiredDependencies;
+
+            var missing = await _stack.ResourceDependencies
+                .FindMissingAsync(
+                    installed,
+                    seeds,
+                    _gameVersion,
+                    _loaderName,
+                    cts.Token)
+                .ConfigureAwait(true);
+
+            if (cts.IsCancellationRequested || !IsOpen)
+            {
+                return;
+            }
+
+            if (missing.Count == 0)
+            {
+                StatusText = "前置模组已齐全。";
+                return;
+            }
+
+            MissingDependencies.Clear();
+            foreach (var dependency in missing)
+            {
+                MissingDependencies.Add(new MissingDependencyRow(
+                    dependency,
+                    () => _installMissingDependenciesCommand.RaiseCanExecuteChanged()));
+            }
+
+            DependencyPromptText = $"检测到 {missing.Count} 个必需的模组前置尚未安装，是否一并安装？";
+            DependencyStatus = string.Empty;
+            DependencyProgress = 0;
+            StatusText = $"发现 {missing.Count} 个缺失的前置模组。";
+            IsDependencyPromptOpen = true;
+            _installMissingDependenciesCommand.RaiseCanExecuteChanged();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn("检查前置模组失败", ex);
+            StatusText = "前置检测失败：" + ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_dependencyCheckCts, cts))
+            {
+                _dependencyCheckCts = null;
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private async Task InstallMissingDependenciesAsync()
+    {
+        var rows = MissingDependencies.Where(row => row.IsSelected).ToList();
+        if (rows.Count == 0 || IsDependencyInstalling)
+        {
+            return;
+        }
+
+        _dependencyInstallCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _dependencyInstallCts = cts;
+
+        IsDependencyInstalling = true;
+        DependencyProgress = 0;
+        DependencyStatus = "正在安装前置模组…";
+
+        var succeeded = 0;
+        var failures = new List<string>();
+
+        try
+        {
+            var progress = new Progress<InstallProgress>(value =>
+            {
+                DependencyProgress = value.Fraction;
+                DependencyStatus = value.Stage;
+            });
+
+            foreach (var row in rows)
+            {
+                var dependency = row.Dependency;
+
+                var result = await _stack.ResourceDownloads.DownloadAsync(
+                    new ResourceDownloadRequest
+                    {
+                        Kind = ResourceKind.Mod,
+                        File = dependency.File,
+                        InstanceDirectory = _instanceDirectory,
+                    },
+                    progress,
+                    cts.Token).ConfigureAwait(true);
+
+                if (result.Success)
+                {
+                    succeeded++;
+                    MissingDependencies.Remove(row);
+                }
+                else
+                {
+                    failures.Add($"{dependency.Name}：{result.Error ?? "下载失败"}");
+                }
+            }
+
+            if (failures.Count == 0)
+            {
+                IsDependencyPromptOpen = false;
+                StatusText = $"已安装 {succeeded} 个前置模组。";
+            }
+            else
+            {
+                DependencyStatus =
+                    $"已安装 {succeeded}/{rows.Count} 个；失败：{string.Join("；", failures)}";
+            }
+
+            ResourceDownloaded?.Invoke();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Error("安装前置模组失败", ex);
+            DependencyStatus = "安装失败：" + ex.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_dependencyInstallCts, cts))
+            {
+                _dependencyInstallCts = null;
+            }
+
+            cts.Dispose();
+            IsDependencyInstalling = false;
+        }
+    }
+
+    private void SkipDependencyPrompt()
+    {
+        IsDependencyPromptOpen = false;
+        MissingDependencies.Clear();
+    }
 
     private async Task DownloadAsync(DownloadProjectRow? row)
     {
@@ -1731,6 +2411,10 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                     ModpackDownloaded?.Invoke(archive);
                     Close();
                 }
+                else if (_kind == ResourceKind.Mod)
+                {
+                    _ = SuggestMissingDependenciesAsync(result.InstalledPath);
+                }
             }
             else
             {
@@ -1747,7 +2431,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         finally
         {
-            // 只有当前请求才能复位共享状态：被新下载取消的旧请求不能清掉新任务的行与忙碌标记。
+            // 只有当前请求能复位共享状态，被取消的旧请求别把新任务的行和忙碌标记清掉。
             if (ReferenceEquals(_downloadCts, cts))
             {
                 _downloadCts = null;

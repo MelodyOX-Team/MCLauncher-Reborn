@@ -8,19 +8,8 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// Forge / NeoForge 安装器（installer jar）的本地解析与处理器执行。
-/// <para>
-/// 安装器本身只是数据包：<c>install_profile.json</c> 描述版本 JSON、
-/// 内嵌 maven 制品、变量表和处理器列表。这里不去运行安装器的
-/// <c>--installClient</c>，而是按同样的规则自己跑处理器，
-/// 因此 <c>versions</c> 下不需要先放一份原版版本目录。
-/// </para>
-/// <list type="bullet">
-/// <item>1.12.2 及更早：<c>spec 0</c>、无处理器，只有内嵌 maven + <c>version.json</c>。</item>
-/// <item>1.13+：处理器按顺序执行，生成 SRG / 精简 / 补丁后的客户端 jar。</item>
-/// </list>
-/// </summary>
+// 安装器只是个数据包：install_profile.json 描述版本 JSON、内嵌 maven 制品、变量和处理器。
+// 不跑 --installClient，按同样规则自己执行处理器；1.12.2 及更早没有处理器，只有内嵌 maven。
 public sealed class ForgeInstallerService
 {
     private const string LibrariesPrefix = "maven/";
@@ -51,9 +40,6 @@ public sealed class ForgeInstallerService
         _log = log;
     }
 
-    // ------------------------------------------------------------------ 入口
-
-    /// <summary>下载（或复用）安装器 jar，返回本地路径。</summary>
     public async Task<string> DownloadInstallerAsync(
         string gameRoot,
         ModLoaderKind kind,
@@ -69,7 +55,7 @@ public sealed class ForgeInstallerService
 
         if (File.Exists(path) && new FileInfo(path).Length > 0)
         {
-            // 上次中断或安全软件扫描可能留下不完整的文件；结构不可读就删掉重下。
+            // 安全软件扫描可能留下半个文件，ZIP 读不了就删掉重下
             if (IsReadableZip(path))
             {
                 _log.Info($"复用已下载的 {ModLoaderService.DisplayName(kind)} 安装器：{path}");
@@ -108,11 +94,6 @@ public sealed class ForgeInstallerService
         return path;
     }
 
-    /// <summary>
-    /// 解析安装器并执行全部客户端处理器，返回可以交给合并流程的加载器版本 JSON。
-    /// <paramref name="clientJarPath"/> 是实例最终要用的客户端 jar；
-    /// 处理器执行前会确保它已就位（优先复制本机已有的原版 jar，其次下载）。
-    /// </summary>
     public async Task<GameVersionJson> PrepareAsync(
         ModLoaderKind kind,
         string gameRoot,
@@ -157,14 +138,13 @@ public sealed class ForgeInstallerService
             throw new InvalidDataException($"{display} 安装器里没有可用的版本 id");
         }
 
-        // 安装器内嵌的 maven 制品（老版本 Forge 的 universal jar 都在这里）。
+        // 老版本 Forge 的 universal jar 在安装器 maven/ 里
         var embedded = ExtractEmbeddedLibraries(archive, gameRoot, profile);
         if (embedded > 0)
         {
             _log.Info($"{display} 安装器内嵌制品已展开：{embedded} 个");
         }
 
-        // 处理器依赖（同时也包含版本 JSON 里的绝大部分库）。
         var libraries = profile.Libraries ?? new List<Library>();
         if (libraries.Count > 0)
         {
@@ -209,14 +189,11 @@ public sealed class ForgeInstallerService
         return versionJson;
     }
 
-    /// <summary>安装成功后清理安装器缓存；失败时保留，方便直接重试而不用重新下载。</summary>
     private void CleanupInstallerCache(string gameRoot)
     {
         TryDeleteDirectory(Path.Combine(gameRoot, ".mclauncher", TempDirectoryName));
         GameInstaller.CleanupManagedDirectory(gameRoot);
     }
-
-    // ------------------------------------------------------------------ 处理器
 
     private async Task RunProcessorsAsync(
         ModLoaderKind kind,
@@ -239,13 +216,12 @@ public sealed class ForgeInstallerService
 
         try
         {
-            // 变量先按「客户端 jar 应该落在哪」构造好；只有确实要跑处理器时才去准备 jar，
-            // 这样已装好的实例重复安装时不需要再下一遍四十多兆的客户端。
+            // 只有真要跑处理器时才准备客户端 jar，已装好的实例不必再下一遍
             var variables = BuildVariables(
                 archive, profile, gameRoot, installerPath, gameVersion,
                 ResolveClientJarTarget(gameRoot, gameVersion, clientJarPath), tempDirectory);
 
-            // 处理器的输出目录不一定预先存在（例如补丁 jar 的 forge 版本目录）。
+            // 处理器的输出目录不一定预先存在（例如补丁 jar 的 forge 版本目录）
             EnsureVariableParents(variables);
 
             var pending = processors
@@ -411,8 +387,7 @@ public sealed class ForgeInstallerService
                 continue;
             }
 
-            // 压缩实现不同（例如 JDK 自带的 zlib 版本变化）会让重新打包的 jar 哈希对不上，
-            // 但内容结构仍然有效。与 HMCL 一样，jar 只要 ZIP 结构可读就放行。
+            // 重新打包的 jar 哈希可能对不上，ZIP 结构可读就放行（同 HMCL）
             if (outputPath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
                 && IsReadableZip(outputPath))
             {
@@ -484,7 +459,6 @@ public sealed class ForgeInstallerService
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {
-            // 交给上层报「没有 Main-Class」。
         }
 
         return null;
@@ -531,17 +505,15 @@ public sealed class ForgeInstallerService
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // 已经退出就忽略。
             }
 
-            // 进程被杀后管道会关闭；必须等待输出读取任务结束，否则会留下孤儿任务。
+            // 进程被杀后管道会关闭，要等输出读取结束，别留孤儿任务
             try
             {
                 await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
-                // 输出读取随进程结束而失败，不影响超时判定。
             }
 
             throw new TimeoutException($"处理器超过 {ProcessorTimeout.TotalMinutes:0} 分钟没有结束");
@@ -556,13 +528,10 @@ public sealed class ForgeInstallerService
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            // 输出读取失败不影响退出码判定。
         }
 
         return (process.ExitCode, output);
     }
-
-    // ------------------------------------------------------------------ 安装器解析
 
     private static ZipArchive OpenInstaller(string installerPath)
     {
@@ -590,7 +559,7 @@ public sealed class ForgeInstallerService
 
     private static GameVersionJson ReadVersionJson(ZipArchive archive, ForgeInstallProfile profile)
     {
-        // 老格式把版本 JSON 直接写在 install_profile 里。
+        // 老格式的版本 JSON 直接写在 install_profile 里
         if (profile.VersionInfo is not null)
         {
             return profile.VersionInfo;
@@ -630,7 +599,7 @@ public sealed class ForgeInstallerService
             extracted += ExtractEmbeddedArtifact(archive, gameRoot, ArtifactPath(profile.Path!));
         }
 
-        // 老式安装器：universal jar 单独放在 install.filePath。
+        // 老式安装器把 universal jar 单独放在 install.filePath
         if (profile.Install is { FilePath.Length: > 0 } install && !string.IsNullOrWhiteSpace(install.Path))
         {
             var entry = archive.GetEntry(NormalizeEntryName(install.FilePath!));
@@ -660,8 +629,6 @@ public sealed class ForgeInstallerService
         _log.Trace($"已展开安装器内嵌制品：{artifactPath}");
         return 1;
     }
-
-    // ------------------------------------------------------------------ 变量
 
     private Dictionary<string, string> BuildVariables(
         ZipArchive archive,
@@ -778,12 +745,7 @@ public sealed class ForgeInstallerService
         return target;
     }
 
-    // ------------------------------------------------------------------ 工具
-
-    /// <summary>
-    /// 把 <c>group:artifact:version[:classifier][@ext]</c> 解析成 maven 相对路径。
-    /// <c>@ext</c> 不能忽略：Forge 的变量表里有 <c>[...:mappings@txt]</c> 这类非 jar 制品。
-    /// </summary>
+    // @ext 不能忽略：Forge 变量表里有 mappings@txt 这类非 jar 制品
     public static string ArtifactPath(string coordinate)
     {
         if (string.IsNullOrWhiteSpace(coordinate))
@@ -815,9 +777,6 @@ public sealed class ForgeInstallerService
         return $"{group}/{artifact}/{version}/{artifact}-{version}{classifier}.{extension}";
     }
 
-    /// <summary>
-    /// 展开 Forge 的 <c>{变量}</c> / <c>'字面量'</c> 语法，支持 <c>\</c> 转义。
-    /// </summary>
     public static string ReplaceTokens(string value, IReadOnlyDictionary<string, string> variables)
     {
         var builder = new StringBuilder(value.Length);
@@ -893,10 +852,6 @@ public sealed class ForgeInstallerService
         return builder.ToString();
     }
 
-    /// <summary>
-    /// 解析处理器参数 / 输出声明：
-    /// <c>{变量}</c>、<c>'字面量'</c>、<c>[Maven 坐标]</c>，其余按普通字符串展开。
-    /// </summary>
     public static string ParseLiteral(
         string literal,
         IReadOnlyDictionary<string, string> variables,
@@ -923,10 +878,6 @@ public sealed class ForgeInstallerService
         return ReplaceTokens(literal, variables);
     }
 
-    /// <summary>
-    /// 解析变量表的值：<c>[Maven 坐标]</c>、<c>'字面量'</c>，
-    /// 其余一律当作安装器 jar 里的文件条目，解压到临时目录后返回路径。
-    /// </summary>
     public static string ParseDataValue(
         string value,
         Func<string, string> artifactResolver,
@@ -953,7 +904,6 @@ public sealed class ForgeInstallerService
     private static bool IsWrapped(string value, char open, char close) =>
         value.Length >= 2 && value[0] == open && value[^1] == close;
 
-    /// <summary>把变量表里所有绝对路径的父目录建好，处理器写输出时不会因为目录缺失失败。</summary>
     private static void EnsureVariableParents(IReadOnlyDictionary<string, string> variables)
     {
         foreach (var value in variables.Values)
@@ -1032,7 +982,6 @@ public sealed class ForgeInstallerService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 删除失败时下载阶段会覆盖写入，不影响继续。
         }
     }
 }

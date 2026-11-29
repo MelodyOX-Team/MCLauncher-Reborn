@@ -3,9 +3,6 @@ using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Logging;
 
-/// <summary>
-/// 游戏输出的内存环形缓冲。UI 绑定它显示启动日志，避免把几千行日志塞进 ObservableCollection。
-/// </summary>
 public sealed class LaunchLogBuffer
 {
     private readonly Queue<string> _lines;
@@ -18,21 +15,13 @@ public sealed class LaunchLogBuffer
         _lines = new Queue<string>(_capacity);
     }
 
-    /// <summary>有新行时触发（在工作线程上，界面需自行 marshal）。</summary>
+    // 在工作线程上触发，UI 需要自己 marshal。
     public event Action<string>? LineAdded;
 
-    /// <summary>
-    /// 缓冲被清空时触发（例如每次启动游戏前）。界面据此丢掉旧内容，
-    /// 避免上一次游戏的输出和 latest.log 的旧内容混在新一次启动里。
-    /// </summary>
     public event Action? Cleared;
 
     public int Capacity => _capacity;
 
-    /// <summary>
-    /// 启动代次：每调用一次 <see cref="Clear"/> 加一。界面在启动之后才第一次创建时
-    /// 可以据此判断"本次启动已经开始"，从而不再去读上一次的 latest.log。
-    /// </summary>
     public int Generation { get; private set; }
 
     public void Append(string line)
@@ -57,7 +46,6 @@ public sealed class LaunchLogBuffer
         }
         catch
         {
-            // 订阅方异常不能影响游戏进程的读取循环。
         }
     }
 
@@ -75,7 +63,6 @@ public sealed class LaunchLogBuffer
         }
         catch
         {
-            // 订阅方异常不能影响调用方。
         }
     }
 
@@ -89,7 +76,6 @@ public sealed class LaunchLogBuffer
 
     public string Join() => string.Join(Environment.NewLine, Snapshot());
 
-    /// <summary>把缓冲区接成一个 <see cref="ILogSink"/>，方便与启动器日志共用同一出口。</summary>
     public ILogSink CreateSink() => new BufferSink(this);
 
     private sealed class BufferSink : ILogSink

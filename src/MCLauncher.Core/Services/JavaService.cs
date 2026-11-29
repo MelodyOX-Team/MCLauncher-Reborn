@@ -6,22 +6,11 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// Java 运行时的探测与选择。
-/// <para>
-/// 探测方式：<c>java -XshowSettings:properties -version</c>，属性表打在 **stderr** 上，
-/// 因此必须同时接管 stdout 与 stderr。该选项在个别 JRE 上不被识别，
-/// 这时退回解析 <c>-version</c> 输出里的版本串。
-/// </para>
-/// <para>
-/// 32 位运行时一律拒绝：现代 Minecraft（1.19+）的 lwjgl natives 只有 64 位版本。
-/// </para>
-/// </summary>
+// 探测跑 java -XshowSettings:properties -version，属性表打在 stderr 上；个别 JRE 不认这个选项，退回 -version
 public sealed partial class JavaService
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
 
-    /// <summary>扫描深度上限，避免在超大目录里迷路。</summary>
     private const int ScanDepth = 4;
 
     private const int ScanDirectoryLimit = 512;
@@ -30,8 +19,6 @@ public sealed partial class JavaService
     private readonly string? _managedRuntimeRoot;
     private IReadOnlyList<JavaInfo>? _cache;
 
-    /// <param name="log">日志。</param>
-    /// <param name="managedRuntimeRoot">启动器自己管理的 Java 根目录（如 <c>mclcfg\java</c>）；为空时用旧版记录的位置。</param>
     public JavaService(ILogger log, string? managedRuntimeRoot = null)
     {
         _log = log;
@@ -56,37 +43,31 @@ public sealed partial class JavaService
     [GeneratedRegex(@"java\.version\.date\s*=\s*(\S+)")]
     private static partial Regex VersionDatePattern();
 
-    /// <summary>从 <c>-version</c> 输出里抓版本号：<c>openjdk version "17.0.1" 2021-10-19</c>。</summary>
     [GeneratedRegex("version \"([^\"]+)\"")]
     private static partial Regex VersionQuotedPattern();
 
-    /// <summary>列出候选 java 可执行文件（仅路径，尚未探测）。</summary>
     public IReadOnlyList<string> EnumerateCandidates()
     {
         var results = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var executable = GameEnvironment.IsWindows ? "java.exe" : "java";
 
-        // ---- 1. JAVA_HOME ----
         var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
         if (!string.IsNullOrWhiteSpace(javaHome))
         {
             AddIfExists(results, System.IO.Path.Combine(javaHome!, "bin", executable));
         }
 
-        // ---- 2. PATH 里的 java ----
         var pathVariable = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var segment in pathVariable.Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             AddIfExists(results, System.IO.Path.Combine(segment.Trim(), executable));
         }
 
-        // ---- 3. 常见厂商安装目录、IDE 下载的 JDK ----
         foreach (var root in EnumerateInstallRoots())
         {
             CollectJavaUnder(results, root, executable);
         }
 
-        // ---- 4. 启动器自己管理的 java ----
         foreach (var root in EnumerateManagedRuntimeRoots())
         {
             CollectJavaUnder(results, root, executable);
@@ -95,7 +76,6 @@ public sealed partial class JavaService
         return results.ToList();
     }
 
-    /// <summary>探测单个 java 可执行文件；不可用或 32 位时返回 null。</summary>
     public JavaInfo? Probe(string javaPath, CancellationToken ct = default)
     {
         if (!File.Exists(javaPath))
@@ -112,7 +92,6 @@ public sealed partial class JavaService
 
         if (info is null)
         {
-            // 有些 JRE 不认 -XshowSettings，退回普通的 -version。
             exitCode = RunJava(javaPath, new[] { "-version" }, out stdout, out stderr, ct);
             combined = stderr + Environment.NewLine + stdout;
             info = ParseProperties(javaPath, combined, allowFallbackVersion: true);
@@ -126,7 +105,7 @@ public sealed partial class JavaService
 
         if (!info.Is64Bit)
         {
-            // 不返回 32 位运行时：上层按"没有可用 Java"处理比选错更安全。
+            // 32 位一律不返回，上层当没有 Java 处理
             _log.Warn($"已忽略 32 位 Java：{javaPath}（{info.RawVersion}）");
             return null;
         }
@@ -134,7 +113,6 @@ public sealed partial class JavaService
         return info;
     }
 
-    /// <summary>扫描并缓存全部可用 Java（跳过 32 位与探测失败的）。</summary>
     public IReadOnlyList<JavaInfo> Detect(bool forceRefresh = false, CancellationToken ct = default)
     {
         if (!forceRefresh && _cache is not null)
@@ -178,14 +156,7 @@ public sealed partial class JavaService
         return found;
     }
 
-    /// <summary>
-    /// 为指定主版本挑最合适的 Java：
-    /// 优先主版本完全一致 → 其次不小于要求的最小版本。
-    /// <para>
-    /// 找不到「不低版本要求」的 Java 时返回 null，交给上层下载对应版本，而不是退回更旧的 Java。
-    /// Java 8 是特殊情况：旧版 Forge / Mod 对 9+ 兼容性很差，没有 8 时也返回 null。
-    /// </para>
-    /// </summary>
+    // 只往上找版本；Java 8 必须精确匹配，否则会拿 17 去跑 1.12 的 Forge
     public JavaInfo? SelectBest(int requiredMajor, IReadOnlyList<JavaInfo>? candidates = null)
     {
         var pool = candidates ?? Detect();
@@ -207,13 +178,11 @@ public sealed partial class JavaService
             .ThenByDescending(j => j.PatchVersion)
             .FirstOrDefault();
 
-        // Java 8 只认主版本完全匹配，避免拿 17/21 去跑 1.12 的 Forge。
         return requiredMajor == JavaVersionRequirement.DefaultMajorVersion ? null : newer;
     }
 
     public void Invalidate() => _cache = null;
 
-    /// <summary>把 <c>java.version</c> 归一成 主/次/补丁/第4段。</summary>
     public static (int Major, int Minor, int Patch, int Build) NormalizeVersion(string? version)
     {
         if (string.IsNullOrWhiteSpace(version))
@@ -236,7 +205,6 @@ public sealed partial class JavaService
             return (0, 0, 0, 0);
         }
 
-        // "1.8.0_292"：第一段是 "1" 时，主版本取第二段。
         if (numbers[0] == 1 && numbers.Count >= 2)
         {
             numbers.RemoveAt(0);
@@ -326,7 +294,6 @@ public sealed partial class JavaService
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
-                    // 进程可能已经退出，忽略。
                 }
 
                 _log.Warn($"Java 探测超时（{ProbeTimeout.TotalSeconds:0} 秒）：{javaPath}");
@@ -377,11 +344,9 @@ public sealed partial class JavaService
         }
         catch (ArgumentException)
         {
-            // PATH 里出现非法字符片段时忽略。
         }
     }
 
-    /// <summary>在 root 下按 <c>&lt;dir&gt;/bin/java</c> 与 <c>&lt;dir&gt;/&lt;dir&gt;/bin/java</c> 的形态找 java。</summary>
     private static void CollectJavaUnder(HashSet<string> results, string root, string executable)
     {
         if (!Directory.Exists(root))
@@ -404,7 +369,7 @@ public sealed partial class JavaService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 某些系统目录（如 WindowsApps）没有读取权限，跳过即可。
+            // WindowsApps 之类的系统目录读不了，跳过
         }
     }
 
@@ -484,7 +449,7 @@ public sealed partial class JavaService
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrEmpty(profile))
         {
-            // IntelliJ / Gradle 下载的 JDK 都落在这里，开发者机器上命中率极高。
+            // IntelliJ / Gradle 下载的 JDK 都在这
             yield return System.IO.Path.Combine(profile, ".jdks");
             yield return System.IO.Path.Combine(profile, ".gradle", "jdks");
             yield return System.IO.Path.Combine(profile, ".sdkman", "candidates", "java");
@@ -499,7 +464,7 @@ public sealed partial class JavaService
             yield break;
         }
 
-        // 官方启动器（Microsoft Store 版）下载的 Java 运行时。
+        // 微软商店版官方启动器下载的运行时
         var packages = System.IO.Path.Combine(localAppData, "Packages");
         if (Directory.Exists(packages))
         {
@@ -512,7 +477,6 @@ public sealed partial class JavaService
             }
         }
 
-        // 本启动器自己管理的 Java。
         yield return _managedRuntimeRoot ?? System.IO.Path.Combine(ConfigRoot(localAppData), "java");
     }
 

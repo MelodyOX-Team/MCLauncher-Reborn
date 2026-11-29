@@ -5,10 +5,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// M8 的硬验证：真实拉取加载器版本列表，并真实安装出可启动的加载器版本。
-/// Fabric 走 meta 的 profile/json（不需要 Java）；Forge 走 installer jar 真实执行。
-/// </summary>
 [Trait("Category", "Live")]
 public sealed class ModLoaderLiveTests
 {
@@ -45,7 +41,6 @@ public sealed class ModLoaderLiveTests
 
         const string gameVersion = "1.14.4";
 
-        // 先装基底原版
         var baseVersion = await stack.FetchVersionAsync(gameVersion, cts.Token);
         var baseReport = await stack.Installer.InstallVersionAsync(temp.Path, baseVersion, Options(), null, cts.Token);
         Assert.True(baseReport.Success, GameInstallerLiveTests.Describe(baseReport));
@@ -68,18 +63,15 @@ public sealed class ModLoaderLiveTests
         Assert.True(result.Success, result.Error);
         Assert.NotNull(result.VersionId);
 
-        // 版本 JSON 必须落盘，并且 inheritsFrom 指向基底
         var raw = JsonUtil.DeserializeFromFile<GameVersionJson>(
             VersionRepository.VersionJsonPath(temp.Path, result.VersionId!));
         Assert.NotNull(raw);
         Assert.Equal(gameVersion, raw!.InheritsFrom);
 
-        // 合并后的版本必须能解析出 fabric 的 mainClass 与库
         var resolved = stack.Repository.Resolve(temp.Path, result.VersionId!);
         Assert.Contains("fabric", resolved.MainClass, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(resolved.Libraries!, l => l.Name!.Contains("fabric", StringComparison.OrdinalIgnoreCase));
 
-        // fabric 的库必须真的下载到位
         foreach (var library in resolved.Libraries!.Where(l => l.Applies() && !l.IsNativeLibrary))
         {
             var path = GameInstaller.LibraryFilePath(temp.Path, library.ArtifactPath()!);
@@ -112,8 +104,7 @@ public sealed class ModLoaderLiveTests
         Assert.NotEmpty(versions);
         Assert.Contains(versions, v => v.Version == "49.0.30");
 
-        // 「推荐 / 最新」标记来自 promotions_slim.json（与 maven 元数据是两个数据源），
-        // 该端点取不到时标记为空是正常的，因此只要求"标记了就必须是列表里的版本"。
+        // 推荐/最新标记来自 promotions_slim.json，取不到时为空，所以只校验标记值属于列表
         Assert.All(versions.Where(v => v.IsRecommended || v.IsLatest),
             v => Assert.Contains(versions, x => x.Version == v.Version));
     }
@@ -152,7 +143,6 @@ public sealed class ModLoaderLiveTests
         Assert.NotNull(raw);
         Assert.Equal(gameVersion, raw!.InheritsFrom);
 
-        // Forge 的库/依赖必须被补全
         var resolved = stack.Repository.Resolve(temp.Path, result.VersionId!);
         Assert.Contains("forge", resolved.MainClass, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(resolved.Libraries!);

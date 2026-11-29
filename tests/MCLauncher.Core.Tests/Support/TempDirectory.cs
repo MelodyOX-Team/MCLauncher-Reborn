@@ -1,6 +1,5 @@
 namespace MCLauncher.Core.Tests.Support;
 
-/// <summary>自动清理的临时目录。</summary>
 internal sealed class TempDirectory : IDisposable
 {
     public TempDirectory()
@@ -24,7 +23,6 @@ internal sealed class TempDirectory : IDisposable
         }
         catch
         {
-            // 临时目录清理失败不影响测试结论。
         }
     }
 }

@@ -3,9 +3,7 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 镜像映射是"按 URL 类别分别处理"的，这里逐类锁定行为，防止将来被改成"一刀切换域名"。
-/// </summary>
+// 镜像按 URL 类别分别映射，不能一刀切换域名
 public sealed class DownloadSourceResolverTests
 {
     private static DownloadSourceResolver Create(

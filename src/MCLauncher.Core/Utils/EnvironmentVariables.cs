@@ -2,10 +2,6 @@ using System.Diagnostics;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// 把设置页里的「名称=值」多行文本解析成环境变量表。
-/// 空行与 <c>#</c> 开头的注释会被跳过；值两端的双引号会被去掉。
-/// </summary>
 public static class EnvironmentVariables
 {
     public static Dictionary<string, string> Parse(string? text)
@@ -34,8 +30,7 @@ public static class EnvironmentVariables
             var name = line[..separator].Trim();
             var value = line[(separator + 1)..].Trim();
 
-            // 在这里就挡掉非法名称/值：ProcessStartInfo 要到启动进程时才报错，
-            // 那时错误信息完全指不到是哪一行配置写错了。
+            // 在这里就挡掉非法名称/值。ProcessStartInfo 要到启动时才报错，根本指不到是哪行写错了。
             if (name.Length == 0)
             {
                 Debug.WriteLine($"已忽略环境变量（名称为空）：{line}");

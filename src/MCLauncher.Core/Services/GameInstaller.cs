@@ -5,31 +5,13 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 原版版本的下载与补全。
-/// <para>安装产出的磁盘布局：</para>
-/// <code>
-/// &lt;游戏目录&gt;/versions/&lt;id&gt;/&lt;id&gt;.json        版本 JSON
-/// &lt;游戏目录&gt;/versions/&lt;id&gt;/&lt;id&gt;.jar         客户端 jar
-/// &lt;游戏目录&gt;/versions/&lt;id&gt;/natives-&lt;os&gt;/    解压后的 natives
-/// &lt;游戏目录&gt;/libraries/...                  依赖库（跨版本共享）
-/// &lt;游戏目录&gt;/assets/indexes/&lt;id&gt;.json       资源索引
-/// &lt;游戏目录&gt;/assets/objects/&lt;h2&gt;/&lt;hash&gt;     资源对象（跨版本共享）
-/// &lt;游戏目录&gt;/assets/virtual/&lt;id&gt;/...        virtual 索引展开（1.7 及更早）
-/// &lt;游戏目录&gt;/resources/...                   map_to_resources 展开（远古版本）
-/// &lt;游戏目录&gt;/launcher_profiles.json         Forge 安装器必需
-/// </code>
-/// </summary>
 public sealed class GameInstaller
 {
     private const string AssetsDirectoryName = "assets";
     private const string LibrariesDirectoryName = "libraries";
     private const string ManagedDirectoryName = ".mclauncher";
 
-    /// <summary>
-    /// 远古版本的版本 JSON 里没有 <c>assetIndex</c> 对象，只有 <c>assets</c> 名。
-    /// 这些索引的 SHA-1 是稳定的公开数据，缺失时用它兜底拼出索引地址。
-    /// </summary>
+    // 远古版本 JSON 只有 assets 名，没有 assetIndex 对象，按已知 SHA-1 兜底
     private static readonly Dictionary<string, string> LegacyAssetIndexHashes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["1.8"] = "f6ad102bcaa53b1a58358f16e376d548d44933ec",
@@ -44,7 +26,7 @@ public sealed class GameInstaller
 
     private const string LegacyIndexBaseUrl = "https://launchermeta.mojang.com/v1/packages/";
 
-    /// <summary>Forge / NeoForge 的安装器只认这两个文件名存在。</summary>
+    // Forge / NeoForge 安装器只检查这两个文件名是否存在
     private const string MinimalLauncherProfiles = """
     {
       "profiles": {},
@@ -77,8 +59,6 @@ public sealed class GameInstaller
         _log = log;
     }
 
-    // ------------------------------------------------------------------ 路径约定
-
     public static string AssetsDirectory(string gameDirectory) =>
         Path.Combine(gameDirectory, AssetsDirectoryName);
 
@@ -103,10 +83,7 @@ public sealed class GameInstaller
     public static string LogConfigDirectory(string gameDirectory) =>
         Path.Combine(AssetsDirectory(gameDirectory), "log_configs");
 
-    /// <summary>
-    /// 依赖库在磁盘上的落位。制品路径来自版本元数据（可能是远端内容），
-    /// 必须保证解析结果仍位于 libraries 目录内，否则一律拒绝。
-    /// </summary>
+    // 制品路径来自远端元数据，必须落在 libraries 内
     public static string LibraryFilePath(string gameDirectory, string artifactPath)
     {
         var libraries = Path.GetFullPath(LibrariesDirectory(gameDirectory));
@@ -129,10 +106,7 @@ public sealed class GameInstaller
         return full;
     }
 
-    /// <summary>
-    /// 远端 JSON 里的路径段（资源索引 id、对象 hash、日志文件名等）不可信，
-    /// 落盘前必须确认最终路径仍位于 <paramref name="root"/> 之内。
-    /// </summary>
+    // 远端 JSON 里的索引 id、hash、文件名都不可信，落盘前确认没越出 root
     private static string EnsureInside(string root, string fullPath)
     {
         var normalizedRoot = Path.GetFullPath(root);
@@ -147,7 +121,6 @@ public sealed class GameInstaller
             throw new InvalidDataException($"路径不合法：{fullPath}", ex);
         }
 
-        // 前缀比较由 PathUtil.IsParentOf 负责：它会去掉末尾分隔符并忽略大小写。
         if (!PathUtil.IsParentOf(normalizedRoot, normalized))
         {
             throw new InvalidDataException($"路径越界：{fullPath}");
@@ -169,10 +142,6 @@ public sealed class GameInstaller
             Path.Combine(AssetsDirectory(gameDirectory), "virtual"),
             VirtualAssetsDirectory(gameDirectory, indexId));
 
-    /// <summary>
-    /// 清理旧版本写入的受管清单；目录为空时一并删除。
-    /// 安装过程不需要持久化文件清单，相关数据只在内存中使用。
-    /// </summary>
     public static void CleanupManagedDirectory(string gameDirectory)
     {
         var directory = Path.Combine(gameDirectory, ManagedDirectoryName);
@@ -196,13 +165,9 @@ public sealed class GameInstaller
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 清理失败不影响安装结果，最多留下一个空目录。
         }
     }
 
-    // ------------------------------------------------------------------ 入口
-
-    /// <summary>把版本 JSON 落盘并补全全部文件。</summary>
     public async Task<InstallReport> InstallVersionAsync(
         string gameDirectory,
         GameVersionJson version,
@@ -221,11 +186,6 @@ public sealed class GameInstaller
         return await EnsureCompleteAsync(gameDirectory, version.Id!, options, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 直接把原版（可再叠加一个加载器）安装成一个自洽实例：
-    /// 在内存中合并版本 JSON，客户端 jar 落到实例目录，依赖库与资源一次性并发下载。
-    /// 不会在 <c>versions</c> 下生成额外的原版基底目录。
-    /// </summary>
     public async Task<InstallReport> InstallInstanceAsync(
         string gameDirectory,
         string instanceId,
@@ -240,7 +200,7 @@ public sealed class GameInstaller
             throw new InvalidOperationException("实例 id 不能为空");
         }
 
-        // 没有加载器时也走一次 Merge：得到一个副本，避免改动调用方手里的原版 JSON。
+        // 没加载器也 Merge 一次，避免改到调用方手里的原版 JSON
         var merged = VersionResolver.Merge(baseVersion, loaderVersion ?? new GameVersionJson());
         merged.Id = instanceId;
         merged.InheritsFrom = null;
@@ -253,10 +213,6 @@ public sealed class GameInstaller
         return await InstallVersionAsync(gameDirectory, merged, options, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 只补全一批依赖库（不落版本 JSON、不下载资源）。
-    /// 供 Forge / NeoForge 的处理器安装流程下载安装器自带依赖。
-    /// </summary>
     public async Task<InstallReport> EnsureLibrariesAsync(
         string gameDirectory,
         IReadOnlyList<Library> libraries,
@@ -294,7 +250,6 @@ public sealed class GameInstaller
         return InstallReport.FromBatch(result);
     }
 
-    /// <summary>补全（或校验并修复）一个已落盘版本的全部文件。</summary>
     public async Task<InstallReport> EnsureCompleteAsync(
         string gameDirectory,
         string versionId,
@@ -304,14 +259,11 @@ public sealed class GameInstaller
     {
         options ??= new InstallOptions();
 
-        // 启动前的校验绝大多数情况没有缺失文件，文案用「检查」避免被当成重新下载。
         var indexStage = options.ReportAsCheck ? "检查资源索引" : "下载资源索引";
         var filesStage = options.ReportAsCheck ? "检查游戏文件" : "下载游戏文件";
 
-        // 合并继承链后拿到的才是可直接安装的自洽版本。
         var version = _repository.Resolve(gameDirectory, versionId);
 
-        // ---- 阶段 1：资源索引与日志配置（后面展开资源对象要靠它）----
         var indexInfo = ResolveAssetIndexInfo(version);
         var preRequests = new List<DownloadRequest>();
 
@@ -362,7 +314,6 @@ public sealed class GameInstaller
             totalBytes += preRequests.Where(r => r.Checker.Size > 0).Sum(r => r.Checker.Size);
         }
 
-        // ---- 阶段 2：客户端 jar + 依赖库 + 资源对象，一次性并发下载 ----
         var requests = new List<DownloadRequest>();
         var nativesPlans = new List<NativePlan>();
 
@@ -426,7 +377,6 @@ public sealed class GameInstaller
             };
         }
 
-        // ---- 阶段 3：解压 natives ----
         if (options.ExtractNatives && nativesPlans.Count > 0)
         {
             Report(progress, "解压 natives", 0, nativesPlans.Count, 0, 0, null);
@@ -434,7 +384,6 @@ public sealed class GameInstaller
             Report(progress, "解压 natives", nativesPlans.Count, nativesPlans.Count, 0, 0, null);
         }
 
-        // ---- 阶段 4：virtual / map_to_resources 展开 ----
         if (indexInfo is not null && options.DownloadAssets)
         {
             var index = TryLoadIndex(gameDirectory, indexInfo);
@@ -446,13 +395,11 @@ public sealed class GameInstaller
             }
         }
 
-        // ---- 阶段 5：收尾 ----
         if (options.CreateLauncherProfiles)
         {
             CreateLauncherProfiles(gameDirectory);
         }
 
-        // 安装清单不再落盘；顺手清掉旧版本留下的 manifest.json 与空目录。
         CleanupManagedDirectory(gameDirectory);
 
         Report(progress, "完成", downloaded, downloaded, totalBytes, totalBytes, null);
@@ -461,7 +408,6 @@ public sealed class GameInstaller
         return InstallReport.Ok(downloaded, skipped, totalBytes);
     }
 
-    /// <summary>校验已安装版本；返回缺失/被改动的相对路径列表。</summary>
     public async Task<InstallReport> VerifyAsync(
         string gameDirectory,
         string versionId,
@@ -517,7 +463,6 @@ public sealed class GameInstaller
             }
         }
 
-        // 资源对象按存在性快速检查（deep 时才算哈希）。
         if (indexInfo is not null)
         {
             var index = TryLoadIndex(gameDirectory, indexInfo);
@@ -556,7 +501,6 @@ public sealed class GameInstaller
         return new InstallReport { Success = false, Missing = missing };
     }
 
-    /// <summary>创建 Forge / NeoForge 安装器需要的 <c>launcher_profiles.json</c>。</summary>
     public void CreateLauncherProfiles(string gameDirectory)
     {
         foreach (var fileName in new[] { "launcher_profiles.json", "launcher_profiles_microsoft_store.json" })
@@ -580,11 +524,7 @@ public sealed class GameInstaller
         }
     }
 
-    /// <summary>
-    /// 该版本启动时应传给 <c>assets_root</c> 的目录。
-    /// virtual / map_to_resources 索引必须指向展开目录，否则远古版本贴图全丢；
-    /// 但只有大部分对象都展开成功时才切过去，否则留在 assets 根更安全。
-    /// </summary>
+    // virtual / map_to_resources 索引必须指向展开目录，否则远古版本贴图全丢
     public static string ResolveAssetsRoot(string gameDirectory, AssetIndexInfo? indexInfo, AssetIndex? index)
     {
         if (indexInfo?.Id is null || index is null || index.Objects.Count == 0)
@@ -604,7 +544,6 @@ public sealed class GameInstaller
         }
         catch (InvalidDataException)
         {
-            // 索引 id 不合法时退回 assets 根，避免把越界目录当成资源根。
             return AssetsDirectory(gameDirectory);
         }
 
@@ -613,14 +552,12 @@ public sealed class GameInstaller
             return AssetsDirectory(gameDirectory);
         }
 
-        // 虚拟目录里的文件名是"原始资源名"，不是哈希。
+        // 虚拟目录里的文件名是原始资源名，不是哈希
         var present = index.Objects.Keys.Count(name =>
             File.Exists(Path.Combine(virtualDirectory, name.Replace('/', Path.DirectorySeparatorChar))));
 
         return present * 10 >= index.Objects.Count ? virtualDirectory : AssetsDirectory(gameDirectory);
     }
-
-    // ------------------------------------------------------------------ 计划构建
 
     private DownloadRequest? BuildClientJarRequest(string gameDirectory, GameVersionJson version)
     {
@@ -630,7 +567,6 @@ public sealed class GameInstaller
             return null;
         }
 
-        // jar 字段同样来自远端 JSON，必须确认落盘位置没有越出 versions 目录。
         string target;
         try
         {
@@ -655,7 +591,7 @@ public sealed class GameInstaller
             };
         }
 
-        // 极少数版本没有 downloads.client：只有镜像提供 versions/<id>/<id>.jar 这种短路径。
+        // 极少数版本没有 downloads.client，只有镜像提供 versions/<id>/<id>.jar 这种短路径
         _log.Warn($"版本 {version.Id} 缺少 downloads.client，改走镜像短路径");
         return new DownloadRequest
         {
@@ -677,7 +613,6 @@ public sealed class GameInstaller
 
         if (library.IsNativeLibrary && classifier is null)
         {
-            // 该库在当前平台没有对应分类器（例如某平台的专属库），跳过。
             _log.Trace($"库 {library.Name} 在当前平台没有可用的 natives 分类器，已跳过");
             return null;
         }
@@ -693,8 +628,7 @@ public sealed class GameInstaller
             return null;
         }
 
-        // 有些制品只存在于本地：Forge 安装器内嵌的 universal jar、处理器生成的补丁 jar。
-        // 它们没有远端 URL（或 URL 为空），已经落盘时不应该再拼一个必然 404 的地址。
+        // Forge 内嵌的 universal jar、处理器生成的补丁 jar 只在本地，别拼一个必然 404 的地址
         if (string.IsNullOrWhiteSpace(info?.Url))
         {
             var existing = LibraryFilePath(gameDirectory, artifactPath);
@@ -791,9 +725,6 @@ public sealed class GameInstaller
         return requests;
     }
 
-    // ------------------------------------------------------------------ 其它
-
-    /// <summary>把 index 的 <c>assets</c> 名 + 已知哈希兜底成可下载的索引信息。</summary>
     private AssetIndexInfo? ResolveAssetIndexInfo(GameVersionJson version)
     {
         var assetIndex = version.AssetIndex;
@@ -822,7 +753,6 @@ public sealed class GameInstaller
         };
     }
 
-    /// <summary>读取已下载的资源索引文件。</summary>
     public AssetIndex? TryLoadAssetIndex(string gameDirectory, AssetIndexInfo indexInfo) => TryLoadIndex(gameDirectory, indexInfo);
 
     private AssetIndex? TryLoadIndex(string gameDirectory, AssetIndexInfo indexInfo)
@@ -884,14 +814,9 @@ public sealed class GameInstaller
         }
     }
 
-    /// <summary>
-    /// 把 objects 展开成"原始文件名"目录（virtual / map_to_resources）。
-    /// 返回实际复制的文件数。
-    /// </summary>
     public int MaterializeLegacyAssets(string gameDirectory, AssetIndexInfo indexInfo, AssetIndex index)
     {
-        // 与官方启动器一致：virtual 与 map_to_resources 都会在 assets/virtual/<id> 下再铺一份；
-        // 两者都为假时不得凭空创建目录。
+        // virtual 和 map_to_resources 都铺到 assets/virtual/<id>，两者都为假时不创建目录
         string? virtualDirectory = null;
         if ((index.Virtual || index.MapToResources) && indexInfo.Id is not null)
         {

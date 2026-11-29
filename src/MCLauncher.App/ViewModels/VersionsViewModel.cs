@@ -11,21 +11,17 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>左栏的游戏目录条目。</summary>
 public sealed class GameFolderItem
 {
     public required string Path { get; init; }
 
     public required string Name { get; init; }
 
-    /// <summary>是否是「当前文件夹 / 官方启动器文件夹」这类内置条目。</summary>
     public bool IsBuiltIn { get; init; }
 
-    /// <summary>内置目录每次启动都会补回来，因此不提供移除按钮。</summary>
     public bool CanRemove => !IsBuiltIn;
 }
 
-/// <summary>实例列表的一行；命令挂在页面 VM 上，通过 <see cref="Owner"/> 访问。</summary>
 public sealed class InstanceRowItem : ViewModelBase
 {
     private bool _isCurrent;
@@ -40,7 +36,6 @@ public sealed class InstanceRowItem : ViewModelBase
 
     public string Subtitle => Info.Subtitle;
 
-    /// <summary>是否是主页当前选中的实例。</summary>
     public bool IsCurrent
     {
         get => _isCurrent;
@@ -48,11 +43,9 @@ public sealed class InstanceRowItem : ViewModelBase
     }
 }
 
-/// <summary>安装新游戏里的加载器卡片。</summary>
 public sealed class LoaderCardItem : ViewModelBase
 {
     private string _status = "不安装";
-    private bool _isEnabled = true;
     private bool _isSelected;
 
     public required ModLoaderKind Kind { get; init; }
@@ -65,12 +58,6 @@ public sealed class LoaderCardItem : ViewModelBase
         set => SetProperty(ref _status, value);
     }
 
-    public bool IsEnabled
-    {
-        get => _isEnabled;
-        set => SetProperty(ref _isEnabled, value);
-    }
-
     public bool IsSelected
     {
         get => _isSelected;
@@ -78,7 +65,6 @@ public sealed class LoaderCardItem : ViewModelBase
     }
 }
 
-/// <summary>安装弹窗里的一行并发下载进度。</summary>
 public sealed class InstallFileItem : ViewModelBase
 {
     private double _progress;
@@ -90,10 +76,8 @@ public sealed class InstallFileItem : ViewModelBase
         DisplayName = Path.GetFileName(name);
     }
 
-    /// <summary>下载请求里的完整名称。</summary>
     public string Name { get; }
 
-    /// <summary>界面上只显示文件名。</summary>
     public string DisplayName { get; }
 
     public double Progress
@@ -102,7 +86,6 @@ public sealed class InstallFileItem : ViewModelBase
         private set => SetProperty(ref _progress, value);
     }
 
-    /// <summary>已下载 / 总大小。</summary>
     public string Detail
     {
         get => _detail;
@@ -131,15 +114,10 @@ public sealed class InstallFileItem : ViewModelBase
         return unit == 0 ? $"{value:0} B" : $"{value:0.0} {units[unit]}";
     }
 
-    /// <summary>下载速度文案；速度为 0 时返回空串，界面据此折叠。</summary>
     public static string FormatSpeed(double bytesPerSecond) =>
         bytesPerSecond > 0 ? $"下载速度 {FormatBytes(bytesPerSecond)}/s" : string.Empty;
 }
 
-/// <summary>
-/// 整合包并行安装中的一路任务（原版 / 加载器 / 整合包内容）。
-/// 每一路有自己的状态文字、进度条、速度与并发文件列表，界面按块展示。
-/// </summary>
 public sealed class ModpackPhaseItem : ViewModelBase
 {
     private readonly DownloadFileRows _rows = new();
@@ -156,7 +134,6 @@ public sealed class ModpackPhaseItem : ViewModelBase
 
     public bool HasFiles => _rows.Items.Count > 0;
 
-    /// <summary>没有加载器的整合包会隐藏加载器这一路。</summary>
     public bool IsVisible
     {
         get => _isVisible;
@@ -189,7 +166,6 @@ public sealed class ModpackPhaseItem : ViewModelBase
 
     public bool HasSpeed => _speedText.Length > 0;
 
-    /// <summary>这一路当前平均速度（字节/秒），用于汇总总速度。</summary>
     public double BytesPerSecond { get; private set; }
 
     public void Reset()
@@ -215,10 +191,6 @@ public sealed class ModpackPhaseItem : ViewModelBase
     }
 }
 
-/// <summary>
-/// 实例页：左侧游戏目录（本地 .minecraft / 官方启动器目录 / 自定义目录），
-/// 右侧实例列表。安装新游戏可以同时装加载器，安装整合包支持本地压缩包。
-/// </summary>
 public sealed class VersionsViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -285,7 +257,6 @@ public sealed class VersionsViewModel : ViewModelBase
 
     // 整合包并行安装：原版 / 加载器 / 整合包内容各自维护独立进度。
     private bool _isParallelModpackInstall;
-
     private bool _suppressStackChanged;
 
     public VersionsViewModel(
@@ -356,8 +327,6 @@ public sealed class VersionsViewModel : ViewModelBase
         RefreshAll();
     }
 
-    // ---------------------------------------------------------------- 页面数据
-
     public ObservableCollection<GameFolderItem> Folders { get; } = new();
 
     public ObservableCollection<InstanceRowItem> Instances { get; } = new();
@@ -397,7 +366,7 @@ public sealed class VersionsViewModel : ViewModelBase
 
             if (value is not null)
             {
-                // ApplyFilterCore 每次重建行都会重新赋值选中项；Id 没变时不必反复写盘。
+                // ApplyFilterCore 每次重建行都会重新赋值选中项，Id 没变就别反复写盘。
                 if (!string.Equals(_stack.Config.Settings.SelectedInstanceId, value.Id, StringComparison.OrdinalIgnoreCase))
                 {
                     _stack.Config.Settings.SelectedInstanceId = value.Id;
@@ -442,7 +411,6 @@ public sealed class VersionsViewModel : ViewModelBase
         private set => SetProperty(ref _progress, value);
     }
 
-    /// <summary>实例页底部补全时的实时下载速度文案。</summary>
     public string ProgressSpeedText
     {
         get => _progressSpeedText;
@@ -454,8 +422,6 @@ public sealed class VersionsViewModel : ViewModelBase
         get => _isBusy;
         private set => SetProperty(ref _isBusy, value);
     }
-
-    // ---------------------------------------------------------------- 安装新游戏
 
     public ObservableCollection<string> MinecraftVersions { get; } = new();
 
@@ -507,7 +473,7 @@ public sealed class VersionsViewModel : ViewModelBase
                 SetDefaultInstanceName(DefaultInstanceName(value, _selectedLoaderCard?.Kind));
             }
 
-            // 换了 Minecraft 版本后旧的加载器版本一定不适用；先清空，避免确认安装时把旧版本带进去。
+            // 换了 Minecraft 版本，旧加载器版本肯定不适用，先清掉，别让确认安装时带进去。
             SelectedLoaderVersion = null;
             LoaderVersions.Clear();
 
@@ -612,10 +578,8 @@ public sealed class VersionsViewModel : ViewModelBase
         private set => SetProperty(ref _installProgress, value);
     }
 
-    /// <summary>安装过程中正在并发下载的文件。</summary>
     public ObservableCollection<InstallFileItem> InstallFiles { get; } = new();
 
-    /// <summary>实时下载速度文案。</summary>
     public string InstallSpeedText
     {
         get => _installSpeedText;
@@ -627,8 +591,6 @@ public sealed class VersionsViewModel : ViewModelBase
         !_isLoadingLoaderVersions &&
         !string.IsNullOrWhiteSpace(SelectedMinecraftVersion) &&
         (_selectedLoaderCard is null || SelectedLoaderVersion is not null);
-
-    // ---------------------------------------------------------------- 安装整合包
 
     public bool IsModpackDialogOpen
     {
@@ -642,7 +604,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>三步选择弹窗：本地导入 / 链接下载 / 在线浏览。</summary>
     public bool IsModpackPickerOpen
     {
         get => _isModpackPickerOpen;
@@ -655,7 +616,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>从互联网下载整合包的弹窗。</summary>
     public bool IsModpackUrlDialogOpen
     {
         get => _isModpackUrlDialogOpen;
@@ -708,7 +668,6 @@ public sealed class VersionsViewModel : ViewModelBase
         private set => SetProperty(ref _modpackDownloadProgress, value);
     }
 
-    /// <summary>整合包链接下载的实时速度文案。</summary>
     public string ModpackDownloadSpeedText
     {
         get => _modpackDownloadSpeedText;
@@ -768,26 +727,20 @@ public sealed class VersionsViewModel : ViewModelBase
         private set => SetProperty(ref _modpackProgress, value);
     }
 
-    /// <summary>整合包安装时的实时下载速度文案。</summary>
     public string ModpackSpeedText
     {
         get => _modpackSpeedText;
         private set => SetProperty(ref _modpackSpeedText, value);
     }
 
-    /// <summary>整合包下载 / 安装时的文件队列（单文件时只有一行）。</summary>
     public ObservableCollection<InstallFileItem> ModpackFiles => _modpackRows.Items;
 
-    /// <summary>并行安装中的原版任务。</summary>
     public ModpackPhaseItem GamePhase { get; } = new("原版游戏文件");
 
-    /// <summary>并行安装中的加载器任务（没有加载器时隐藏）。</summary>
     public ModpackPhaseItem LoaderPhase { get; } = new("模组加载器");
 
-    /// <summary>并行安装中的整合包内容任务。</summary>
     public ModpackPhaseItem ImportPhase { get; } = new("整合包内容");
 
-    /// <summary>界面按块展示的三路任务。</summary>
     public IReadOnlyList<ModpackPhaseItem> ParallelPhases { get; }
 
     public bool CanConfirmModpack =>
@@ -796,11 +749,8 @@ public sealed class VersionsViewModel : ViewModelBase
         _modpackInfo.Kind is not (ModpackKind.Unknown or ModpackKind.Rar) &&
         !string.IsNullOrWhiteSpace(_modpackInfo.GameVersion);
 
-    /// <summary>任意弹窗打开时为 true，用于显示遮罩。</summary>
     public bool IsAnyDialogOpen =>
         IsInstallDialogOpen || IsModpackDialogOpen || IsModpackPickerOpen || IsModpackUrlDialogOpen;
-
-    // ---------------------------------------------------------------- 命令
 
     public ICommand RefreshCommand { get; }
 
@@ -828,18 +778,14 @@ public sealed class VersionsViewModel : ViewModelBase
 
     public ICommand OpenModpackCommand { get; }
 
-    /// <summary>从本地文件导入整合包。</summary>
     public ICommand OpenLocalModpackCommand { get; }
 
-    /// <summary>从互联网下载整合包。</summary>
     public ICommand OpenModpackUrlCommand { get; }
 
-    /// <summary>到 CurseForge / Modrinth 浏览并安装整合包。</summary>
     public ICommand BrowseModpackCommand { get; }
 
     public ICommand DownloadModpackUrlCommand { get; }
 
-    /// <summary>整合包在线浏览与下载（复用资源下载界面）。</summary>
     public ResourceDownloadViewModel Download { get; }
 
     public ICommand SelectLoaderCommand { get; }
@@ -849,8 +795,6 @@ public sealed class VersionsViewModel : ViewModelBase
     public ICommand ConfirmInstallCommand { get; }
 
     public ICommand ConfirmModpackCommand { get; }
-
-    // ---------------------------------------------------------------- 列表刷新
 
     public void RefreshAll()
     {
@@ -978,8 +922,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 目录操作
-
     private void AddGameFolder()
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog
@@ -1026,8 +968,6 @@ public sealed class VersionsViewModel : ViewModelBase
         RefreshAll();
         StatusText = $"已从列表移除：{folder.Name}";
     }
-
-    // ---------------------------------------------------------------- 实例操作
 
     private void SetCurrent(InstanceRowItem? row)
     {
@@ -1167,8 +1107,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 安装新游戏
-
     private async Task OpenInstallDialogAsync()
     {
         if (IsInstalling)
@@ -1241,8 +1179,6 @@ public sealed class VersionsViewModel : ViewModelBase
                 { IsSnapshot: true, IsAprilFools: true } => IncludeAprilFools,
                 { IsSnapshot: true } => IncludeSnapshots,
                 { IsOld: true } => IncludeOldVersions,
-                // old_snapshot 是 Minecraft 后来加入的类型（如愚人节之后单独存档），
-                // 但它的条目一般也会匹配 IsSnapshot=false、IsOld=true——已经被上面覆盖。
                 _ => IncludeOldVersions,
             };
 
@@ -1262,13 +1198,13 @@ public sealed class VersionsViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(SelectedMinecraftVersion));
 
-        // 用户已经手动输入过实例名，勾选版本过滤条件时不要用默认名覆盖它。
+        // 用户手动改过名字就别再拿默认名覆盖。
         if (!_instanceNameTouched)
         {
             SetDefaultInstanceName(DefaultInstanceName(_selectedMinecraftVersion, _selectedLoaderCard?.Kind));
         }
 
-        // 过滤后选中的版本被动换了，同样要清掉旧版本的加载器版本并重新拉取。
+        // 过滤后选中的版本被换掉了，旧版本的加载器版本要清掉重拉。
         if (IsInstallDialogOpen && !string.Equals(previous, _selectedMinecraftVersion, StringComparison.Ordinal))
         {
             SelectedLoaderVersion = null;
@@ -1285,7 +1221,7 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private void SelectLoader(LoaderCardItem? card)
     {
-        if (card is null || IsInstalling || !card.IsEnabled)
+        if (card is null || IsInstalling)
         {
             return;
         }
@@ -1330,7 +1266,6 @@ public sealed class VersionsViewModel : ViewModelBase
         foreach (var card in LoaderCards)
         {
             card.IsSelected = false;
-            card.IsEnabled = true;
             card.Status = "不安装";
         }
     }
@@ -1342,20 +1277,15 @@ public sealed class VersionsViewModel : ViewModelBase
         {
             if (selected is null)
             {
-                card.IsEnabled = true;
                 card.Status = "不安装";
-                continue;
             }
-
-            if (card.Kind == selected.Kind)
+            else if (card.Kind == selected.Kind)
             {
-                card.IsEnabled = true;
                 card.Status = SelectedLoaderVersion?.Display ?? "正在获取版本…";
             }
             else
             {
-                card.IsEnabled = false;
-                card.Status = $"与 {selected.Title} 不兼容";
+                card.Status = "点击切换";
             }
         }
     }
@@ -1370,7 +1300,7 @@ public sealed class VersionsViewModel : ViewModelBase
             return;
         }
 
-        // 每次请求一个代号：并发请求只让最后一次更新界面与忙碌状态。
+        // 并发请求只让最后一次更新界面和忙碌状态。
         var request = ++_loaderVersionRequest;
         var kind = card.Kind;
         _isLoadingLoaderVersions = true;
@@ -1409,7 +1339,7 @@ public sealed class VersionsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            // 已被更新的请求取代时别再改界面，把状态留给最后一次请求。
+            // 已被新请求取代，别再改界面。
             if (request != _loaderVersionRequest)
             {
                 return;
@@ -1421,7 +1351,7 @@ public sealed class VersionsViewModel : ViewModelBase
         }
         finally
         {
-            // 共享布尔不能由旧请求复位，否则新请求还没回来就被当成「已加载完成」。
+            // 旧请求不能复位这个标志，否则新请求没回来就被当成加载完了。
             if (request == _loaderVersionRequest)
             {
                 _isLoadingLoaderVersions = false;
@@ -1462,7 +1392,7 @@ public sealed class VersionsViewModel : ViewModelBase
             if (card is null &&
                 (trimmedName.Length == 0 || string.Equals(trimmedName, gameVersion, StringComparison.OrdinalIgnoreCase)))
             {
-                // 不装加载器且名字就是版本号：直接安装到 versions/<版本号>。
+                // 不装加载器且名字就是版本号，直接装进 versions/<版本号>。
                 InstallStatus = $"正在安装原版 {gameVersion}…";
                 var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!);
                 var vanillaReport = await _stack.Installer.InstallInstanceAsync(
@@ -1487,8 +1417,8 @@ public sealed class VersionsViewModel : ViewModelBase
                 var instanceId = _stack.Instances.CreateUniqueInstanceId(
                     _stack.GameRoot, trimmedName, fallback);
 
-                // 原版与加载器在内存里合并，直接写进实例目录，再一次性并发下载全部文件；
-                // versions 下不会出现临时原版基底目录。Forge / NeoForge 的处理器也在这一步执行。
+                // 原版和加载器在内存里合并后直接写实例目录，versions 下不会留临时原版基底目录；
+                // Forge / NeoForge 的处理器也在这一步跑。
                 InstallStatus = card is null
                     ? $"正在安装原版 {gameVersion}…"
                     : $"正在安装 {loaderName} {loaderVersion}…";
@@ -1526,8 +1456,7 @@ public sealed class VersionsViewModel : ViewModelBase
                 }
                 catch
                 {
-                    // 半成品会以「实例」身份出现在列表里，失败就整个删掉；
-                    // libraries / assets 是跨版本共享的，不受影响。
+                    // 半成品会当成普通实例出现在列表里，失败就整个删掉；libraries/assets 是共享的。
                     try
                     {
                         _stack.Instances.Delete(_stack.GameRoot, instanceId);
@@ -1540,7 +1469,6 @@ public sealed class VersionsViewModel : ViewModelBase
                     throw;
                 }
 
-                // 新实例默认开启版本隔离（mods / 存档 / 配置都放在 instances/<id> 下）。
                 _stack.Instances.SetIsolation(_stack.GameRoot, instanceId, true);
 
                 _stack.Config.Settings.SelectedInstanceId = instanceId;
@@ -1583,7 +1511,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>把当前并发下载的文件同步到界面；列表按开始顺序稳定更新。</summary>
     private void UpdateInstallFiles(IReadOnlyList<DownloadFileProgress> files)
     {
         if (files.Count == 0)
@@ -1658,9 +1585,6 @@ public sealed class VersionsViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsAnyDialogOpen));
     }
 
-    // ---------------------------------------------------------------- 安装整合包
-
-    /// <summary>打开整合包安装方式选择：本地导入 / 链接下载 / 在线浏览。</summary>
     private void OpenModpackPicker()
     {
         CloseDialogs();
@@ -1704,7 +1628,6 @@ public sealed class VersionsViewModel : ViewModelBase
         IsModpackUrlDialogOpen = false;
         OnPropertyChanged(nameof(IsAnyDialogOpen));
 
-        // 整合包先落到缓存目录，确认后再由导入流程创建实例。
         var cacheDirectory = Path.Combine(_stack.Config.ConfigDirectory, "cache");
         Download.Show(ResourceKind.Modpack, string.Empty, cacheDirectory, null, null);
     }
@@ -1785,7 +1708,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>从链接里取文件名；没有扩展名时按 zip 处理，识别顺序交给导入器。</summary>
     private static string BuildModpackFileName(Uri uri)
     {
         var name = Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
@@ -1797,14 +1719,12 @@ public sealed class VersionsViewModel : ViewModelBase
         return Path.GetExtension(name).Length == 0 ? name + ".zip" : name;
     }
 
-    /// <summary>把文件拖进窗口且被识别为整合包：关闭其它弹窗并打开安装确认。</summary>
     public async Task OpenDroppedModpackAsync(string archivePath)
     {
         CloseDialogs();
         await ShowModpackConfirmAsync(archivePath);
     }
 
-    /// <summary>读取整合包信息并打开安装确认弹窗（本地导入与在线下载共用）。</summary>
     private async Task ShowModpackConfirmAsync(string archivePath)
     {
         try
@@ -1888,8 +1808,7 @@ public sealed class VersionsViewModel : ViewModelBase
             string? loaderText = null;
             ModpackImportResult? import = null;
 
-            // 和 PCL 一样三路并行：原版文件、加载器、整合包内容同时开始，互不等待；
-            // 三路都完成后再合并版本 JSON 并补齐加载器独有的依赖库。
+            // 三路并行：原版、加载器、整合包内容互不等待；三路都完成后再合并版本 JSON。
             ResetParallelProgress(loader is not null);
             ModpackStatus = "并行安装：原版、加载器与整合包内容同时开始…";
 
@@ -1904,7 +1823,7 @@ public sealed class VersionsViewModel : ViewModelBase
                 }
                 catch (Exception ex)
                 {
-                    // 任意一路失败就取消另外两路，避免白等大文件下载。
+                    // 任意一路失败就取消另外两路，别白等大文件下载。
                     Interlocked.CompareExchange(ref firstError, ex, null);
                     cts.Cancel();
                     throw;
@@ -1913,8 +1832,7 @@ public sealed class VersionsViewModel : ViewModelBase
 
             try
             {
-                // 1) 原版：先按纯原版铺客户端 jar、依赖库与资源；
-                //    Forge 处理器随后可以直接复用已经下载好的库和客户端 jar。
+                // 1) 原版先铺客户端 jar、依赖库和资源，Forge 处理器后面可以直接复用。
                 var vanillaTask = RunGuardedAsync(async () =>
                 {
                     var report = await _stack.Installer.InstallInstanceAsync(
@@ -1927,8 +1845,8 @@ public sealed class VersionsViewModel : ViewModelBase
                     }
                 });
 
-                // 2) 加载器：Fabric / Quilt 只取 profile JSON；Forge / NeoForge 下载安装器并跑处理器。
-                //    处理器使用 .mclauncher 里的临时客户端 jar，避免和原版安装同时写同一个文件。
+                // 2) Fabric / Quilt 只取 profile JSON；Forge / NeoForge 要下载安装器并跑处理器。
+                //    处理器用 .mclauncher 里的临时客户端 jar，免得和原版安装同时写同一个文件。
                 var loaderTask = RunGuardedAsync(async () =>
                 {
                     if (loader is not { } parsed)
@@ -1966,7 +1884,6 @@ public sealed class VersionsViewModel : ViewModelBase
                             ct: cts.Token).ConfigureAwait(false);
                 });
 
-                // 3) 整合包内容：下载 mods / 资源包等文件并铺开 overrides，完全独立于原版安装。
                 var importRequest = new ModpackImportRequest
                 {
                     ArchivePath = archivePath,
@@ -1976,7 +1893,7 @@ public sealed class VersionsViewModel : ViewModelBase
                     CurseForgeApiKey = _stack.Config.ResolveCurseForgeApiKey(),
                 };
 
-                // Progress 必须在 UI 线程创建，否则回调会落在后台线程直接改绑定属性。
+                // Progress 必须在 UI 线程创建，否则回调落回后台线程直接改绑定属性。
                 var importProgress = new Progress<InstallProgress>(ReportImportPhase);
 
                 var importTask = RunGuardedAsync(async () =>
@@ -2000,7 +1917,7 @@ public sealed class VersionsViewModel : ViewModelBase
                 }
                 catch when (firstError is not null)
                 {
-                    // WhenAll 会包成 AggregateException；抛原始错误让界面文案保持具体。
+                    // WhenAll 会包成 AggregateException，抛原始错误，界面文案才具体。
                     throw firstError;
                 }
 
@@ -2009,8 +1926,7 @@ public sealed class VersionsViewModel : ViewModelBase
                     ? "正在合并原版文件…"
                     : $"正在合并原版与 {loaderText}…";
 
-                // 三路已经各自校验过下载结果；合并阶段只需要补缺失文件，
-                // 不再对几十万个已下载文件重算哈希，避免把并行省下的时间又花在磁盘上。
+                // 三路已各自校验过，合并阶段只补缺失文件，不再重算几十万个文件的哈希。
                 var finalOptions = new InstallOptions
                 {
                     DownloadAssets = options.DownloadAssets,
@@ -2041,7 +1957,6 @@ public sealed class VersionsViewModel : ViewModelBase
                 throw new InvalidOperationException("整合包文件导入没有返回结果");
             }
 
-            // 新实例默认开启版本隔离（mods / 存档 / 配置都放在 instances/<id> 下）。
             _stack.Instances.SetIsolation(_stack.GameRoot, instanceId, true);
 
             _stack.Config.Settings.SelectedInstanceId = instanceId;
@@ -2074,7 +1989,6 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>安装失败时清掉未完成的实例；清理失败只记日志，不覆盖原始错误。</summary>
     private void DeleteInstanceQuietly(string instanceId)
     {
         try
@@ -2102,8 +2016,6 @@ public sealed class VersionsViewModel : ViewModelBase
             ModpackStatus = progress.Stage;
         }
     }
-
-    // ---------------------------------------------------------------- 并行安装进度
 
     private void ResetParallelProgress(bool hasLoader)
     {
@@ -2149,7 +2061,6 @@ public sealed class VersionsViewModel : ViewModelBase
         UpdateParallelStatus();
     }
 
-    /// <summary>总进度按当前显示的各路取平均；每一路的细节由各自的块展示。</summary>
     private void UpdateParallelStatus()
     {
         if (!_isParallelModpackInstall)
@@ -2166,7 +2077,6 @@ public sealed class VersionsViewModel : ViewModelBase
             : "并行安装进行中：原版与整合包内容同时下载…";
     }
 
-    /// <summary>关闭弹窗时收起三路进度块，避免下次打开残留上一次的状态。</summary>
     private void HideParallelPhases()
     {
         foreach (var phase in ParallelPhases)
@@ -2175,8 +2085,6 @@ public sealed class VersionsViewModel : ViewModelBase
             phase.IsVisible = false;
         }
     }
-
-    // ---------------------------------------------------------------- 弹窗
 
     private void CloseDialogs()
     {

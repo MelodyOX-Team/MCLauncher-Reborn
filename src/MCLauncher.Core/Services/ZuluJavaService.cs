@@ -9,7 +9,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>Azul Metadata API 返回的 Zulu 包摘要。</summary>
 public sealed class ZuluPackage
 {
     [JsonPropertyName("package_uuid")]
@@ -28,7 +27,6 @@ public sealed class ZuluPackage
     public bool Latest { get; set; }
 }
 
-/// <summary>Zulu 包详情：带 SHA-256 与文件大小。</summary>
 public sealed class ZuluPackageDetail
 {
     [JsonPropertyName("package_uuid")]
@@ -53,7 +51,6 @@ public sealed class ZuluPackageDetail
     public int HwBitness { get; set; }
 }
 
-/// <summary>Azul 上选定并核实过的 Zulu 安装包。</summary>
 public sealed record JavaRuntimePackage
 {
     public required string Name { get; init; }
@@ -67,12 +64,11 @@ public sealed record JavaRuntimePackage
     public required int[] JavaVersion { get; init; }
 }
 
-/// <summary>下载、解压、探测 Java 运行时的阶段进度。</summary>
 public sealed record JavaRuntimeProgress
 {
     public required string Stage { get; init; }
 
-    /// <summary>0–1。下载阶段按字节计算，校验/解压阶段为 1。</summary>
+    // 0–1；下载阶段按字节算，校验/解压阶段为 1
     public double Fraction { get; init; }
 
     public double BytesPerSecond { get; init; }
@@ -80,14 +76,7 @@ public sealed record JavaRuntimeProgress
     public IReadOnlyList<DownloadFileProgress> ActiveFiles { get; init; } = Array.Empty<DownloadFileProgress>();
 }
 
-/// <summary>
-/// 通过 Azul Metadata API 自动补全 Java 运行时。
-/// <para>
-/// 只下载 Azul 官方 CDN 的 Community Availability（CA）Zulu JDK zip，
-/// 下载前用 Metadata API 给出的 SHA-256 与大小做双重校验，解压后探测确认可用才留下。
-/// 运行时统一放在启动器配置目录的 <c>java</c> 下，便于随便携配置一起迁移。
-/// </para>
-/// </summary>
+// 只下 Azul CA 的 Zulu JDK zip，按元数据里的 SHA-256 校验，解压探测通过才留下
 public sealed class ZuluJavaService
 {
     private const string ApiBase = "https://api.azul.com/metadata/v1";
@@ -114,13 +103,8 @@ public sealed class ZuluJavaService
         _runtimeRoot = runtimeRoot;
     }
 
-    /// <summary>启动器管理的 Java 根目录。</summary>
     public string RuntimeRoot => _runtimeRoot;
 
-    /// <summary>
-    /// 确保存在能运行指定主版本的 64 位 Java；没有时下载并安装对应版本的 Zulu JDK。
-    /// 已有可用版本时直接返回，不产生任何网络请求。
-    /// </summary>
     public async Task<JavaInfo> EnsureAsync(
         int requiredMajor,
         IProgress<JavaRuntimeProgress>? progress = null,
@@ -151,8 +135,7 @@ public sealed class ZuluJavaService
 
             var batchProgress = new InlineProgress<DownloadBatchProgress>(p =>
             {
-                // Azul 元数据里的 size 与实际 Content-Length 可能相差几个字节，
-                // 不能用它做严格校验；进度按元数据大小估算即可。
+                // Azul 的 size 和实际 Content-Length 常差几个字节，进度按元数据估算就行
                 var fraction = p.TotalBytes > 0
                     ? (double)p.DownloadedBytes / p.TotalBytes
                     : package.Size > 0
@@ -176,7 +159,7 @@ public sealed class ZuluJavaService
                         Name = package.Name,
                         Candidates = new[] { new DownloadCandidate(package.DownloadUrl, "Azul") },
                         TargetPath = archivePath,
-                        // 大小以 SHA-256 为准：Azul 的 size 字段偶尔与实际响应差几个字节。
+                        // size 不可靠，以 SHA-256 为准
                         Checker = FileChecker.ExistenceOnly,
                     },
                 },
@@ -219,7 +202,7 @@ public sealed class ZuluJavaService
 
             if (blocked.Count > 0)
             {
-                // 常见于安全软件拦截向该目录写入 DLL（如 msvcp140.dll）；系统里有同名运行库时 Java 仍可启动。
+                // 多半是安全软件拦了 DLL 写入（msvcp140.dll），系统里有同名运行库时 Java 还能起
                 _log.Warn($"解压 Zulu JDK {requiredMajor} 时有 {blocked.Count} 个文件被安全软件拦截：{FormatBlocked(blocked)}");
             }
 
@@ -238,7 +221,6 @@ public sealed class ZuluJavaService
 
             if (Directory.Exists(destination))
             {
-                // 走到这里说明旧目录不可用（能探测通过的话开头就返回了），直接替换。
                 Directory.Delete(destination, recursive: true);
             }
 
@@ -282,10 +264,6 @@ public sealed class ZuluJavaService
         }
     }
 
-    /// <summary>
-    /// 列出 Azul 当前提供的 Windows 64 位 Zulu JDK 主版本（GA），按主版本降序。
-    /// 用于初始化设置里动态填充版本下拉框；失败时由调用方回退到内置选项。
-    /// </summary>
     public async Task<IReadOnlyList<int>> ListAvailableMajorsAsync(CancellationToken ct = default)
     {
         var arch = RuntimeInformation.OSArchitecture switch
@@ -314,10 +292,7 @@ public sealed class ZuluJavaService
             .ToList();
     }
 
-    /// <summary>
-    /// 查询 Azul Metadata API，返回指定主版本最新的 Windows 64 位 Zulu JDK（zip）。
-    /// 只使用 Community Availability 构建；不访问需要订阅令牌的 SA 构建。
-    /// </summary>
+    // 只用 CA 构建，SA 要订阅令牌
     public async Task<JavaRuntimePackage> ResolveAsync(int requiredMajor, CancellationToken ct = default)
     {
         if (requiredMajor <= 0)
@@ -410,7 +385,6 @@ public sealed class ZuluJavaService
         ? $"{bytes / 1024d / 1024d:0.#} MB"
         : $"{bytes / 1024d:0.#} KB";
 
-    /// <summary>错误信息里只列前几个被拦截的文件名，避免刷屏。</summary>
     private static string FormatBlocked(IReadOnlyList<string> blocked) =>
         string.Join("、", blocked.Take(3).Select(Path.GetFileName));
 
@@ -429,7 +403,6 @@ public sealed class ZuluJavaService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 清理失败保留现场，下次下载时会再次尝试。
         }
     }
 }

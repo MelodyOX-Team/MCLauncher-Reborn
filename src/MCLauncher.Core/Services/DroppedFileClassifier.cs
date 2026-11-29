@@ -4,7 +4,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>拖进启动器窗口的文件类型。</summary>
 public enum DroppedFileKind
 {
     Mod,
@@ -16,14 +15,12 @@ public enum DroppedFileKind
     Unsupported,
 }
 
-/// <summary>一个被拖入的文件及其识别结果。</summary>
 public sealed class DroppedFileInfo
 {
     public required string Path { get; init; }
 
     public required DroppedFileKind Kind { get; init; }
 
-    /// <summary>给用户看的补充说明（为什么无法识别、需要先解压等）。</summary>
     public string? Note { get; init; }
 
     public string FileName => System.IO.Path.GetFileName(Path);
@@ -41,10 +38,8 @@ public sealed class DroppedFileInfo
         _ => "无法识别",
     };
 
-    /// <summary>是否能按实例资源直接导入（整合包走单独的安装流程）。</summary>
     public bool IsInstallableResource => Kind is not (DroppedFileKind.Modpack or DroppedFileKind.Unsupported);
 
-    /// <summary>对应的本地资源类别；整合包与无法识别的文件为空。</summary>
     public ResourceKind? ResourceKind => Kind switch
     {
         DroppedFileKind.Mod => Models.ResourceKind.Mod,
@@ -56,13 +51,7 @@ public sealed class DroppedFileInfo
     };
 }
 
-/// <summary>
-/// 识别拖入的文件：模组、资源包、光影包、原理图、存档文件夹或整合包。
-/// <para>
-/// 压缩包既可能是整合包也可能是资源包 / 光影包，只能读条目名判断；
-/// 识别顺序与 <see cref="ModpackImporter"/> 保持一致：先认整合包标记，再认光影 / 资源包。
-/// </para>
-/// </summary>
+// 压缩包可能既是整合包又是资源包，识别顺序要和 ModpackImporter 一致
 public static class DroppedFileClassifier
 {
     public static DroppedFileInfo Classify(string path)
@@ -135,13 +124,11 @@ public static class DroppedFileClassifier
             .Select(entry => entry.Replace('\\', '/').TrimStart('/'))
             .ToList();
 
-        // 与 ModpackImporter.Inspect 相同的优先级：整合包标记最具体，必须先判断。
         if (IsModpackArchive(entries))
         {
             return new DroppedFileInfo { Path = path, Kind = DroppedFileKind.Modpack };
         }
 
-        // 光影包既可能把 shaders/ 放在根目录，也可能多包一层文件夹。
         if (entries.Any(entry =>
                 entry.StartsWith("shaders/", StringComparison.OrdinalIgnoreCase)
                 || entry.Contains("/shaders/", StringComparison.OrdinalIgnoreCase)))
@@ -174,7 +161,7 @@ public static class DroppedFileClassifier
             return true;
         }
 
-        // manifest.json 是 CurseForge 的标志；带 addons 的是 MCBBS 变体，两者都按整合包处理。
+        // 带 addons 的 manifest 是 MCBBS 变体，也按整合包处理
         return entries.Any(entry =>
             entry.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase)
             && !entry.Contains("modrinth", StringComparison.OrdinalIgnoreCase));

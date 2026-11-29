@@ -5,11 +5,7 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// virtual / map_to_resources 展开：这两个标记在**索引文件**里，
-/// 每个"原始资源名"要在 virtual 目录下再铺一份，并把 assets_root 指过去。
-/// 漏掉的话远古版本贴图全丢，所以单独锁死行为。
-/// </summary>
+// 标记在索引文件里，每个原始资源名要在 virtual 下再铺一份并改 assets_root，漏了远古版本贴图全丢
 public sealed class GameInstallerLegacyAssetsTests
 {
     private const string IconHash = "bdf48ef6b5d0d23bbb02e17d04865216179f510a";
@@ -67,7 +63,6 @@ public sealed class GameInstallerLegacyAssetsTests
             Assert.True(File.Exists(Path.Combine(virtualRoot, "icons", "icon_16x16.png")));
             Assert.True(File.Exists(Path.Combine(virtualRoot, "minecraft", "sounds", "click.ogg")));
 
-            // virtual 索引的 assets_root 必须指向虚拟目录，否则贴图丢失。
             Assert.Equal(virtualRoot, GameInstaller.ResolveAssetsRoot(temp.Path, info, index));
         }
     }
@@ -115,12 +110,10 @@ public sealed class GameInstallerLegacyAssetsTests
         var installer = Create(out var downloader);
         using (downloader)
         {
-            // 故意不铺 objects
             var index = BuildIndex(isVirtual: true, mapToResources: false);
             var info = new AssetIndexInfo { Id = "legacy", Url = "https://example.invalid/index.json" };
 
             Assert.Equal(0, installer.MaterializeLegacyAssets(temp.Path, info, index));
-            // 一个都没展开成功 → assets_root 保持不动，避免把游戏指到空目录。
             Assert.Equal(GameInstaller.AssetsDirectory(temp.Path), GameInstaller.ResolveAssetsRoot(temp.Path, info, index));
         }
     }
@@ -156,7 +149,6 @@ public sealed class GameInstallerLegacyAssetsTests
             var json = File.ReadAllText(Path.Combine(temp.Path, "launcher_profiles.json"));
             Assert.Contains("\"profiles\"", json);
 
-            // 已存在时不覆盖
             File.WriteAllText(Path.Combine(temp.Path, "launcher_profiles.json"), "{\"profiles\":{\"mine\":{}}}");
             installer.CreateLauncherProfiles(temp.Path);
             Assert.Contains("mine", File.ReadAllText(Path.Combine(temp.Path, "launcher_profiles.json")));

@@ -2,35 +2,25 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Network;
 
-/// <summary>
-/// 文件校验规则：大小 + SHA-1 / SHA-256。Minecraft 全链路是 SHA-1，启动器自更新用 SHA-256。
-/// 有哈希时以哈希为准，只有大小时以大小为准，都没有则视为「存在即可用」。
-/// </summary>
+// 有哈希以哈希为准，只有大小时按大小，都没有就是「存在即可用」。
 public sealed class FileChecker
 {
-    /// <summary>期望的 SHA-1（小写十六进制），null/空表示不校验。</summary>
     public string? Sha1 { get; init; }
 
-    /// <summary>期望的 SHA-256（小写十六进制），null/空表示不校验。</summary>
     public string? Sha256 { get; init; }
 
-    /// <summary>期望的字节数，负数表示未知（不校验）。</summary>
     public long Size { get; init; } = -1;
 
     public static FileChecker Of(string? sha1, long size = -1) => new() { Sha1 = sha1, Size = size };
 
-    /// <summary>仅按大小校验。</summary>
     public static FileChecker OfSize(long size) => new() { Size = size };
 
-    /// <summary>存在即通过。</summary>
     public static FileChecker ExistenceOnly { get; } = new();
 
-    /// <summary>该规则是否有实际约束（无约束时可直接跳过下载判断）。</summary>
     public bool HasConstraint => !string.IsNullOrWhiteSpace(Sha1)
                                  || !string.IsNullOrWhiteSpace(Sha256)
                                  || Size >= 0;
 
-    /// <summary>校验指定文件是否符合本规则。</summary>
     public bool Check(string path)
     {
         if (!File.Exists(path))

@@ -5,10 +5,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 用真实的官方数据验证解析层：清单 → 版本 JSON → 模型。
-/// 这能挡住"按文档猜字段名"造成的隐性错误。
-/// </summary>
 [Trait("Category", "Live")]
 public sealed class VersionManifestLiveTests
 {
@@ -45,7 +41,6 @@ public sealed class VersionManifestLiveTests
         Assert.True(version.RequiredJavaMajor >= 8, "javaVersion.majorVersion 应 ≥ 8");
         Assert.NotEmpty(version.Libraries!);
 
-        // 每个库都应该能算出相对路径（坐标解析没有漏网的写法）。
         var pathless = version.Libraries!
             .Where(l => l.Applies() && !l.IsNativeLibrary)
             .Where(l => l.ArtifactPath() is null)
@@ -53,7 +48,6 @@ public sealed class VersionManifestLiveTests
             .ToList();
         Assert.True(pathless.Count == 0, "以下库无法解析坐标：" + string.Join("；", pathless));
 
-        // 新版版本应使用结构化参数。
         Assert.NotNull(version.Arguments);
         Assert.False(version.UsesLegacyArguments);
     }
@@ -75,7 +69,6 @@ public sealed class VersionManifestLiveTests
         var manifest = await first.GetAsync(ct: cts.Token);
         Assert.True(File.Exists(Path.Combine(temp.Path, "version_manifest_v2.json")));
 
-        // 新实例（内存为空）应命中磁盘缓存，不再发请求。
         var second = new VersionManifestService(downloader, resolver, log, temp.Path);
         var cached = await second.GetAsync(ct: cts.Token);
         Assert.Equal(manifest.Versions.Count, cached.Versions.Count);

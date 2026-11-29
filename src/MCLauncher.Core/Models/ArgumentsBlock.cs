@@ -4,17 +4,13 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.Core.Models;
 
-/// <summary>
-/// 版本 JSON 的 <c>arguments</c> 块。1.13 起用结构化参数；更早的版本用一行
-/// <c>minecraftArguments</c> 字符串，两者必须都支持。
-/// </summary>
+// 1.13 起 arguments 是结构化对象，更早的版本是一行 minecraftArguments，两种都要吃。
 public sealed class ArgumentsBlock
 {
     private List<ArgumentEntry> _game = new();
     private List<ArgumentEntry> _jvm = new();
 
-    // setter 兜底 null：JSON 里出现 "game": null 时反序列化会直接调用 setter，
-    // 非空声明的默认值挡不住它，下游所有 .Count / AddRange 都会 NullReference。
+    // setter 里兜 null：JSON 写 "game": null 时默认值挡不住，反序列化后下游 .Count 会炸。
     [JsonPropertyName("game")]
     public List<ArgumentEntry> Game
     {
@@ -30,37 +26,22 @@ public sealed class ArgumentsBlock
     }
 }
 
-/// <summary>
-/// 一条参数条目，双态：
-/// <list type="bullet">
-/// <item>字符串态：<c>"${auth_player_name}"</c> —— 无条件生效。</item>
-/// <item>对象态：<c>{ "rules": [...], "value": "x" | ["x","y"] }</c> —— 规则命中才生效。</item>
-/// </list>
-/// </summary>
 [JsonConverter(typeof(ArgumentEntryJsonConverter))]
 public sealed class ArgumentEntry
 {
-    /// <summary>无规则时为空。</summary>
     public List<CompatibilityRule>? Rules { get; set; }
 
-    /// <summary>展开后的一个或多个参数片段。</summary>
     public List<string> Values { get; set; } = new();
 
-    /// <summary>是否由规则控制。</summary>
     [JsonIgnore]
     public bool IsRuleBased => Rules is { Count: > 0 };
 
-    /// <summary>规则是否在当前环境下命中；无规则时恒为 true。</summary>
     public bool Applies(IReadOnlyDictionary<string, bool>? features = null) =>
         !IsRuleBased || RuleEvaluator.AppliesToCurrentEnvironment(Rules, features);
 
     public override string ToString() => string.Join(" ", Values);
 }
 
-/// <summary>
-/// 双态参数条目的读写转换器。
-/// 写回时保持原形态：字符串态仍写字符串，对象态仍写对象（供重写版本 JSON 用）。
-/// </summary>
 public sealed class ArgumentEntryJsonConverter : JsonConverter<ArgumentEntry>
 {
     public override ArgumentEntry Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

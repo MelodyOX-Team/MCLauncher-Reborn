@@ -5,22 +5,13 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 账号管理：离线账号的增删改查与选中项持久化。
-/// 账号列表存放在独立的加密文件 <c>mclcfg/accounts.json</c>（见 <see cref="AccountStore"/>），
-/// <c>settings.json</c> 只保留当前账号 ID。
-/// 微软账号的登录链在 <c>MicrosoftAuthService</c>，这里只负责把结果存下来。
-/// </summary>
 public sealed class AccountService
 {
     private readonly ConfigService _config;
     private readonly AccountStore _store;
     private readonly ILogger _log;
 
-    /// <summary>
-    /// 账号列表会被后台线程（账号健康检查）和 UI 线程同时读写，
-    /// 所有对 <c>_store.Items</c> 的访问都必须在这把锁内完成。
-    /// </summary>
+    // 账号健康检查在后台线程跑，_store.Items 的访问都得进这把锁
     private readonly object _gate = new();
 
     public AccountService(ConfigService config, ILogger log)
@@ -31,7 +22,6 @@ public sealed class AccountService
         _store.Load();
     }
 
-    /// <summary>全部账号的快照（离线 + 微软）。遍历期间不受后台刷新影响。</summary>
     public IReadOnlyList<Account> Accounts
     {
         get
@@ -43,7 +33,6 @@ public sealed class AccountService
         }
     }
 
-    /// <summary>当前选中账号；失效账号会被跳过，没有可用账号时返回 null（上层应引导创建）。</summary>
     public Account? Selected
     {
         get
@@ -67,7 +56,6 @@ public sealed class AccountService
         }
     }
 
-    /// <summary>创建一个离线账号。同名会直接复用已有账号。</summary>
     public Account AddOffline(string name)
     {
         var trimmed = name?.Trim() ?? string.Empty;
@@ -102,7 +90,7 @@ public sealed class AccountService
             }
             catch
             {
-                // 保存失败必须回滚，否则"拒绝登录"只在界面上生效，内存里仍留下未落盘的账号。
+                // 存不下来就回滚，不然内存里会留下一个没落盘的账号
                 _store.Items.Remove(account);
                 _config.Settings.SelectedAccountUuid = previousSelected;
                 throw;
@@ -113,7 +101,6 @@ public sealed class AccountService
         }
     }
 
-    /// <summary>保存（或替换）一个账号，通常由微软登录成功后调用。</summary>
     public void Upsert(Account account)
     {
         lock (_gate)
@@ -164,7 +151,6 @@ public sealed class AccountService
         _log.Info($"已切换账号：{account}");
     }
 
-    /// <summary>用新的账号数据替换同 UUID 的记录（刷新令牌/档案后调用），不改变「当前账号」。</summary>
     public void Update(Account account)
     {
         lock (_gate)
@@ -183,7 +169,6 @@ public sealed class AccountService
         }
     }
 
-    /// <summary>标记账号是否失效；失效账号会被 <see cref="Selected"/> 跳过，并禁止设为当前。</summary>
     public void SetDisabled(Account account, bool disabled, string? reason = null)
     {
         lock (_gate)
@@ -222,10 +207,6 @@ public sealed class AccountService
         return true;
     }
 
-    /// <summary>
-    /// 销毁本地账号凭据：删除加密的 accounts.json、清空当前账号、释放 TPM/DPAPI 本机密钥。
-    /// 不可恢复，调用方应先向用户确认。
-    /// </summary>
     public bool PurgeAllAccounts(bool releaseMachineKey = true)
     {
         lock (_gate)
@@ -234,17 +215,12 @@ public sealed class AccountService
         }
     }
 
-    /// <summary>账号列表与当前选择一起落盘（账号到 accounts.json，选择到 settings.json）。</summary>
     private void Persist()
     {
         _store.Save();
         _config.Save();
     }
 
-    /// <summary>
-    /// 登录/新增账号时的落盘：本机安全存储不可用会导致账号无法安全保存，
-    /// 这里直接抛出并让界面提示用户，而不是静默丢弃凭据。
-    /// </summary>
     private void PersistOrThrow()
     {
         if (!_store.Save())

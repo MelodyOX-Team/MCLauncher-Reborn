@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -10,20 +12,24 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App;
 
-/// <summary>
-/// 账号头像：离线账号按 UUID 从官方 9 套默认皮肤里确定性地挑一套，
-/// 微软账号从 Mojang 取真实皮肤（失败时退回同一套默认皮肤）。微软头像按 UUID 缓存。
-/// </summary>
 public sealed class AvatarService
 {
     private const string ProfileUrl = "https://sessionserver.mojang.com/session/minecraft/profile/";
+    private const string NameLookupUrl = "https://api.mojang.com/users/profiles/minecraft/";
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
     private static readonly HttpClient Http = CreateHttpClient();
 
-    /// <summary>官方默认皮肤字符集（与游戏内默认皮肤一致）。</summary>
     private static readonly string[] DefaultSkins = { "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri" };
 
     private static readonly Dictionary<string, ImageSource> DefaultHeadCache = new();
+
+    // 主页和账号页各有一个 AvatarService，缓存放静态里共享，切账号时先用缓存顶上，别先闪默认头像。
+    private static readonly ConcurrentDictionary<string, ImageSource> HeadCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, ImageSource> PremiumHeads = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTime> PremiumMissUntil = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Task<ImageSource?>> PremiumLookups = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly TimeSpan FailureBackoff = TimeSpan.FromMinutes(5);
 
     private readonly string _cacheDirectory;
     private readonly ILogger _log;
@@ -34,7 +40,6 @@ public sealed class AvatarService
         _log = log;
     }
 
-    /// <summary>离线账号的默认头像：按 UUID 哈希固定选一套，同一 UUID 每次结果一致。</summary>
     public static ImageSource DefaultHeadFor(string uuid)
     {
         var index = FloorMod(JavaUuidHash(uuid), DefaultSkins.Length);
@@ -64,7 +69,6 @@ public sealed class AvatarService
         }
     }
 
-    /// <summary>Java 的 UUID.hashCode：高/低两段 long 各自折叠后异或。</summary>
     private static int JavaUuidHash(string uuid)
     {
         var raw = uuid.Replace("-", string.Empty);
@@ -75,7 +79,6 @@ public sealed class AvatarService
             return (int)((high >> 32) ^ high ^ (low >> 32) ^ low);
         }
 
-        // UUID 非法时用 FNV-1a 兜底，保证结果跨进程稳定。
         var hash = 2166136261u;
         foreach (var ch in uuid)
         {
@@ -87,24 +90,280 @@ public sealed class AvatarService
 
     private static int FloorMod(int value, int mod) => ((value % mod) + mod) % mod;
 
-    /// <summary>微软账号头像：优先读缓存，过期再找 Mojang 重新取皮肤；失败时退回旧缓存。</summary>
     public Task<ImageSource?> LoadMicrosoftHeadAsync(string uuid, CancellationToken ct) =>
         LoadHeadAsync(ProfileUrl + uuid, uuid, ct);
 
-    /// <summary>外置登录头像：从认证服务器的 sessionserver 取皮肤，缓存按「服务器 + UUID」区分。</summary>
     public Task<ImageSource?> LoadExternalHeadAsync(string authServer, string uuid, CancellationToken ct)
     {
         var root = authServer.Trim().TrimEnd('/');
-        var cacheKey = "ext-" + HashUtil.Sha1OfString(root)[..12] + "-" + uuid;
-        return LoadHeadAsync($"{root}/sessionserver/session/minecraft/profile/{uuid}", cacheKey, ct);
+        return LoadHeadAsync($"{root}/sessionserver/session/minecraft/profile/{uuid}",
+            ExternalCacheKey(root, uuid), ct);
+    }
+
+    public ImageSource? TryGetCachedHead(string uuid) =>
+        string.IsNullOrWhiteSpace(uuid) ? null : TryGetCachedByKey(uuid);
+
+    public ImageSource? TryGetCachedExternalHead(string authServer, string uuid)
+    {
+        var root = authServer.Trim().TrimEnd('/');
+        return TryGetCachedByKey(ExternalCacheKey(root, uuid));
+    }
+
+    public ImageSource? TryGetCachedPremiumHead(string username)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return null;
+        }
+
+        var key = SanitizeCacheKey(username);
+        if (PremiumHeads.TryGetValue(key, out var memory))
+        {
+            return memory;
+        }
+
+        if (PremiumMissUntil.TryGetValue(key, out var until) && until > DateTime.UtcNow)
+        {
+            return null;
+        }
+
+        if (IsFreshFile(PremiumMissPath(key), CacheLifetime))
+        {
+            return null;
+        }
+
+        var uuid = ReadPremiumUuid(PremiumUuidPath(key));
+        if (uuid is null)
+        {
+            return null;
+        }
+
+        var cached = TryGetCachedByKey(uuid);
+        if (cached is not null)
+        {
+            PremiumHeads[key] = cached;
+        }
+
+        return cached;
+    }
+
+    public async Task<ImageSource?> TryLoadPremiumHeadByNameAsync(string username, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return null;
+        }
+
+        var cached = TryGetCachedPremiumHead(username);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var key = SanitizeCacheKey(username);
+        if (PremiumMissUntil.TryGetValue(key, out var until) && until > DateTime.UtcNow)
+        {
+            return null;
+        }
+
+        if (IsFreshFile(PremiumMissPath(key), CacheLifetime))
+        {
+            return null;
+        }
+
+        // 同一个用户名可能被主页和账号页同时请求，共用一个任务，少打几次 Mojang。
+        var task = PremiumLookups.GetOrAdd(key, _ => LookupPremiumHeadAsync(username, key));
+        try
+        {
+            return await task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            // 调用方取消后共享任务还在跑，等它结束再清掉，免得同一个名字一直占着。
+            _ = task.ContinueWith(
+                _ => PremiumLookups.TryRemove(new KeyValuePair<string, Task<ImageSource?>>(key, task)),
+                TaskScheduler.Default);
+        }
+    }
+
+    private async Task<ImageSource?> LookupPremiumHeadAsync(string username, string key)
+    {
+        try
+        {
+            var uuid = await ResolvePremiumUuidAsync(username, CancellationToken.None).ConfigureAwait(false);
+            if (uuid is null)
+            {
+                SaveMiss(PremiumMissPath(key));
+                PremiumMissUntil[key] = DateTime.UtcNow + CacheLifetime;
+                return null;
+            }
+
+            SavePremiumUuid(PremiumUuidPath(key), uuid);
+            TryDeleteFile(PremiumMissPath(key));
+
+            var head = await LoadHeadAsync(ProfileUrl + uuid, uuid, CancellationToken.None).ConfigureAwait(false);
+            if (head is null)
+            {
+                PremiumMissUntil[key] = DateTime.UtcNow + FailureBackoff;
+                return null;
+            }
+
+            PremiumHeads[key] = head;
+            PremiumMissUntil.TryRemove(key, out _);
+            return head;
+        }
+        catch (OperationCanceledException)
+        {
+            _log.Warn($"查询正版用户名超时：{username}");
+            PremiumMissUntil[key] = DateTime.UtcNow + FailureBackoff;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"查询正版用户名失败（{username}）", ex);
+            PremiumMissUntil[key] = DateTime.UtcNow + FailureBackoff;
+            return null;
+        }
+    }
+
+    private static string ExternalCacheKey(string root, string uuid) =>
+        "ext-" + HashUtil.Sha1OfString(root)[..12] + "-" + uuid;
+
+    private string PremiumMissPath(string key) =>
+        Path.Combine(_cacheDirectory, "premium-miss-" + key + ".txt");
+
+    private string PremiumUuidPath(string key) =>
+        Path.Combine(_cacheDirectory, "premium-uuid-" + key + ".txt");
+
+    private static bool IsFreshFile(string path, TimeSpan lifetime) =>
+        File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < lifetime;
+
+    private static string? ReadPremiumUuid(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var text = File.ReadAllText(path).Trim();
+            return text.Length == 32 && text.All(Uri.IsHexDigit) ? text : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void SavePremiumUuid(string path, string uuid)
+    {
+        try
+        {
+            Directory.CreateDirectory(_cacheDirectory);
+            var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllText(tempPath, uuid);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warn($"写入正版 UUID 缓存失败：{path}", ex);
+        }
+    }
+
+    private ImageSource? TryGetCachedByKey(string cacheKey)
+    {
+        if (HeadCache.TryGetValue(cacheKey, out var memory))
+        {
+            return memory;
+        }
+
+        var path = Path.Combine(_cacheDirectory, cacheKey + ".png");
+        if (!IsFreshFile(path, CacheLifetime))
+        {
+            return null;
+        }
+
+        var cached = TryLoadBitmap(path);
+        if (cached is not null)
+        {
+            HeadCache[cacheKey] = cached;
+        }
+
+        return cached;
+    }
+
+    private static async Task<string?> ResolvePremiumUuidAsync(string username, CancellationToken ct)
+    {
+        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        requestCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+        using var response = await Http
+            .GetAsync(NameLookupUrl + Uri.EscapeDataString(username), requestCts.Token)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        var json = await response.Content.ReadAsStringAsync(requestCts.Token).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.TryGetProperty("id", out var id) ? id.GetString() : null;
+    }
+
+    private void SaveMiss(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(_cacheDirectory);
+            File.WriteAllText(path, string.Empty);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Warn($"写入正版用户名缓存失败：{path}", ex);
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static string SanitizeCacheKey(string name)
+    {
+        var builder = new StringBuilder(name.Length);
+        foreach (var ch in name)
+        {
+            builder.Append(char.IsLetterOrDigit(ch) || ch is '_' or '-' ? ch : '_');
+        }
+
+        return builder.ToString().ToLowerInvariant();
     }
 
     private async Task<ImageSource?> LoadHeadAsync(string profileUrl, string cacheKey, CancellationToken ct)
     {
+        if (HeadCache.TryGetValue(cacheKey, out var memory))
+        {
+            return memory;
+        }
+
         var cachePath = Path.Combine(_cacheDirectory, cacheKey + ".png");
         var cached = TryLoadBitmap(cachePath);
         if (cached is not null && DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < CacheLifetime)
         {
+            HeadCache[cacheKey] = cached;
             return cached;
         }
 
@@ -113,17 +372,18 @@ public sealed class AvatarService
             var skinUrl = await ResolveSkinUrlAsync(profileUrl, ct).ConfigureAwait(false);
             if (skinUrl is null)
             {
-                return cached;
+                return RememberHead(cacheKey, cached);
             }
 
             var skin = await Http.GetByteArrayAsync(skinUrl, ct).ConfigureAwait(false);
             var head = ComposeHead(skin);
             if (head is null)
             {
-                return cached;
+                return RememberHead(cacheKey, cached);
             }
 
             SavePng(head, cachePath);
+            HeadCache[cacheKey] = head;
             return head;
         }
         catch (OperationCanceledException)
@@ -133,8 +393,18 @@ public sealed class AvatarService
         catch (Exception ex)
         {
             _log.Warn($"获取账号头像失败（{cacheKey}）", ex);
-            return cached;
+            return RememberHead(cacheKey, cached);
         }
+    }
+
+    private static ImageSource? RememberHead(string cacheKey, ImageSource? image)
+    {
+        if (image is not null)
+        {
+            HeadCache[cacheKey] = image;
+        }
+
+        return image;
     }
 
     private static HttpClient CreateHttpClient()
@@ -144,7 +414,6 @@ public sealed class AvatarService
         return client;
     }
 
-    /// <summary>从档案 JSON 里取出皮肤纹理地址（properties.textures 是 base64 的 JSON）。</summary>
     private static async Task<string?> ResolveSkinUrlAsync(string profileUrl, CancellationToken ct)
     {
         var json = await Http.GetStringAsync(profileUrl, ct).ConfigureAwait(false);
@@ -172,7 +441,7 @@ public sealed class AvatarService
                 bundle.TryGetProperty("SKIN", out var skin) &&
                 skin.TryGetProperty("url", out var url))
             {
-                // Mojang 给的是 http 地址，必须换成 https 才能走现代 TLS。
+                // Mojang 给的是 http，要换 https 才能走现代 TLS。
                 return url.GetString()?.Replace("http://", "https://", StringComparison.OrdinalIgnoreCase);
             }
         }
@@ -180,10 +449,7 @@ public sealed class AvatarService
         return null;
     }
 
-    /// <summary>
-    /// 皮肤图是 64×64（新格式）或 64×32（旧格式）：脸部在 (8,8)，帽檐覆盖层在 (40,8)。
-    /// 这里把 8×8 的头部按 alpha 合成好，界面用最近邻放大到 40×40。
-    /// </summary>
+    // 脸在 (8,8)，帽檐覆盖层在 (40,8)，裁出 8×8 头部后由界面最近邻放大。
     private static BitmapSource? ComposeHead(byte[] skinPng)
     {
         using var stream = new MemoryStream(skinPng);
@@ -200,7 +466,7 @@ public sealed class AvatarService
         var pixels = new byte[width * height * 4];
         source.CopyPixels(pixels, width * 4, 0);
 
-        // 只有 64×64 新格式才有帽檐覆盖层；旧版 64×32 的同位置是无关像素，不能拿来合成。
+        // 只有 64×64 新格式有帽檐覆盖层，旧版 64×32 同位置是无关像素。
         var hasOverlay = width >= 64 && height >= 64;
         var head = new byte[8 * 8 * 4];
         for (var y = 0; y < 8; y++)
@@ -226,7 +492,7 @@ public sealed class AvatarService
                     continue;
                 }
 
-                // 帽檐可能半透明：按 alpha 盖在脸部像素上。
+                // 帽檐可能半透明。
                 for (var channel = 0; channel < 3; channel++)
                 {
                     head[target + channel] = (byte)(((pixels[overlay + channel] * alpha)
@@ -264,8 +530,7 @@ public sealed class AvatarService
 
     private void SavePng(BitmapSource head, string path)
     {
-        // 登录成功时主页与账号页会并发刷新同一个头像，直接 File.Create 会因独占占用互相冲突。
-        // 改成「写临时文件 + 原子替换」：并发写只有一个赢，双方都不再抛 IOException。
+        // 主页和账号页会并发刷新同一个头像，写临时文件再原子替换，避免 File.Create 冲突。
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -289,7 +554,6 @@ public sealed class AvatarService
             }
             catch
             {
-                // 临时文件清理失败可以忽略，留在缓存目录里也无害。
             }
         }
     }

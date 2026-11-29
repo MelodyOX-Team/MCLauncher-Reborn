@@ -7,7 +7,7 @@
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="720">
     <UserControl.Resources>
-        <!-- 左侧资源类别 -->
+
         <Style x:Key="ManageTabItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -32,7 +32,6 @@
             </Setter>
         </Style>
 
-        <!-- 侧栏「游戏设置」按钮 -->
         <Style x:Key="SidebarButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#1A1A1A"/>
@@ -55,7 +54,6 @@
             </Setter>
         </Style>
 
-        <!-- 小图标按钮（详情 / 删除） -->
         <Style x:Key="RowIconButton" TargetType="Button">
             <Setter Property="Width" Value="28"/>
             <Setter Property="Height" Value="24"/>
@@ -78,7 +76,6 @@
             </Setter>
         </Style>
 
-        <!-- 资源行 -->
         <Style x:Key="ResourceItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -109,7 +106,6 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- ===== 头部：左右分两列，避免窄窗口下副标题压到标题上 ===== -->
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
@@ -130,7 +126,6 @@
                        TextTrimming="CharacterEllipsis" MaxWidth="200"/>
         </Grid>
 
-        <!-- ===== 主体 ===== -->
         <Grid Grid.Row="1" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="176"/>
@@ -138,7 +133,6 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- 左栏 -->
             <Border Grid.Column="0" Background="White" CornerRadius="6"
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
                 <DockPanel>
@@ -208,7 +202,6 @@
                 </DockPanel>
             </Border>
 
-            <!-- 右栏：资源列表 / 实例设置 -->
             <Border Grid.Column="2" Background="White" CornerRadius="6"
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
                 <Grid>
@@ -231,6 +224,7 @@
                     </DockPanel.Style>
                     <Grid DockPanel.Dock="Top" Margin="10,10,10,6">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
@@ -268,13 +262,135 @@
                                 ToolTip="从 CurseForge 检索并下载"
                                 Visibility="{Binding SupportsDownload, Converter={StaticResource BoolToVis}}"/>
 
-                        <TextBox Grid.Column="5" Margin="8,0,8,0"
+                        <Button x:Name="FilterButton" Grid.Column="5" Style="{StaticResource SkinButton}"
+                                Width="96" Height="26" FontSize="12" Margin="8,0,0,0"
+                                Content="{Binding FilterButtonText}"
+                                Command="{Binding ToggleFilterPopupCommand}"
+                                ToolTip="按 Modrinth / CurseForge 分类和运行环境筛选模组"
+                                Visibility="{Binding IsModTab, Converter={StaticResource BoolToVis}}"/>
+
+                        <Popup Grid.Column="5"
+                               IsOpen="{Binding IsFilterPopupOpen, Mode=TwoWay}"
+                               PlacementTarget="{Binding ElementName=FilterButton}"
+                               Placement="Bottom"
+                               HorizontalOffset="-184"
+                               AllowsTransparency="True"
+                               StaysOpen="False"
+                               PopupAnimation="Fade">
+                            <Border Width="280" MaxHeight="400" Background="White" CornerRadius="6"
+                                    BorderBrush="#D8D8D8" BorderThickness="1" Padding="10,8">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.18"/>
+                                </Border.Effect>
+                                <DockPanel>
+                                    <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+                                        <TextBlock Text="筛选" FontSize="12" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"/>
+                                        <Button HorizontalAlignment="Right" Content="全部" FontSize="11"
+                                                Foreground="#3F628E" Background="Transparent"
+                                                BorderThickness="0" Cursor="Hand" Padding="2,0"
+                                                Command="{Binding ClearFiltersCommand}"
+                                                ToolTip="清空分类和运行环境筛选"/>
+                                    </Grid>
+
+                                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding CategoryStatusText}"
+                                               Margin="0,6,0,0" FontSize="10.5" Foreground="#8A8A8A"
+                                               TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CategoryStatusText}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto"
+                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock Text="从 Modrinth 分类" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="#5A5A5A" Margin="2,2,0,3"
+                                                       Visibility="{Binding HasModrinthCategoryFilters, Converter={StaticResource BoolToVis}}"/>
+                                            <ItemsControl ItemsSource="{Binding ModrinthCategoryFilters}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Label}"
+                                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  ToolTip="{Binding ToolTipText}"
+                                                                  FontSize="11.5" Margin="0,1"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <TextBlock Text="从 CurseForge 分类" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="#5A5A5A" Margin="2,8,0,3"
+                                                       Visibility="{Binding HasCurseForgeCategoryFilters, Converter={StaticResource BoolToVis}}"/>
+                                            <ItemsControl ItemsSource="{Binding CurseForgeCategoryFilters}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Label}"
+                                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  ToolTip="{Binding ToolTipText}"
+                                                                  FontSize="11.5" Margin="0,1"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <TextBlock Text="运行环境" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="#5A5A5A" Margin="2,8,0,3"/>
+                                            <ListBox ItemsSource="{Binding EnvironmentFilters}"
+                                                     SelectedItem="{Binding SelectedEnvironmentFilter, Mode=TwoWay}"
+                                                     Background="Transparent" BorderThickness="0"
+                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Padding" Value="2,1"/>
+                                                        <Setter Property="Cursor" Value="Hand"/>
+                                                        <Setter Property="Foreground" Value="#1A1A1A"/>
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem">
+                                                                    <Border x:Name="Bd" Background="Transparent"
+                                                                            CornerRadius="3" Padding="2,2">
+                                                                        <ContentPresenter/>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Bd" Property="Background"
+                                                                                    Value="#F2F6FC"/>
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsSelected" Value="True">
+                                                                            <Setter TargetName="Bd" Property="Background"
+                                                                                    Value="#E3F0FA"/>
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Label}" FontSize="11.5"/>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                        </Popup>
+
+                        <TextBox Grid.Column="6" Margin="8,0,8,0"
                                  Height="26" FontSize="12" Padding="6,0"
                                  VerticalContentAlignment="Center"
                                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                  ToolTip="按名称 / 文件名 / 版本搜索"/>
 
-                        <TextBlock Grid.Column="6" VerticalAlignment="Center"
+                        <TextBlock Grid.Column="7" VerticalAlignment="Center"
                                    FontSize="11" Foreground="#7A7A7A"
                                    Text="{Binding Items.Count, StringFormat=共 {0} 项}"/>
                     </Grid>
@@ -285,7 +401,6 @@
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}"/>
                     </Border>
 
-                    <!-- 更新资源时的下载队列；单文件下载时队列里只有一行 -->
                     <Border DockPanel.Dock="Bottom" Padding="10,6" Background="#FBFBFB"
                             BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0"
                             Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
@@ -363,6 +478,13 @@
                                                     <TextBlock Text="{Binding LoaderText}" FontSize="10"
                                                                Foreground="#6A4C93"/>
                                                 </Border>
+                                                <Border Background="#E7F3EA" CornerRadius="3"
+                                                        Padding="5,1" Margin="4,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="{Binding HasEnvironmentTag, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding EnvironmentText}" FontSize="10"
+                                                               Foreground="#3F7A46"/>
+                                                </Border>
                                                 <Border Background="#FFF1D6" CornerRadius="3"
                                                         Padding="5,1" Margin="4,0,0,0"
                                                         VerticalAlignment="Center"
@@ -414,17 +536,14 @@
                     </Grid>
                 </DockPanel>
 
-                <!-- 游戏设置：在同一块右栏内原地显示 -->
                 <Grid Visibility="{Binding IsSettingsMode, Converter={StaticResource BoolToVis}}">
                     <views:InstanceSettingsView DataContext="{Binding Settings}"/>
                 </Grid>
 
-                <!-- 引擎管理：加载器状态与安装/卸载 -->
                 <Grid Visibility="{Binding IsEngineMode, Converter={StaticResource BoolToVis}}">
                     <views:EngineManagementView DataContext="{Binding Engine}"/>
                 </Grid>
 
-                <!-- 服务器管理：servers.dat 列表与编辑 -->
                 <Grid Visibility="{Binding IsServerMode, Converter={StaticResource BoolToVis}}">
                     <views:ServerManagementView DataContext="{Binding Servers}"/>
                 </Grid>
@@ -432,7 +551,6 @@
             </Border>
         </Grid>
 
-        <!-- ===== 详情弹窗 ===== -->
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="20"
               Visibility="{Binding IsDetailOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="520" MaxHeight="460" Background="White" CornerRadius="8" Padding="18,16"
@@ -465,7 +583,6 @@
             </Border>
         </Grid>
 
-        <!-- ===== 检查更新弹窗：检查完成后列出可更新项（默认勾选）===== -->
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="25"
               Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="480" MaxHeight="560" Background="White" CornerRadius="8" Padding="18,16"
@@ -541,7 +658,7 @@
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource SkinButton}">
                                     <Style.Triggers>
-                                        <!-- 检查 / 更新进行中不允许关闭弹窗 -->
+
                                         <DataTrigger Binding="{Binding IsUpdateBusy}" Value="True">
                                             <Setter Property="IsEnabled" Value="False"/>
                                         </DataTrigger>
@@ -554,7 +671,6 @@
             </Border>
         </Grid>
 
-        <!-- ===== 资源下载弹窗 ===== -->
         <Grid Grid.RowSpan="2" Panel.ZIndex="30" DataContext="{Binding Download}"
               Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
             <views:ResourceDownloadView/>

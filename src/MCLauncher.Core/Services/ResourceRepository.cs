@@ -7,16 +7,9 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 六类本地资源的扫描、启用/禁用、导入与删除。
-/// <para>
-/// 启用/禁用的约定与主流启动器一致：**把文件名后缀改成 <c>.disabled</c>**。
-/// 游戏只认扩展名，所以改后缀是唯一不需要动游戏代码的开关方式。
-/// </para>
-/// </summary>
+// 禁用靠把文件名后缀改成 .disabled，游戏只认扩展名
 public sealed class ResourceRepository
 {
-    /// <summary>禁用的后缀。</summary>
     public const string DisabledSuffix = ".disabled";
 
     private readonly ILogger _log;
@@ -26,7 +19,6 @@ public sealed class ResourceRepository
         _log = log;
     }
 
-    /// <summary>各类资源在实例目录下的子目录名。</summary>
     public static string DirectoryName(ResourceKind kind) => kind switch
     {
         ResourceKind.Mod => "mods",
@@ -52,11 +44,9 @@ public sealed class ResourceRepository
     public static string GetDirectory(string instanceDirectory, ResourceKind kind) =>
         Path.Combine(instanceDirectory, DirectoryName(kind));
 
-    /// <summary>该类资源是否是"目录型"（存档必须按目录处理）。</summary>
     public static bool IsDirectoryKind(ResourceKind kind) =>
         kind is ResourceKind.World or ResourceKind.ResourcePack or ResourceKind.ShaderPack or ResourceKind.Datapack;
 
-    /// <summary>扫描某个实例下的某一类资源。</summary>
     public IReadOnlyList<LocalResource> Scan(string instanceDirectory, ResourceKind kind)
     {
         var directory = GetDirectory(instanceDirectory, kind);
@@ -67,8 +57,7 @@ public sealed class ResourceRepository
 
         var result = new List<LocalResource>();
 
-        // 单个文件在扫描期间被删除或占用时跳过并记录；整类扫描失败则让异常向上抛，
-        // 由界面统一清空列表，避免把残缺结果当成完整列表展示。
+        // 单项读失败就跳过，整类失败让异常往上抛
         void Add(string itemPath, bool isDirectory)
         {
             var resource = Build(kind, itemPath, isDirectory);
@@ -80,7 +69,6 @@ public sealed class ResourceRepository
 
         if (IsDirectoryKind(kind))
         {
-            // 目录型：既支持"目录形式"（存档、解压过的资源包），也支持"压缩包形式"。
             foreach (var dir in Directory.EnumerateDirectories(directory))
             {
                 var name = Path.GetFileName(dir);
@@ -89,7 +77,6 @@ public sealed class ResourceRepository
                     continue;
                 }
 
-                // 禁用目录在下面的循环统一收集，这里跳过避免同一目录出现两次。
                 if (name.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -102,7 +89,7 @@ public sealed class ResourceRepository
         var patterns = kind switch
         {
             ResourceKind.Mod => new[] { "*.jar" },
-            // 原理图有多种格式：Litematica / WorldEdit / Sponge / 原版结构。
+            // 原理图有 Litematica / WorldEdit / Sponge / 原版结构几种格式
             ResourceKind.Schematic => new[] { "*.litematic", "*.schematic", "*.schem", "*.nbt" },
             _ => new[] { "*.zip" },
         };
@@ -123,7 +110,6 @@ public sealed class ResourceRepository
             }
         }
 
-        // 禁用项：Mod 是 *.jar.disabled；目录型是目录名带后缀。
         foreach (var file in Directory.EnumerateFiles(directory, "*" + DisabledSuffix))
         {
             if (!file.EndsWith(".jar" + DisabledSuffix, StringComparison.OrdinalIgnoreCase)
@@ -149,7 +135,6 @@ public sealed class ResourceRepository
         return result;
     }
 
-    /// <summary>扫描全部六类资源。</summary>
     public IReadOnlyList<LocalResource> ScanAll(string instanceDirectory)
     {
         var result = new List<LocalResource>();
@@ -161,7 +146,6 @@ public sealed class ResourceRepository
         return result;
     }
 
-    /// <summary>启用或禁用一个资源（通过改后缀）。目录型资源不支持禁用。</summary>
     public bool SetEnabled(LocalResource resource, bool enabled)
     {
         if (resource.Kind == ResourceKind.World)
@@ -171,7 +155,7 @@ public sealed class ResourceRepository
 
         var path = resource.FilePath;
 
-        // 只有在路径确实带禁用后缀时才能截断，否则会把正常文件名尾部截掉甚至越界。
+        // 路径没带后缀时直接截断会削掉正常文件名
         if (enabled && !path.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -210,7 +194,6 @@ public sealed class ResourceRepository
         }
     }
 
-    /// <summary>删除一个资源（文件或整个目录）。</summary>
     public bool Delete(LocalResource resource)
     {
         try
@@ -238,10 +221,6 @@ public sealed class ResourceRepository
         }
     }
 
-    /// <summary>
-    /// 把一个存档目录打成 zip 备份，文件名形如 <c>世界名_20261023_120000.zip</c>。
-    /// 返回备份文件路径；失败返回 null。
-    /// </summary>
     public string? BackupWorld(LocalResource world, string backupsDirectory)
     {
         if (world.Kind != ResourceKind.World || !Directory.Exists(world.FilePath))
@@ -288,7 +267,6 @@ public sealed class ResourceRepository
         return string.IsNullOrWhiteSpace(cleaned) ? "world" : cleaned;
     }
 
-    /// <summary>把文件（或目录）导入到对应资源目录。</summary>
     public bool Import(string instanceDirectory, ResourceKind kind, string sourcePath, string? newFileName = null)
     {
         try
@@ -334,8 +312,6 @@ public sealed class ResourceRepository
         }
     }
 
-    // ------------------------------------------------------------------ 元数据解析
-
     private LocalResource? Build(ResourceKind kind, string path, bool isDirectory)
     {
         string name;
@@ -348,8 +324,7 @@ public sealed class ResourceRepository
             name = isDirectory ? info.Name : Path.GetFileName(path);
             modifiedAt = isDirectory ? info.LastWriteTimeUtc : new FileInfo(path).LastWriteTimeUtc;
 
-            // 扫描与用户操作并发时，文件可能在枚举后立刻被删除或被独占；
-            // 这种情况只跳过这一项并记录，不能让整类扫描中断。
+            // 文件可能刚被删或独占，跳过这一项别中断扫描
             sizeBytes = isDirectory ? EstimateSize(path) : new FileInfo(path).Length;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -423,10 +398,9 @@ public sealed class ResourceRepository
             return;
         }
 
-        // 元数据与图标都在同一个 jar 里，共用一次 ZipArchive，避免每个条目重复打开压缩包。
+        // 元数据和图标共用一个 ZipArchive，别反复打开压缩包
         using var archive = ZipFile.OpenRead(path);
 
-        // Fabric：fabric.mod.json
         var json = ReadTextEntry(archive, "fabric.mod.json");
         if (json is not null)
         {
@@ -437,6 +411,7 @@ public sealed class ResourceRepository
                 resource.Version = mod.Version;
                 resource.Description = mod.Description;
                 resource.Loader = "Fabric";
+                resource.Environment = ParseEnvironment(mod.Environment);
                 resource.IconBytes = ReadArchiveIcon(
                     archive,
                     ReadIconPath(mod.Icon),
@@ -447,28 +422,27 @@ public sealed class ResourceRepository
             }
         }
 
-        // Quilt：quilt.mod.json
         var quiltJson = ReadTextEntry(archive, "quilt.mod.json");
         if (quiltJson is not null)
         {
-            var quilt = JsonUtil.Deserialize<QuiltModMetadata>(quiltJson)?.Loader;
-            if (quilt is not null)
+            var quilt = JsonUtil.Deserialize<QuiltModMetadata>(quiltJson);
+            if (quilt?.Loader is { } quiltLoader)
             {
-                resource.DisplayName = quilt.Metadata?.Name ?? quilt.Id ?? resource.DisplayName;
-                resource.Version = quilt.Version;
-                resource.Description = quilt.Metadata?.Description;
+                resource.DisplayName = quiltLoader.Metadata?.Name ?? quiltLoader.Id ?? resource.DisplayName;
+                resource.Version = quiltLoader.Version;
+                resource.Description = quiltLoader.Metadata?.Description;
                 resource.Loader = "Quilt";
+                resource.Environment = ParseEnvironment(quilt.Minecraft?.Environment);
                 resource.IconBytes = ReadArchiveIcon(
                     archive,
-                    ReadIconPath(quilt.Metadata?.Icon ?? default),
-                    quilt.Id is null ? null : $"assets/{quilt.Id}/icon.png",
+                    ReadIconPath(quiltLoader.Metadata?.Icon ?? default),
+                    quiltLoader.Id is null ? null : $"assets/{quiltLoader.Id}/icon.png",
                     "icon.png",
                     "logo.png");
                 return;
             }
         }
 
-        // Forge / NeoForge：META-INF/mods.toml 或 META-INF/neoforge.mods.toml
         var toml = ReadTextEntry(archive, "META-INF/mods.toml");
         var loader = "Forge";
 
@@ -511,9 +485,17 @@ public sealed class ResourceRepository
         resource.IconBytes = ReadArchiveIcon(archive, logoFile, "icon.png", "logo.png");
     }
 
+    // Fabric / Quilt 都认 client / server / *，服务端还多一种 dedicated_server
+    private static ResourceEnvironment ParseEnvironment(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "client" => ResourceEnvironment.Client,
+            "server" or "dedicated_server" => ResourceEnvironment.Server,
+            _ => ResourceEnvironment.Both,
+        };
+
     private const int MaxIconBytes = 2 * 1024 * 1024;
 
-    /// <summary>从已打开的 jar / zip 里按候选路径找图标，找到第一个可用图片就返回。</summary>
     private static byte[]? ReadArchiveIcon(ZipArchive archive, params string?[] candidates)
     {
         foreach (var candidate in candidates)
@@ -529,7 +511,7 @@ public sealed class ResourceRepository
                 continue;
             }
 
-            // 图标只用于列表缩略图；按条目声明的原始大小先过滤，避免超大 icon.png 被整个读进内存。
+            // 超过 2MB 的图标不读进内存
             if (entry.Length > MaxIconBytes)
             {
                 continue;
@@ -583,7 +565,6 @@ public sealed class ResourceRepository
                 return null;
             }
 
-            // 与压缩包条目同样先看文件大小，避免异常的大图一次性读进内存。
             if (new FileInfo(path).Length > MaxIconBytes)
             {
                 return null;
@@ -600,7 +581,6 @@ public sealed class ResourceRepository
 
     private static bool IsUsableIcon(byte[]? bytes) => bytes is { Length: > 0 and <= MaxIconBytes };
 
-    /// <summary>fabric.mod.json 的 icon 可以是字符串，也可能是「尺寸 → 路径」的对象。</summary>
     private static string? ReadIconPath(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.String)
@@ -646,7 +626,7 @@ public sealed class ResourceRepository
                 ApplyPackMeta(resource, File.ReadAllText(file));
             }
 
-            // 资源包 / 光影包的封面图都叫 pack.png。
+            // 资源包 / 光影包的封面都叫 pack.png
             resource.IconBytes = ReadFileIcon(Path.Combine(path, "pack.png"));
             return;
         }
@@ -656,7 +636,6 @@ public sealed class ResourceRepository
             return;
         }
 
-        // 与 jar 相同：元数据与封面共用一次 ZipArchive。
         using var archive = ZipFile.OpenRead(path);
 
         var json = ReadTextEntry(archive, "pack.mcmeta")
@@ -676,7 +655,7 @@ public sealed class ResourceRepository
         resource.Version = pack?.Pack?.PackFormat.ToString();
     }
 
-    /// <summary>pack.mcmeta 的 description 既可能是字符串，也可能是 <c>{"translate": "..."}</c>。</summary>
+    // description 可能是字符串，也可能是 { "translate": ... }
     private static string? ReadPackDescription(PackMcMeta? pack)
     {
         var description = pack?.Pack?.Description;
@@ -706,7 +685,6 @@ public sealed class ResourceRepository
             resource.GameVersion = versionName;
         }
 
-        // 存档图标是存档目录根下的 64×64 icon.png。
         resource.IconBytes = ReadFileIcon(Path.Combine(path, "icon.png"));
     }
 
@@ -717,8 +695,7 @@ public sealed class ResourceRepository
             return;
         }
 
-        // .litematic 也是 gzip 过的 NBT，但结构里没有 level.dat 那套键；
-        // 这里只做一次轻量尝试，失败就用文件名。
+        // .litematic 也是 gzip NBT，但没有 level.dat 那套键，读不到就用文件名
         if (NbtReader.TryReadLevelDat(path, out var name, out var version))
         {
             if (!string.IsNullOrWhiteSpace(name))
@@ -729,8 +706,6 @@ public sealed class ResourceRepository
             resource.GameVersion = version;
         }
     }
-
-    // ------------------------------------------------------------------ 元数据模型
 
     private sealed class FabricModMetadata
     {
@@ -748,12 +723,24 @@ public sealed class ResourceRepository
 
         [JsonPropertyName("icon")]
         public JsonElement Icon { get; set; }
+
+        [JsonPropertyName("environment")]
+        public string? Environment { get; set; }
     }
 
     private sealed class QuiltModMetadata
     {
         [JsonPropertyName("quilt_loader")]
         public QuiltLoader? Loader { get; set; }
+
+        [JsonPropertyName("minecraft")]
+        public QuiltMinecraft? Minecraft { get; set; }
+    }
+
+    private sealed class QuiltMinecraft
+    {
+        [JsonPropertyName("environment")]
+        public string? Environment { get; set; }
     }
 
     private sealed class QuiltLoader
@@ -791,7 +778,6 @@ public sealed class ResourceRepository
         [JsonPropertyName("pack_format")]
         public int PackFormat { get; set; }
 
-        /// <summary>字符串或对象两种形态，因此用 JsonElement 保留原样再判类型。</summary>
         [JsonPropertyName("description")]
         public JsonElement Description { get; set; }
     }

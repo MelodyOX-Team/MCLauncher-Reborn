@@ -6,11 +6,7 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class JavaServiceTests
 {
-    /// <summary>
-    /// 注意 <c>1.8.0_292</c> 的归一结果：旧式写法里的 "1." 前缀会被剥掉，
-    /// 后面的 <c>292</c>（update 号）落在补丁位上 —— 这样按 SortKey 排序时 8u292 会排在 8u202 之前，
-    /// 正是"同主版本优先选更新版本"想要的效果。
-    /// </summary>
+    // 1.8.0_292 归一为 8.0.292.0，update 号落在补丁位，8u292 才会排在 8u202 之前
     [Theory]
     [InlineData("1.8.0_292", 8, 0, 292, 0)]
     [InlineData("17.0.1", 17, 0, 1, 0)]
@@ -39,8 +35,7 @@ public sealed class JavaServiceTests
         var java = FindRealJava();
         if (java is null)
         {
-            // 机器上没有 Java 时跳过。项目用的 xunit 2.9.3 没有 Assert.Skip
-            // （动态跳过是 v3 的能力），也没有引入跳过相关的扩展包，只能直接返回。
+            // xunit 2.9.3 无 Assert.Skip，没有 Java 时只能直接返回
             return;
         }
 
@@ -104,7 +99,6 @@ public sealed class JavaServiceTests
             Assert.True(detected[i - 1].SortKey.CompareTo(detected[i].SortKey) >= 0, "结果应按版本降序");
         }
 
-        // 二次调用命中缓存，返回同一个实例。
         Assert.Same(detected, service.Detect());
     }
 
@@ -121,16 +115,9 @@ public sealed class JavaServiceTests
             Fake("21", 21, 0, 2),
         };
 
-        // 有完全匹配 → 同主版本里取补丁最高的
         Assert.Equal("17", service.SelectBest(17, pool)!.RawVersion);
-
-        // 没有完全匹配 → 取不小于要求的最小主版本
         Assert.Equal("11", service.SelectBest(9, pool)!.RawVersion);
-
-        // 要求高于所有可用 → 返回 null，由上层下载对应版本
         Assert.Null(service.SelectBest(25, pool));
-
-        // 要求低于所有可用 → 取最小的可用版本
         Assert.Equal("8", service.SelectBest(7, pool)!.RawVersion);
 
         Assert.Null(service.SelectBest(17, Array.Empty<JavaInfo>()));
@@ -141,7 +128,7 @@ public sealed class JavaServiceTests
     {
         var service = new JavaService(new TestLog());
 
-        // 只有 11/17/21 时不拿新版去跑旧版 Forge，交给上层下载 Java 8
+        // 只有 11/17/21 时不拿新版跑旧版 Forge，交给上层下 Java 8
         var newerOnly = new[]
         {
             Fake("11", 11, 0, 20),
@@ -150,7 +137,6 @@ public sealed class JavaServiceTests
         };
         Assert.Null(service.SelectBest(8, newerOnly));
 
-        // 有 8 时取补丁最高的
         var pool = new[]
         {
             Fake("8.0.202", 8, 0, 202),
@@ -179,7 +165,6 @@ public sealed class JavaServiceTests
         Is64Bit = true,
     };
 
-    /// <summary>从候选里取第一个真实存在且能探测成功的 Java。</summary>
     internal static string? FindRealJava()
     {
         var service = new JavaService(new TestLog());

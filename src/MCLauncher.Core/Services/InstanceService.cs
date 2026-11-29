@@ -5,14 +5,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 实例（版本）管理：版本隔离、游戏目录、实例的创建/重命名/删除。
-/// <para>
-/// 与 HMCL 一样不依赖任何按实例的额外文件：版本 JSON 与 jar 是唯一的事实来源，
-/// 实例级覆盖项集中保存在启动器全局设置（<see cref="AppSettings.InstanceOverrides"/>），
-/// 原版 JSON 缺失时按需从下载源获取，继承合并只在内存中进行。
-/// </para>
-/// </summary>
 public sealed class InstanceService
 {
     private readonly VersionRepository _repository;
@@ -38,14 +30,12 @@ public sealed class InstanceService
         Overrides.Keys.FirstOrDefault(key =>
             string.Equals(key, versionId, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>读取实例覆盖项；没有条目时返回一个默认值（不落盘）。</summary>
     public InstanceConfig Load(string gameDirectory, string versionId)
     {
         var key = FindKey(versionId);
         return key is null ? new InstanceConfig() : Overrides[key];
     }
 
-    /// <summary>保存实例覆盖项；没有任何覆盖项时从全局设置里移除该条目。</summary>
     public void Save(string gameDirectory, string versionId, InstanceConfig config)
     {
         var key = FindKey(versionId);
@@ -65,7 +55,6 @@ public sealed class InstanceService
         _config.Save();
     }
 
-    /// <summary>该实例是否启用隔离；未显式设置时跟随全局默认。</summary>
     public bool IsIsolated(string gameDirectory, string versionId, bool globalDefault) =>
         Load(gameDirectory, versionId).Isolated ?? globalDefault;
 
@@ -77,7 +66,6 @@ public sealed class InstanceService
         _log.Info($"实例 {versionId} 的版本隔离设为：{(isolated is null ? "跟随全局" : isolated.Value ? "开" : "关")}");
     }
 
-    /// <summary>实例的游戏目录：隔离时为 <c>versions/&lt;id&gt;</c>，否则为游戏根目录。</summary>
     public string GetGameDirectory(string gameDirectory, string versionId, bool globalDefault)
     {
         var directory = IsIsolated(gameDirectory, versionId, globalDefault)
@@ -88,7 +76,6 @@ public sealed class InstanceService
         return directory;
     }
 
-    /// <summary>删除实例（含隔离目录与全局设置里的覆盖项）。</summary>
     public bool Delete(string gameDirectory, string versionId)
     {
         var key = FindKey(versionId);
@@ -101,10 +88,7 @@ public sealed class InstanceService
         return _repository.Delete(gameDirectory, versionId);
     }
 
-    /// <summary>
-    /// 从客户端 jar 内嵌的 <c>version.json</c> 读取它对应的游戏版本号。
-    /// 从别处导入的实例没有 <c>inheritsFrom</c>，只能靠客户端自带的这份元数据判断原版版本。
-    /// </summary>
+    // 从别处导入的实例没有 inheritsFrom，只能看 jar 里的 version.json
     public string? ReadJarGameVersion(string gameDirectory, string jarId)
     {
         var jarPath = VersionRepository.VersionJarPath(gameDirectory, jarId);
@@ -132,11 +116,7 @@ public sealed class InstanceService
         }
     }
 
-    /// <summary>
-    /// 列出界面上应当展示为实例的版本 id。
-    /// 只被其他版本继承、自己不携带完整版本 JSON 的原版基底不算独立实例：
-    /// 例如「26.3 + Fabric」只会显示 Fabric 实例，而不会再多出一条 26.3。
-    /// </summary>
+    // 只当基底、自己不带的原版不算独立实例
     public IReadOnlyList<string> ListVisibleInstanceIds(string gameDirectory)
     {
         var ids = _repository.ListInstalledIds(gameDirectory);
@@ -169,11 +149,6 @@ public sealed class InstanceService
         return result;
     }
 
-    // ------------------------------------------------------------------ 创建实例
-
-    /// <summary>
-    /// 把用户输入的实例名规整成合法且不冲突的目录名：替换非法字符，冲突时追加 (2)、(3)。
-    /// </summary>
     public string CreateUniqueInstanceId(string gameDirectory, string? desiredName, string fallbackName)
     {
         var name = SanitizeInstanceName(desiredName, fallbackName);
@@ -188,11 +163,6 @@ public sealed class InstanceService
         return candidate;
     }
 
-    /// <summary>
-    /// 重命名实例：同步重命名 versions 下的目录、版本 JSON 与客户端 jar，
-    /// 并修正自洽实例的 jar 字段、迁移全局设置里的覆盖项。
-    /// 返回最终使用的实例 id（非法字符会被替换、重名会追加序号）。
-    /// </summary>
     public string RenameInstance(string gameDirectory, string instanceId, string desiredName)
     {
         if (string.IsNullOrWhiteSpace(desiredName))
@@ -218,7 +188,6 @@ public sealed class InstanceService
         var version = _repository.TryLoad(gameDirectory, newId)
                       ?? throw new InvalidOperationException($"重命名后的版本 {newId} 不存在");
 
-        // 自洽实例的 jar 字段指向旧 id，需要跟着改名。
         if (string.Equals(version.Jar, instanceId, StringComparison.OrdinalIgnoreCase))
         {
             version.Jar = newId;
@@ -258,10 +227,6 @@ public sealed class InstanceService
         return name;
     }
 
-    /// <summary>
-    /// 卸载实例上的加载器：基底还在时还原为继承原版；基底目录已被清理时，
-    /// 从下载源获取原版版本 JSON 后写成自包含原版实例。mods / 存档 / 配置保持不变。
-    /// </summary>
     public async Task<bool> RemoveLoaderAsync(
         string gameDirectory,
         string versionId,
@@ -294,7 +259,6 @@ public sealed class InstanceService
         }
         else
         {
-            // 基底目录没有保留：和安装实例一样从版本清单取原版 JSON，只在内存里使用，不再落盘快照。
             progress?.Report(new InstallProgress
             {
                 Stage = $"正在获取原版 {baseVersionId} 的版本信息",

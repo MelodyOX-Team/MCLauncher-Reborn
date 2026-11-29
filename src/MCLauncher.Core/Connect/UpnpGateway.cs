@@ -9,10 +9,6 @@ using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Connect;
 
-/// <summary>
-/// 极简 UPnP IGD 客户端：SSDP 发现网关、读取 WANIPConnection/WANPPPConnection，
-/// 建立与删除 TCP 端口映射。所有请求只发往本地局域网，不使用系统代理。
-/// </summary>
 public sealed class UpnpGateway
 {
     private const string IgdServicePrefix = "urn:schemas-upnp-org:service:";
@@ -24,13 +20,10 @@ public sealed class UpnpGateway
 
     public required string ServiceType { get; init; }
 
-    /// <summary>网关控制页所在的私网地址（用于提示）。</summary>
     public required string ControlHost { get; init; }
 
-    /// <summary>discovery 时读取到的 WAN 地址；读取失败为 null。</summary>
     public string? ExternalAddress { get; private set; }
 
-    /// <summary>SSDP 发现局域网内所有 IGD 网关。</summary>
     public static async Task<IReadOnlyList<UpnpGateway>> DiscoverAsync(ILogger log, CancellationToken ct = default)
     {
         var locations = new List<Uri>();
@@ -135,7 +128,6 @@ public sealed class UpnpGateway
         return gateways;
     }
 
-    /// <summary>读取 WAN 侧公网 / 私网地址。</summary>
     public async Task<string?> GetExternalAddressAsync(CancellationToken ct = default)
     {
         var document = await InvokeAsync("GetExternalIPAddress", string.Empty, ct).ConfigureAwait(false);
@@ -147,7 +139,6 @@ public sealed class UpnpGateway
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    /// <summary>建立 TCP 端口映射（租约到期后由路由器自动回收）。</summary>
     public async Task AddPortMappingAsync(
         int port,
         string internalClient,
@@ -260,7 +251,7 @@ public sealed class UpnpGateway
                 continue;
             }
 
-            // 控制地址必须仍指向同一个私网网关，避免被描述文件带到别的主机。
+            // 控制地址必须还在同一台私网网关上，别被描述文件带去别的主机。
             if (!controlUri.Host.Equals(location.Host, StringComparison.OrdinalIgnoreCase)
                 || (controlUri.Scheme != Uri.UriSchemeHttp && controlUri.Scheme != Uri.UriSchemeHttps))
             {

@@ -5,29 +5,21 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Network;
 
-/// <summary>一条批量下载请求。</summary>
 public sealed class DownloadRequest
 {
-    /// <summary>展示名（如 <c>1.20.4.json</c>），用于日志与进度提示。</summary>
     public required string Name { get; init; }
 
-    /// <summary>候选下载源，按顺序轮询。</summary>
     public required IReadOnlyList<DownloadCandidate> Candidates { get; init; }
 
-    /// <summary>落盘目标路径。</summary>
     public required string TargetPath { get; init; }
 
-    /// <summary>校验规则。</summary>
     public FileChecker Checker { get; init; } = FileChecker.ExistenceOnly;
 
-    /// <summary>可选文件：失败只记录，不让整批失败（例如某个可有可无的库）。</summary>
     public bool Optional { get; init; }
 }
 
-/// <summary>一条失败记录。</summary>
 public readonly record struct DownloadFailure(string Name, string TargetPath, string Error);
 
-/// <summary>批量下载汇总结果。</summary>
 public sealed class DownloadBatchResult
 {
     public int Total { get; init; }
@@ -40,20 +32,14 @@ public sealed class DownloadBatchResult
 
     public IReadOnlyList<DownloadFailure> Failures { get; init; } = Array.Empty<DownloadFailure>();
 
-    /// <summary>必需文件全部成功即视为成功（可选文件的失败不算）。</summary>
     public bool Success => Failures.Count == 0;
 }
 
-/// <summary>
-/// 批量下载调度：给一批文件加并发上限，并把每条文件的进度聚合成一个整体进度上报。
-/// 真正的限流（主机并发桶 / 请求间隔 / 断点续传）由 <see cref="HttpDownloader"/> 负责。
-/// </summary>
 public sealed class DownloadBatch
 {
     private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan SpeedWindow = TimeSpan.FromMilliseconds(400);
 
-    /// <summary>安装弹窗里最多同时展示几条文件进度。</summary>
     private const int MaxActiveFiles = 5;
 
     private readonly HttpDownloader _downloader;
@@ -71,7 +57,7 @@ public sealed class DownloadBatch
         IProgress<DownloadBatchProgress>? progress = null,
         CancellationToken ct = default)
     {
-        // 同一目标可能被多条下载路径要求；并发写同一个 .part 会互相破坏，按规范化路径只保留一条。
+        // 同一个目标可能被好几条路径要求，并发写同一个 .part 会互相破坏，按规范化路径只留一条。
         requests = requests
             .GroupBy(request => PathUtil.Normalize(request.TargetPath), StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
@@ -91,14 +77,12 @@ public sealed class DownloadBatch
         long downloadedBytes = 0;
         var failures = new ConcurrentQueue<DownloadFailure>();
 
-        // 正在下载的文件：key 是开始顺序，便于界面稳定地按启动顺序展示。
-        // 用普通字典 + 锁而不是 ConcurrentDictionary：后者在并发枚举时可能读到已被移除的空值。
+        // 用字典+锁而不用 ConcurrentDictionary：后者并发枚举时可能读到已移除的空值。
         var active = new Dictionary<int, ActiveFile>();
         var activeLock = new object();
         var activeSequence = 0;
 
-        // 上报状态必须随本次运行走：共享的 DownloadBatch 并发跑两批时，
-        // 用实例字段会互相覆盖节流时间与速度窗口。
+        // 上报状态必须跟着本次 RunAsync 走，不然并发两批时会互相覆盖节流时间和速度窗口。
         var reportState = new ReportState();
 
         Report(progress, total, 0, 0, 0, totalBytes, 0, null, null, "开始下载", force: true, reportState);
@@ -165,7 +149,7 @@ public sealed class DownloadBatch
                 {
                     if (outcome.Skipped)
                     {
-                        // DownloadAsync 在「已存在」时已经通过进度回调把体积计入一次，这里不能再加。
+                        // DownloadAsync 判「已存在」时已经通过进度回调加过一次体积，这里别再重复计。
                         Interlocked.Increment(ref skipped);
                     }
                     else
@@ -306,7 +290,6 @@ public sealed class DownloadBatch
         }
     }
 
-    /// <summary>单次 <see cref="RunAsync"/> 的进度上报状态。</summary>
     private sealed class ReportState
     {
         public object Gate { get; } = new();
@@ -320,7 +303,6 @@ public sealed class DownloadBatch
         public double LastSpeed;
     }
 
-    /// <summary>单个正在下载的文件状态；由并行线程并发更新。</summary>
     private sealed class ActiveFile
     {
         public ActiveFile(string name, long totalBytes)

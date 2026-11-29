@@ -10,7 +10,6 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>服务器列表的一行。</summary>
 public sealed class ServerRowItem : ViewModelBase
 {
     private string _name;
@@ -84,7 +83,6 @@ public sealed class ServerRowItem : ViewModelBase
     }
 }
 
-/// <summary>资源包下载策略下拉项。</summary>
 public sealed class ResourcePolicyOption
 {
     public required string Label { get; init; }
@@ -92,10 +90,6 @@ public sealed class ResourcePolicyOption
     public required ServerResourcePackPolicy Policy { get; init; }
 }
 
-/// <summary>
-/// 实例管理的「服务器管理」：读写实例目录下的 servers.dat。
-/// 列表、编辑字段与增删排序行为对齐 Minecraft 的服务器列表。
-/// </summary>
 public sealed class ServerManagementViewModel : ViewModelBase
 {
     private static readonly IReadOnlyList<ResourcePolicyOption> PolicyOptions = new[]
@@ -229,11 +223,9 @@ public sealed class ServerManagementViewModel : ViewModelBase
 
     public ICommand JoinCommand { get; }
 
-    /// <summary>切换实例时重新读取 servers.dat。</summary>
     public void Show(string versionId, string instanceDirectory)
     {
-        // 切实例前先把上一个实例的编辑落盘：否则防抖计时器稍后会把旧列表写进新实例，
-        // 旧实例的改动也会丢失（FlushPendingSave 内部会停止计时器）。
+        // 先落盘上一个实例的编辑，否则防抖计时器回头会把旧列表写进新实例。
         FlushPendingSave();
         _saveTimer.Stop();
 
@@ -268,8 +260,6 @@ public sealed class ServerManagementViewModel : ViewModelBase
             ? "还没有服务器。点「添加」新建一条，填好地址后就能直接「加入」。"
             : $"共 {Servers.Count} 个服务器。编辑内容会自动保存到 servers.dat。";
     }
-
-    // ---------------------------------------------------------------- 列表操作
 
     private void Add()
     {
@@ -375,7 +365,6 @@ public sealed class ServerManagementViewModel : ViewModelBase
         _join(_instanceId, host, port);
     }
 
-    /// <summary>把 <c>host</c> / <c>host:port</c> / <c>[ipv6]:port</c> 拆成主机与端口。</summary>
     public static (string Host, int Port) ParseAddress(string address)
     {
         var text = address.Trim();
@@ -411,8 +400,6 @@ public sealed class ServerManagementViewModel : ViewModelBase
     }
 
     private static int ClampPort(int port) => port is > 0 and <= 65535 ? port : 25565;
-
-    // ---------------------------------------------------------------- 编辑与保存
 
     private void LoadEditor(ServerRowItem? row)
     {

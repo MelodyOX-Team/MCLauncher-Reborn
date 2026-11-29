@@ -6,10 +6,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 用假 HTTP 处理器确定性地覆盖下载器的各条分支：断点续传、服务器忽略 Range、
-/// 失败重试、哈希校验、进度上报。走官方域名 + 假处理器 → 不触发镜像节流，测试跑得快。
-/// </summary>
 public sealed class HttpDownloaderTests
 {
     private const string Url = "https://libraries.minecraft.net/file.bin";
@@ -72,7 +68,7 @@ public sealed class HttpDownloaderTests
         Assert.Equal(Content, File.ReadAllText(target));
         Assert.Contains(handler.RangeHeaders, h => h == "bytes=10-");
 
-        // 续传时进度应从已有的 10 字节起算，而不是从 0。
+        // 续传进度从已有的 10 字节起算，不是 0
         Assert.True(progress.Count > 0);
         Assert.Equal(10, progress[0].BytesReceived);
         Assert.Equal(bytes.Length, progress[^1].BytesReceived);
@@ -201,7 +197,7 @@ public sealed class HttpDownloaderTests
             Checker());
 
         Assert.False(outcome.Success);
-        Assert.Equal(6, outcome.Attempts); // 2 个候选 × 3 次尝试
+        Assert.Equal(6, outcome.Attempts);
         Assert.False(File.Exists(target));
     }
 
@@ -232,7 +228,7 @@ public sealed class HttpDownloaderTests
             Checker = Checker(),
         }).ToList();
 
-        // 并发上报时最后一条不一定就是最完整的，只认「已完成数等于总数」的快照。
+        // 并发上报最后一条不一定完整，只认已完成数等于总数的快照
         DownloadBatchProgress? finished = null;
         var result = await batch.RunAsync(
             requests,

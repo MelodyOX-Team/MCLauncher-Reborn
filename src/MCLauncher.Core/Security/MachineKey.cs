@@ -3,12 +3,7 @@ using System.Text;
 
 namespace MCLauncher.Core.Security;
 
-/// <summary>
-/// 本机密钥：优先使用 TPM 2.0 的持久化 RSA 密钥；本机不支持或调用失败时降级为
-/// 「软件 RSA 私钥 + DPAPI(CurrentUser) 保护」。两种方式都是非对称加密，
-/// 私钥只存在本机，复制 accounts.json 到别的电脑无法解密。
-/// 两级都不可用时直接抛 <see cref="MachineKeyUnavailableException"/>，不做任何弱保护降级。
-/// </summary>
+// TPM 优先，不行就软件 RSA 私钥 + DPAPI 保护；两级都不行直接抛，不降级成弱保护。
 internal static class MachineKey
 {
     private const string TpmKeyName = "MCLauncherReborn-Accounts-v1";
@@ -21,10 +16,6 @@ internal static class MachineKey
 
     public sealed record SealedBlob(string Protector, string KeyBlob, byte[] Wrapped);
 
-    /// <summary>
-    /// 用本机密钥包装：优先 TPM，失败则用 DPAPI 保护的软件私钥。
-    /// DPAPI 也不可用时抛出 <see cref="MachineKeyUnavailableException"/>。
-    /// </summary>
     public static SealedBlob Wrap(byte[] data, Action<string>? onTpmFailure = null)
     {
         if (OperatingSystem.IsWindows())
@@ -36,8 +27,7 @@ internal static class MachineKey
                 {
                     var wrapped = tpm.Wrap(data);
 
-                    // 立即用同一密钥回解验证：TPM 密钥可能是签名专用、或本机驱动不支持 OAEP，
-                    // 这种情况下写出去的账号文件重启后必然解不开，必须直接降级到 DPAPI。
+                    // 立刻回解验证：TPM 密钥可能只能签名或驱动不支持 OAEP，写出去重启后必解不开。
                     var check = tpm.Unwrap(wrapped);
                     if (CryptographicOperations.FixedTimeEquals(check, data))
                     {
@@ -48,7 +38,6 @@ internal static class MachineKey
                 }
                 catch (Exception ex)
                 {
-                    // TPM 不可用（例如策略禁用、密钥被清除、驱动不支持 OAEP）：继续走 DPAPI 降级。
                     onTpmFailure?.Invoke(ex.Message);
                 }
             }
@@ -63,10 +52,6 @@ internal static class MachineKey
         throw new MachineKeyUnavailableException(UnavailableMessage);
     }
 
-    /// <summary>
-    /// 降级方案：临时生成软件 RSA 私钥，用 DPAPI(CurrentUser) 加密后随文件保存。
-    /// DPAPI 调用失败时抛 <see cref="MachineKeyUnavailableException"/>。
-    /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static SealedBlob WrapWithDpapi(byte[] data)
     {
@@ -87,17 +72,12 @@ internal static class MachineKey
         }
     }
 
-    /// <summary>
-    /// 销毁本机密钥：删除 TPM 中的持久化密钥；DPAPI 模式的软件私钥只保存在 accounts.json 里，
-    /// 随账号文件删除一起销毁。返回是否真的删掉了 TPM 密钥。
-    /// </summary>
     public static bool DeleteTpmKey() => TpmMachineKey.Delete(TpmKeyName);
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static byte[] UnwrapWithTpm(string keyBlob, byte[] wrapped)
     {
-        // 解密路径只能打开已有密钥：TPM 密钥被清除时新建一把会永久解不开旧文件，
-        // 还会掩盖「数据确实已无法恢复」这个事实，让上层误以为还能继续使用账号文件。
+        // 解密只能开已有密钥：TPM 密钥被清掉时新建一把会永远解不开旧文件，还掩盖数据已丢的事实。
         using var tpm = TpmMachineKey.TryOpenExisting(keyBlob)
                         ?? throw new InvalidOperationException("TPM 密钥不可用，无法解密账号文件");
         return tpm.Unwrap(wrapped);

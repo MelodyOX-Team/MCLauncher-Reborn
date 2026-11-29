@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>SHA-1 计算与校验。Minecraft 全链路（客户端 jar、库、资源对象）都用 SHA-1。</summary>
 public static class HashUtil
 {
     public static string ToHex(ReadOnlySpan<byte> bytes)
@@ -22,14 +21,12 @@ public static class HashUtil
 
     public static string Sha1OfString(string text) => Sha1OfBytes(System.Text.Encoding.UTF8.GetBytes(text));
 
-    /// <summary>流式计算文件 SHA-1，避免把大文件整个读进内存。</summary>
     public static string Sha1OfFile(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         return ToHex(SHA1.HashData(stream));
     }
 
-    /// <summary>校验文件 SHA-1，期望值为空时直接视为通过。</summary>
     public static bool VerifySha1(string path, string? expected)
     {
         if (string.IsNullOrWhiteSpace(expected))
@@ -40,14 +37,12 @@ public static class HashUtil
         return string.Equals(Sha1OfFile(path), expected, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>流式计算文件 SHA-256（Zulu 等第三方安装包用）。</summary>
     public static string Sha256OfFile(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         return ToHex(SHA256.HashData(stream));
     }
 
-    /// <summary>校验文件 SHA-256，期望值为空时直接视为通过。</summary>
     public static bool VerifySha256(string path, string? expected)
     {
         if (string.IsNullOrWhiteSpace(expected))
@@ -58,17 +53,12 @@ public static class HashUtil
         return string.Equals(Sha256OfFile(path), expected, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>计算字符串的 MD5（离线账号 UUID 需要）。</summary>
     public static byte[] Md5OfBytes(byte[] data) => MD5.HashData(data);
 
     public static string Md5ToHex(byte[] data) => ToHex(MD5.HashData(data));
 
-    /// <summary>
-    /// 离线账号 UUID。协议规定为
-    /// <c>UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(UTF_8))</c>：
-    /// MD5 之后要把第 7 字节的版本位置成 3、第 9 字节的变体位成 RFC 4122，
-    /// 否则生成的是"像 UUID 但不是 UUID"的值，联机会被判定为非法会话。
-    /// </summary>
+    // 协议规定 = nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(UTF_8))：
+    // MD5 后把第 7 字节版本位设成 3、第 9 字节变体位设成 RFC 4122，否则联机会被判非法会话。
     public static string OfflinePlayerUuid(string name)
     {
         var bytes = MD5.HashData(System.Text.Encoding.UTF8.GetBytes("OfflinePlayer:" + name));
@@ -77,7 +67,6 @@ public static class HashUtil
         return ToHex(bytes);
     }
 
-    /// <summary>把 32 位无横杠的 UUID 串格式化成带横杠的标准写法。</summary>
     public static string FormatUuid(string uuid)
     {
         var raw = uuid.Replace("-", string.Empty);

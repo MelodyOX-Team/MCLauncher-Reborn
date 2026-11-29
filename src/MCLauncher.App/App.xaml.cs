@@ -10,28 +10,22 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App;
 
-/// <summary>
-/// 应用入口：装配服务容器、挂日志、建壳并显示窗口。
-/// （不使用 StartupUri，因为窗口需要注入 ViewModel。）
-/// </summary>
 public partial class App : Application
 {
     public static ServiceContainer Services { get; } = new();
 
-    /// <summary>运行时装配好的服务栈（窗口关闭时释放）。</summary>
     public static LauncherStack? Stack { get; private set; }
 
-    /// <summary>文件日志 sink：普通日志是批量落盘的，退出前必须关掉才能把最后一批写进文件。</summary>
+    // 批量落盘，退出前要关掉才会把最后一批写完。
     private static FileLogSink? _fileSink;
 
-    /// <summary>单实例互斥体：两个实例同时写 settings/accounts 会互相覆盖，必须只允许一个。</summary>
+    // 两个实例同时写配置和账号文件会互相覆盖。
     private static Mutex? _instanceMutex;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        // 未捕获的界面异常不能让进程直接崩掉，至少先记日志并给出提示。
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
@@ -54,12 +48,10 @@ public partial class App : Application
         Log.Default.AttachSink(_fileSink);
         var log = Log.Default;
 
-        // 未单独处理异常的异步命令统一落到日志，避免静默吞掉或崩进程。
         AsyncCommandErrors.Handler = exception => log.Error("界面命令执行失败", exception);
 
         SplashWindow? splash = null;
 
-        // 用户直接关掉启动页（Alt+F4）时取消预取并退出，不要继续弹主窗口。
         var splashClosed = false;
 
         try
@@ -67,14 +59,13 @@ public partial class App : Application
             log.Info("================ MCLauncher-Reborn 启动 ================");
             log.Info($"运行目录：{AppContext.BaseDirectory}");
 
-            // ---- 配置 ----
             var store = new JsonConfigStore(GetConfigDirectory(), log);
             var config = new ConfigService(store, log);
             config.Load();
             config.EnsureKnownGameFolders(AppContext.BaseDirectory);
             ApplyFirstRunGameWindowSize(config, log);
 
-            // 背景：默认状态下如果启动器目录已有 bgskin，就自动切到目录模式；不会主动创建该目录。
+            // 启动器目录已有 bgskin 就自动切目录模式，不会主动创建。
             var backgroundFolder = BackgroundPicker.FolderPath(AppContext.BaseDirectory);
             if (!config.Settings.BackgroundModeConfigured
                 && config.Settings.BackgroundMode == BackgroundMode.None
@@ -89,31 +80,27 @@ public partial class App : Application
             Services.RegisterSingleton<IConfigStore>(store);
             Services.RegisterSingleton(config);
 
-            // ---- 业务服务栈 ----
             var stack = LauncherStack.Create(config, log);
             Stack = stack;
             Services.RegisterSingleton(stack);
 
-            // 上一次自更新留下的 .old 备份在这里清掉（那时旧进程已经退出）。
+            // 上次自更新留下的 .old，此时旧进程已退出。
             LauncherUpdater.CleanupLeftovers(log);
             var updater = new LauncherUpdater(stack.Downloader, log, AppContext.BaseDirectory);
 
-            // 首次启动不再自动创建离线账号，交给初始化设置让用户自己添加。
             var setup = new SetupViewModel(stack, needsSetup: !config.Settings.SetupCompleted);
             config.Save();
 
             var account = stack.Accounts.Selected;
             log.Info(account is null ? "尚未添加账号，等待初始化设置" : $"当前账号：{account}");
 
-            // 预热版本清单：失败不影响启动（内部已有缓存回退）。
             _ = PrefetchManifestAsync(stack, log);
 
-            // ---- 页面与导航 ----
             var pageFactory = new PageFactory(stack);
             var homePage = pageFactory.Create(PageFactory.HomePageId);
             var crashOverlay = new CrashOverlayViewModel(stack);
 
-            // 拖放安装弹层需要回写外壳状态栏，先创建回调再创建外壳。
+            // 先建回调再建外壳：拖放安装要回写外壳状态栏。
             ShellViewModel? shellViewModelRef = null;
             var dropInstall = new DropInstallViewModel(stack, message =>
             {
@@ -136,7 +123,6 @@ public partial class App : Application
                 updater);
             shellViewModelRef = shellViewModel;
 
-            // 崩溃界面的「重新启动」：回到首页并用当前实例再启动一次。
             crashOverlay.RestartAction = () =>
             {
                 shellViewModel.NavigateTo(PageFactory.HomePageId);
@@ -146,7 +132,6 @@ public partial class App : Application
                 }
             };
 
-            // 启动时没有可用账号：直接弹出初始化设置里的「添加账户」窗口，加完账号自动收起。
             if (homePage is HomeViewModel launchHome)
             {
                 launchHome.AccountRequired += (_, _) => setup.OpenAddAccountForLaunch();
@@ -160,8 +145,7 @@ public partial class App : Application
 
             var window = new MainWindow { DataContext = shellViewModel };
 
-            // ---- 启动页：预取网络背景图、公告与更新；可随时跳过 ----
-            // 启动阶段先不让主窗口成为「最后一个窗口」，否则启动页一关进程就退出。
+            // 启动页一关进程就会退出，启动阶段先改成 OnExplicitShutdown。
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             splash = new SplashWindow();
@@ -182,8 +166,7 @@ public partial class App : Application
             var backgroundTask = BackgroundPicker.PreloadNetworkAsync(
                 config.Settings, stack.Downloader, log, startupCts.Token);
 
-            // 三个预取并行进行，启动页按实际剩余的阶段刷新文案；
-            // 不能连着调用 SetStatus，那样窗口渲染时只会剩下最后一句「正在准备主界面」。
+            // 不能连着 SetStatus，窗口渲染时只会剩下最后一句。
             var startupStages = new (string Label, Task Task)[]
             {
                 ("获取公告", noticeTask),
@@ -204,7 +187,7 @@ public partial class App : Application
 
             ApplyStartupContent(shellViewModel, noticeTask.Result, updateTask.Result, log);
 
-            // 启动阶段只使用预取结果：没拿到就保持默认底图，避免主窗口先默认后「换脸」。
+            // 启动阶段只用预取结果，没拿到就保持默认底图，别让主窗口先默认后换图。
             BackgroundPicker.Apply(
                 window,
                 config.Settings,
@@ -214,8 +197,7 @@ public partial class App : Application
                 backgroundTask.Result,
                 allowNetworkLoad: false);
 
-            // 显式设置初始尺寸：Window.Width/Height 的绑定在 DataContext 赋值时序上不可靠，
-            // 这里直接按配置赋初值，低于最小尺寸时钳到 720×450。
+            // Width/Height 绑定受 DataContext 赋值时序影响，这里直接赋值并钳到最小尺寸。
             window.Width = Math.Max(shellViewModel.InitialWidth, window.MinWidth);
             window.Height = Math.Max(shellViewModel.InitialHeight, window.MinHeight);
 
@@ -227,7 +209,6 @@ public partial class App : Application
         }
         catch (OperationCanceledException) when (splashClosed)
         {
-            // 关闭启动页导致的取消不是错误，直接安静退出。
             log.Info("启动页已被用户关闭，启动器退出");
             Shutdown();
         }
@@ -257,14 +238,12 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            // 退出阶段任何清理失败都不能阻止后面的日志落盘与互斥体释放。
             Log.Default.Error("退出清理失败", ex);
         }
         finally
         {
             Log.Default.Info("================ MCLauncher-Reborn 退出 ================");
 
-            // 文件日志是批量的，这里关掉 sink 才能把缓冲区里的最后几行写完。
             _fileSink?.Dispose();
             _fileSink = null;
 
@@ -275,10 +254,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
-    /// 按配置目录派生一个本机互斥体：只有同一配置目录的启动器才互斥，
-    /// 便携版放在不同目录时可以各开一个。
-    /// </summary>
+    // 互斥体按配置目录派生，便携版放不同目录可以各开一个。
     private static bool TryAcquireSingleInstance()
     {
         var key = Convert.ToHexString(
@@ -296,7 +272,6 @@ public partial class App : Application
         return true;
     }
 
-    /// <summary>界面线程未处理异常：写日志并提示，避免直接崩进程丢掉未保存的配置。</summary>
     private static void OnDispatcherUnhandledException(
         object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
@@ -310,10 +285,6 @@ public partial class App : Application
         e.Handled = true;
     }
 
-    /// <summary>
-    /// 并行等待启动预取任务，每完成一个阶段就把启动页文案刷新成「还剩哪些阶段」，
-    /// 让用户看到获取公告、检查更新、加载背景图这些真实步骤。
-    /// </summary>
     private static async Task TrackStartupStagesAsync(
         SplashWindow splash,
         IReadOnlyList<(string Label, Task Task)> stages)
@@ -325,7 +296,7 @@ public partial class App : Application
         {
             await Task.WhenAny(pending.Select(stage => stage.Task));
 
-            // 几个阶段可能在同一时刻结束，已完成的都从待办里移除。
+            // 几个阶段可能同时结束。
             pending.RemoveAll(stage => stage.Task.IsCompleted);
             if (pending.Count == 0)
             {
@@ -341,14 +312,13 @@ public partial class App : Application
             ? $"正在{pending[0].Label}…"
             : $"正在{string.Join("、", pending.Select(stage => stage.Label))}…";
 
-    /// <summary>把启动页拿到的公告与更新显示到主界面。</summary>
     private static void ApplyStartupContent(
         ShellViewModel shell,
         LauncherNotice? notice,
         LauncherUpdate? update,
         ILogger log)
     {
-        // 公告每次启动都显示，「知道了」只关闭本次；停用公告请把 notice.json 的 enabled 设为 false。
+        // 停用公告把 notice.json 的 enabled 设成 false。
         if (notice is not null)
         {
             shell.ShowNotice(notice.Title, notice.Message ?? string.Empty, notice.Url);
@@ -374,7 +344,7 @@ public partial class App : Application
             return "0.0.0";
         }
 
-        // 6.0.0.x 这种四位版本必须带上 Revision，否则更新检查会把 6.0.0.1 当成 6.0.0 反复提示。
+        // 四段版本要带 Revision，否则 6.0.0.1 会被当成 6.0.0 反复提示更新。
         return version.Revision > 0
             ? $"{version.Major}.{version.Minor}.{version.Build}.{version.Revision}"
             : $"{version.Major}.{version.Minor}.{version.Build}";
@@ -392,7 +362,6 @@ public partial class App : Application
         }
     }
 
-    /// <summary>设置页保存背景图配置后，立即刷新窗口背景。</summary>
     public static void RefreshBackground()
     {
         if (Current?.MainWindow is not MainWindow window
@@ -406,14 +375,9 @@ public partial class App : Application
         BackgroundPicker.Apply(window, config.Settings, AppContext.BaseDirectory, Stack.Downloader, Log.Default);
     }
 
-    /// <summary>便携式配置目录：放在启动器所在目录，不再写入用户 AppData。</summary>
     private static string GetConfigDirectory() =>
         LauncherPaths.EnsureConfigDirectory(AppContext.BaseDirectory, Log.Default);
 
-    /// <summary>
-    /// 首次使用（还没有 settings.json）时，按主显示器分辨率挑一个合适的游戏窗口大小。
-    /// 只执行这一次，之后一律以用户在设置里的调整为准。
-    /// </summary>
     private static void ApplyFirstRunGameWindowSize(ConfigService config, ILogger log)
     {
         if (!config.IsFirstRun)

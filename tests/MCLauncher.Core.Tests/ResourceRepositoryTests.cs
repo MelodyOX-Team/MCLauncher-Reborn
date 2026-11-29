@@ -40,6 +40,26 @@ public sealed class ResourceRepositoryTests
     }
 
     [Fact]
+    public void 读出模组的运行环境()
+    {
+        using var temp = new TempDirectory();
+        var repository = Create(out _);
+        var mods = ResourceRepository.GetDirectory(temp.Path, ResourceKind.Mod);
+
+        WriteMod(mods, "client.jar", """{"name":"客户端","environment":"client"}""");
+        WriteMod(mods, "both.jar", """{"name":"双端"}""");
+        ZipBuilder.Create(
+            Path.Combine(mods, "server.jar"),
+            ("quilt.mod.json", """{"quilt_loader":{"id":"server_mod"},"minecraft":{"environment":"dedicated_server"}}"""));
+
+        var resources = repository.Scan(temp.Path, ResourceKind.Mod);
+
+        Assert.Equal(ResourceEnvironment.Client, resources.Single(r => r.FileName == "client.jar").Environment);
+        Assert.Equal(ResourceEnvironment.Both, resources.Single(r => r.FileName == "both.jar").Environment);
+        Assert.Equal(ResourceEnvironment.Server, resources.Single(r => r.FileName == "server.jar").Environment);
+    }
+
+    [Fact]
     public void 扫描Mod并读出Forge元数据()
     {
         using var temp = new TempDirectory();
@@ -120,7 +140,6 @@ public sealed class ResourceRepositoryTests
 
         var resource = Assert.Single(repository.Scan(temp.Path, ResourceKind.World));
 
-        // 读不出来就用目录名兜底
         Assert.Equal("broken", resource.DisplayName);
     }
 
@@ -133,8 +152,7 @@ public sealed class ResourceRepositoryTests
         var world = Path.Combine(saves, "world");
         Directory.CreateDirectory(world);
 
-        // LevelName 前面有大量其他类型标签，读取时必须逐个跳过；
-        // gzip 流不支持 Seek，跳过逻辑只能分块读出来丢弃。
+        // gzip 流不支持 Seek，前面的标签只能分块读出来丢弃
         ZipBuilder.WriteLevelDatWithPayload(Path.Combine(world, "level.dat"), "复杂生存档", "1.21.1");
 
         var resource = Assert.Single(repository.Scan(temp.Path, ResourceKind.World));

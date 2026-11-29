@@ -5,7 +5,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>资源下载落盘与失败清理。</summary>
 public sealed class ResourceDownloadServiceTests
 {
     [Fact]

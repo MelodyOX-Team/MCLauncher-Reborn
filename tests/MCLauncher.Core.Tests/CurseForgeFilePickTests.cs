@@ -98,6 +98,18 @@ public sealed class CurseForgeFilePickTests
         Assert.Equal(3, picked!.Id);
     }
 
+    [Theory]
+    [InlineData("Forge", 1)]
+    [InlineData("Fabric", 4)]
+    [InlineData("Quilt", 5)]
+    [InlineData("NeoForge", 6)]
+    [InlineData("Vanilla", 0)]
+    [InlineData(null, 0)]
+    public void 加载器名称转换为CurseForge筛选值(string? loaderName, int expected)
+    {
+        Assert.Equal(expected, CurseForgeService.LoaderTypeFor(loaderName));
+    }
+
     [Fact]
     public void 文件指纹等于剔除空白后的MurmurHash()
     {

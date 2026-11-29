@@ -31,7 +31,6 @@ public partial class ResourceDownloadView : UserControl
         }
     }
 
-    /// <summary>文件名弹窗打开时自动聚焦并全选，方便直接改名。</summary>
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(ResourceDownloadViewModel.IsFileNameDialogOpen)

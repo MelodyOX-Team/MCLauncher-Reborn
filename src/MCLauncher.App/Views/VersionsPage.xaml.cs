@@ -12,10 +12,9 @@ public partial class VersionsPage : UserControl
         InitializeComponent();
     }
 
-    /// <summary>双击实例直接进入实例管理（模组 / 资源包 / 世界等）。</summary>
     private void OnInstanceDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        // 双击「启动 / 管理」等图标按钮时不要顺手进管理页。
+        // 双击「启动 / 管理」这类图标按钮时别顺手进管理页。
         if (FindAncestor<Button>(e.OriginalSource as DependencyObject) is not null)
         {
             return;

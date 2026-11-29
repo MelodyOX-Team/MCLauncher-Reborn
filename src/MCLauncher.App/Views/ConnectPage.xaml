@@ -73,7 +73,6 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 标题 -->
         <Grid Grid.Row="0">
             <StackPanel>
                 <TextBlock Text="{Binding HeaderTitle}" Style="{StaticResource PageTitle}"/>
@@ -91,7 +90,6 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- 公共实例选择 -->
             <Grid Grid.Row="0" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -109,7 +107,7 @@
             </Grid>
 
             <Grid Grid.Row="1">
-                <!-- ==================== 方式选择 ==================== -->
+
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsChoosePage, Converter={StaticResource BoolToVis}}">
@@ -220,7 +218,6 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ==================== 好友直连 ==================== -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsDirectPage, Converter={StaticResource BoolToVis}}">
@@ -299,7 +296,6 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ==================== 樱花穿透 ==================== -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsFrpPage, Converter={StaticResource BoolToVis}}">
@@ -418,7 +414,6 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ==================== 陶瓦联机 ==================== -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsTerracottaPage, Converter={StaticResource BoolToVis}}">
@@ -515,7 +510,6 @@
             </Grid>
         </Grid>
 
-        <!-- 新建隧道覆盖层 -->
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="20"
               Visibility="{Binding IsTunnelEditorOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="430" Background="White" CornerRadius="8" Padding="18,16"

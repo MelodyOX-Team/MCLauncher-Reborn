@@ -6,14 +6,7 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 实例目录下 <c>servers.dat</c> 的读写。
-/// <para>
-/// 该文件是 <b>未压缩</b>的 NBT：根 TAG_Compound 里只有一个 <c>servers</c> TAG_List，
-/// 每个元素是含 <c>name</c> / <c>ip</c> / <c>icon</c> / <c>acceptTextures</c> 的 compound。
-/// 结构简单且字段固定，因此这里直接按二进制读写，不引入通用 NBT 树。
-/// </para>
-/// </summary>
+// servers.dat 是未压缩 NBT：根 compound 里只有一个 servers 列表
 public sealed class ServerListService
 {
     public const string FileName = "servers.dat";
@@ -27,7 +20,6 @@ public sealed class ServerListService
 
     public static string GetPath(string instanceDirectory) => Path.Combine(instanceDirectory, FileName);
 
-    /// <summary>读取服务器列表；文件不存在或损坏时返回空列表。</summary>
     public IReadOnlyList<MinecraftServerEntry> Load(string instanceDirectory)
     {
         var path = GetPath(instanceDirectory);
@@ -38,8 +30,7 @@ public sealed class ServerListService
 
         var servers = LoadBigEndian(path);
 
-        // 旧版本启动器曾用小端写入，游戏无法读取。读出来后立即转换成标准大端格式；
-        // Save 内部对"结构无法解析且不是旧版格式"的文件有覆盖保护，不会误删用户数据。
+        // 旧版写成了小端，游戏读不了；读出来立刻转回大端
         if (servers.Count == 0 && IsLegacyLittleEndian(path))
         {
             servers = LoadLegacyLittleEndian(path);
@@ -73,7 +64,7 @@ public sealed class ServerListService
                 return Array.Empty<MinecraftServerEntry>();
             }
 
-            _ = NbtReader.ReadString(reader); // 根标签名（通常为空串）
+            _ = NbtReader.ReadString(reader);
 
             while (true)
             {
@@ -102,7 +93,6 @@ public sealed class ServerListService
         }
     }
 
-    /// <summary>只检查文件结构里是否存在 <c>servers</c> 列表，不解析具体条目。</summary>
     private static bool HasReadableServersList(string path)
     {
         try
@@ -115,7 +105,7 @@ public sealed class ServerListService
                 return false;
             }
 
-            _ = NbtReader.ReadString(reader); // 根标签名
+            _ = NbtReader.ReadString(reader);
 
             while (true)
             {
@@ -143,7 +133,6 @@ public sealed class ServerListService
         }
     }
 
-    /// <summary>识别旧版启动器写入的小端 NBT 文件头。</summary>
     private static bool IsLegacyLittleEndian(string path)
     {
         try
@@ -281,7 +270,6 @@ public sealed class ServerListService
         return Encoding.UTF8.GetString(reader.ReadBytes(length));
     }
 
-    /// <summary>写入服务器列表。列表为空时会写出空列表而不是删除文件，保证删除操作生效。</summary>
     public bool Save(string instanceDirectory, IReadOnlyList<MinecraftServerEntry> servers)
     {
         var path = GetPath(instanceDirectory);
@@ -289,8 +277,7 @@ public sealed class ServerListService
 
         try
         {
-            // 现有文件存在但结构读不出来时，说明用户手里是一份我们无法安全解析的列表；
-            // 此时覆盖会永久丢失原数据，因此直接放弃写入（旧版小端格式仍允许转换）。
+            // 读不懂的现有文件别覆盖，否则原数据就没了（旧版小端仍允许转换）
             if (File.Exists(path)
                 && new FileInfo(path).Length > 0
                 && !HasReadableServersList(path)
@@ -310,7 +297,7 @@ public sealed class ServerListService
 
                 writer.Write(NbtReader.TagList);
                 WriteString(writer, "servers");
-                writer.Write(NbtReader.TagCompound); // 元素类型
+                writer.Write(NbtReader.TagCompound);
                 WriteInt32(writer, servers.Count);
 
                 foreach (var server in servers)
@@ -330,8 +317,7 @@ public sealed class ServerListService
                         WriteString(writer, server.IconBase64!);
                     }
 
-                    // TODO(待实测)：acceptTextures 是 TAG_Byte，但 1/2 分别代表 Always/Never 的
-                    // 映射尚未用实机存档确认；在确证前沿用现有编码，且不再自动重写用户的 servers.dat。
+                    // acceptTextures 的 1/2 映射还没在实机确认过，先沿用现有编码
                     if (server.ResourcePolicy != ServerResourcePackPolicy.Ask)
                     {
                         writer.Write(NbtReader.TagByte);
@@ -342,7 +328,7 @@ public sealed class ServerListService
                     writer.Write(NbtReader.TagEnd);
                 }
 
-                writer.Write(NbtReader.TagEnd); // 根 compound 结束
+                writer.Write(NbtReader.TagEnd);
             }
 
             File.Move(temp, path, overwrite: true);
@@ -361,7 +347,7 @@ public sealed class ServerListService
         var elementType = reader.ReadByte();
         var count = NbtReader.ReadInt32BigEndian(reader);
 
-        // 损坏文件里的计数可能是任意值，先拦掉不合理的数量，避免按它分配内存。
+        // 计数来自损坏文件，先拦掉离谱的值再分配内存
         if (count <= 0 || count > 4096)
         {
             return Array.Empty<MinecraftServerEntry>();
@@ -438,12 +424,11 @@ public sealed class ServerListService
         }
     }
 
-    /// <summary>NBT 的字符串长度与列表计数都是大端序，不能用 BinaryWriter 的默认小端写入。</summary>
+    // NBT 的字符串长度和列表计数都是大端，不能直接用 BinaryWriter
     private static void WriteString(BinaryWriter writer, string value)
     {
         var bytes = Encoding.UTF8.GetBytes(value);
 
-        // NBT 的字符串长度是 16 位无符号整数；超长内容会被游戏拒绝，这里直接截断到安全范围。
         if (bytes.Length > ushort.MaxValue)
         {
             bytes = bytes[..ushort.MaxValue];

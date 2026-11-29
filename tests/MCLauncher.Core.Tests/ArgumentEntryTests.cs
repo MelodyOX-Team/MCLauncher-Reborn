@@ -62,7 +62,6 @@ public sealed class ArgumentEntryTests
 
         var json = JsonUtil.Serialize(block);
 
-        // 字符串态仍写字符串；对象态仍写"rules + value 数组"。
         Assert.Contains("\"plain\"", json);
         Assert.Contains("\"rules\"", json);
         Assert.Contains("\"x\"", json);

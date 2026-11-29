@@ -3,7 +3,6 @@ using System.Text;
 
 namespace MCLauncher.Core.Tests.Support;
 
-/// <summary>在测试里造压缩包（带目录结构的条目）。</summary>
 internal static class ZipBuilder
 {
     public static void Create(string path, params (string Name, string Content)[] entries)
@@ -17,33 +16,33 @@ internal static class ZipBuilder
         }
     }
 
-    /// <summary>造一个 gzip 压缩的 level.dat（最小可用的 NBT）。</summary>
     public static void WriteLevelDat(string path, string levelName, string versionName)
     {
         using var file = File.Create(path);
         using var gzip = new GZipStream(file, CompressionMode.Compress);
         using var writer = new BinaryWriter(gzip, Encoding.UTF8);
 
-        writer.Write((byte)10); // TAG_Compound
+        // NBT tag id：0 end / 1 byte / 2 short / 3 int / 4 long / 5 float / 8 string / 9 list / 10 compound / 11 int[] / 12 long[]
+        writer.Write((byte)10);
         WriteString(writer, string.Empty);
 
-        writer.Write((byte)10); // Data
+        writer.Write((byte)10);
         WriteString(writer, "Data");
 
-        writer.Write((byte)8); // LevelName
+        writer.Write((byte)8);
         WriteString(writer, "LevelName");
         WriteString(writer, levelName);
 
-        writer.Write((byte)10); // Version
+        writer.Write((byte)10);
         WriteString(writer, "Version");
 
-        writer.Write((byte)8); // Name
+        writer.Write((byte)8);
         WriteString(writer, "Name");
         WriteString(writer, versionName);
 
-        writer.Write((byte)0); // End of Version
-        writer.Write((byte)0); // End of Data
-        writer.Write((byte)0); // End of root
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
     }
 
     private static void WriteString(BinaryWriter writer, string value)
@@ -54,57 +53,54 @@ internal static class ZipBuilder
         writer.Write(bytes);
     }
 
-    /// <summary>
-    /// 造一个贴近真实存档的 gzip level.dat：LevelName 前面有一堆别的标签，
-    /// 读取时必须逐个跳过（short/int/long/list/数组/嵌套 compound），
-    /// 用来验证 gzip 流上不能 Seek 的跳过逻辑。
-    /// </summary>
+    // LevelName 前面有一堆标签，用来验证 gzip 流不能 Seek 的跳过逻辑
     public static void WriteLevelDatWithPayload(string path, string levelName, string versionName)
     {
         using var file = File.Create(path);
         using var gzip = new GZipStream(file, CompressionMode.Compress);
         using var writer = new BinaryWriter(gzip, Encoding.UTF8);
 
-        writer.Write((byte)10); // 根 TAG_Compound
+        // NBT tag id：0 end / 1 byte / 2 short / 3 int / 4 long / 5 float / 8 string / 9 list / 10 compound / 11 int[] / 12 long[]
+        writer.Write((byte)10);
         WriteString(writer, string.Empty);
 
-        writer.Write((byte)10); // Data
+        writer.Write((byte)10);
         WriteString(writer, "Data");
 
-        writer.Write((byte)3); // DataVersion：TAG_Int
+        writer.Write((byte)3);
         WriteString(writer, "DataVersion");
         WriteInt32BigEndian(writer, 3465);
 
-        writer.Write((byte)4); // Time：TAG_Long
+        writer.Write((byte)4);
         WriteString(writer, "Time");
         WriteInt64BigEndian(writer, 123456789);
 
-        writer.Write((byte)1); // GameType：TAG_Byte
+        writer.Write((byte)1);
         WriteString(writer, "GameType");
         writer.Write((byte)0);
 
-        writer.Write((byte)2); // Difficulty：TAG_Short
+        writer.Write((byte)2);
         WriteString(writer, "Difficulty");
         writer.Write((byte)0);
         writer.Write((byte)2);
 
-        writer.Write((byte)5); // SpawnAngle：TAG_Float
+        writer.Write((byte)5);
         WriteString(writer, "SpawnAngle");
         writer.Write(1.0f);
 
-        writer.Write((byte)10); // Player：嵌套 compound
+        writer.Write((byte)10);
         WriteString(writer, "Player");
 
-        writer.Write((byte)5); // Health：TAG_Float
+        writer.Write((byte)5);
         WriteString(writer, "Health");
         writer.Write(20.0f);
 
-        writer.Write((byte)2); // foodLevel：TAG_Short
+        writer.Write((byte)2);
         WriteString(writer, "foodLevel");
         writer.Write((byte)0);
         writer.Write((byte)20);
 
-        writer.Write((byte)9); // Pos：TAG_List（3 个 double）
+        writer.Write((byte)9);
         WriteString(writer, "Pos");
         writer.Write((byte)6);
         WriteInt32BigEndian(writer, 3);
@@ -112,7 +108,7 @@ internal static class ZipBuilder
         writer.Write(64.0d);
         writer.Write(-2.25d);
 
-        writer.Write((byte)11); // UUID：TAG_IntArray
+        writer.Write((byte)11);
         WriteString(writer, "UUID");
         WriteInt32BigEndian(writer, 4);
         foreach (var value in new[] { 1, -2, 3, -4 })
@@ -120,32 +116,32 @@ internal static class ZipBuilder
             WriteInt32BigEndian(writer, value);
         }
 
-        writer.Write((byte)12); // LastHidden：TAG_LongArray
+        writer.Write((byte)12);
         WriteString(writer, "LastHidden");
         WriteInt32BigEndian(writer, 2);
         WriteInt64BigEndian(writer, 100);
         WriteInt64BigEndian(writer, 200);
 
-        writer.Write((byte)0); // End of Player
+        writer.Write((byte)0);
 
-        writer.Write((byte)8); // LevelName：TAG_String
+        writer.Write((byte)8);
         WriteString(writer, "LevelName");
         WriteString(writer, levelName);
 
-        writer.Write((byte)10); // Version
+        writer.Write((byte)10);
         WriteString(writer, "Version");
 
-        writer.Write((byte)3); // Id：TAG_Int
+        writer.Write((byte)3);
         WriteString(writer, "Id");
         WriteInt32BigEndian(writer, 3465);
 
-        writer.Write((byte)8); // Name：TAG_String
+        writer.Write((byte)8);
         WriteString(writer, "Name");
         WriteString(writer, versionName);
 
-        writer.Write((byte)0); // End of Version
-        writer.Write((byte)0); // End of Data
-        writer.Write((byte)0); // End of root
+        writer.Write((byte)0);
+        writer.Write((byte)0);
+        writer.Write((byte)0);
     }
 
     private static void WriteInt32BigEndian(BinaryWriter writer, int value)

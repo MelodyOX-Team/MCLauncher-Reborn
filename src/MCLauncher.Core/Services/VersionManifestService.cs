@@ -5,11 +5,7 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 版本清单的获取与缓存。
-/// 清单地址**必须**用 <c>piston-meta…/version_manifest_v2.json</c>，
-/// 每个版本的 JSON 地址**必须**取自清单条目的 <c>url</c>，不能自己拼接。
-/// </summary>
+// 清单必须用 version_manifest_v2.json；每个版本的 JSON 地址只能取清单条目的 url，不能自己拼
 public sealed class VersionManifestService
 {
     public const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -36,10 +32,8 @@ public sealed class VersionManifestService
         _cacheFile = Path.Combine(cacheDirectory, "version_manifest_v2.json");
     }
 
-    /// <summary>内存中已有的清单（可能为 null）。</summary>
     public VersionManifest? Cached => _manifest;
 
-    /// <summary>取清单：内存 → 磁盘缓存（30 分钟内有效）→ 网络。</summary>
     public async Task<VersionManifest> GetAsync(bool forceRefresh = false, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -81,7 +75,6 @@ public sealed class VersionManifestService
             }
             catch (Exception ex)
             {
-                // 网络挂了也要能用：退回过期缓存，总比报错什么都做不了强。
                 if (TryReadDiskCache(allowStale: true, out var stale))
                 {
                     _log.Warn("版本清单更新失败，已退回本地缓存", ex);
@@ -98,7 +91,6 @@ public sealed class VersionManifestService
         }
     }
 
-    /// <summary>按 id 查找条目；清单里没有时强制刷新一次再找。</summary>
     public async Task<VersionManifestEntry?> FindAsync(string id, CancellationToken ct = default)
     {
         var manifest = await GetAsync(ct: ct).ConfigureAwait(false);
@@ -113,7 +105,6 @@ public sealed class VersionManifestService
         return Find(manifest, id);
     }
 
-    /// <summary>下载该版本的 JSON 文本（校验 SHA-1）。</summary>
     public async Task<string> GetVersionJsonTextAsync(VersionManifestEntry entry, CancellationToken ct = default)
     {
         if (entry.Url is null)
@@ -125,7 +116,7 @@ public sealed class VersionManifestService
             .GetStringRaceAsync(_resolver.Resolve(entry.Url, DownloadUrlKind.Metadata), ct)
             .ConfigureAwait(false);
 
-        // 清单条目自带该 JSON 的 SHA-1；不一致说明内容被镜像或中间人改过，不能拿去安装。
+        // 清单条目带 JSON 的 SHA-1，对不上说明被镜像或中间人改过
         if (string.IsNullOrWhiteSpace(entry.Sha1))
         {
             throw new InvalidDataException($"版本 {entry.Id} 在清单里没有 SHA-1，无法校验 JSON");
@@ -141,7 +132,6 @@ public sealed class VersionManifestService
         return text;
     }
 
-    /// <summary>下载并解析该版本的 JSON。</summary>
     public async Task<GameVersionJson> GetVersionJsonAsync(VersionManifestEntry entry, CancellationToken ct = default)
     {
         var text = await GetVersionJsonTextAsync(entry, ct).ConfigureAwait(false);
@@ -157,7 +147,6 @@ public sealed class VersionManifestService
     private static VersionManifestEntry? Find(VersionManifest manifest, string id) =>
         manifest.Versions.FirstOrDefault(v => string.Equals(v.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    /// <param name="allowStale">true 表示允许使用过期缓存（仅在网络失败时的兜底路径上使用）。</param>
     private bool TryReadDiskCache(bool allowStale, out VersionManifest manifest)
     {
         manifest = new VersionManifest();

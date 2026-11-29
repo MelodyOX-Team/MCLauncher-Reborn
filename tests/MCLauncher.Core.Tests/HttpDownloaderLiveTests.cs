@@ -4,10 +4,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 真实网络验证：确认下载器能取到官方清单、能在镜像不可用时自动回退、
-/// 能对客户端/资源索引做真实 SHA-1 校验。这些用例会访问外网，属于里程碑的"硬验证"。
-/// </summary>
 [Trait("Category", "Live")]
 public sealed class HttpDownloaderLiveTests
 {
@@ -15,10 +11,7 @@ public sealed class HttpDownloaderLiveTests
 
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(4);
 
-    /// <summary>
-    /// 注意：<c>version_manifest_v2.json</c> 的版本条目**没有 size 字段**，
-    /// 只有 id/type/url/time/releaseTime/sha1/complianceLevel。size 只出现在版本 JSON 的 downloads 里。
-    /// </summary>
+    // manifest 的版本条目没有 size 字段，size 只在版本 JSON 的 downloads 里
     private static (string Id, string Url, string Sha1, long Size) ReadLatestRelease(string manifest)
     {
         using var doc = JsonDocument.Parse(manifest);
@@ -90,7 +83,7 @@ public sealed class HttpDownloaderLiveTests
         };
         using var cts = new CancellationTokenSource(Timeout);
 
-        // 本机环境访问 BMCLAPI 会超时，正好用来验证"镜像挂了也能装"。
+        // 本机访问 BMCLAPI 会超时，正好验证镜像挂了也能装
         var candidates = resolver.Resolve(ManifestUrl, DownloadUrlKind.Metadata);
         Assert.True(candidates.Count >= 2, "应同时包含镜像与官方候选");
 
@@ -172,7 +165,6 @@ public sealed class HttpDownloaderLiveTests
         Assert.Equal(2, result.Completed);
         Assert.True(File.Exists(temp.File("asset-index.json")));
 
-        // 资源索引必须真的是索引：有 objects 字典且条目数以千计。
         using var indexDoc = JsonDocument.Parse(File.ReadAllText(temp.File("asset-index.json")));
         Assert.True(indexDoc.RootElement.GetProperty("objects").EnumerateObject().Any());
     }

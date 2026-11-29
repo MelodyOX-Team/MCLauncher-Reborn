@@ -3,19 +3,12 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 游戏异常退出后的崩溃分析。
-/// <para>
-/// 优先读取本次启动之后生成的 <c>crash-reports/crash-*.txt</c>，拿不到时退回进程输出；
-/// 再按关键字匹配常见原因（内存、前置缺失、版本不匹配、显卡、权限等），
-/// 最后把崩溃报告与输出尾部拼成一段可直接复制给他人看的日志。
-/// </para>
-/// </summary>
+// 优先读本次启动之后生成的 crash report，拿不到就退回进程输出，再按关键字猜原因
 public static class CrashAnalyzer
 {
     private const int MaxLogChars = 120_000;
 
-    /// <summary>崩溃报告与启动时间的允许误差（文件时间与本地时钟可能差几秒）。</summary>
+    // 文件时间与本地时钟可能差几秒
     private static readonly TimeSpan LaunchTolerance = TimeSpan.FromSeconds(30);
 
     private static readonly Regex ExceptionPattern = new(
@@ -91,9 +84,6 @@ public static class CrashAnalyzer
             new[] { "StackOverflowError" }),
     };
 
-    /// <summary>
-    /// 分析一次游戏退出。正常退出（退出码 0 且没有新的崩溃报告）返回 <c>null</c>。
-    /// </summary>
     public static CrashReport? Analyze(CrashAnalysisRequest request)
     {
         var reportPath = FindCrashReport(request.GameDirectory, request.LaunchedAt);
@@ -121,9 +111,6 @@ public static class CrashAnalyzer
         };
     }
 
-    // ---------------------------------------------------------------- 崩溃报告
-
-    /// <summary>找到本次启动之后写入的崩溃报告；旧报告不算。</summary>
     private static string? FindCrashReport(string gameDirectory, DateTime launchedAt)
     {
         var directory = Path.Combine(gameDirectory, "crash-reports");
@@ -181,7 +168,6 @@ public static class CrashAnalyzer
         return null;
     }
 
-    /// <summary>没有崩溃报告时，从游戏输出里找第一条异常声明。</summary>
     private static string? ExtractExceptionLine(string output)
     {
         foreach (var line in output.Split('\n'))
@@ -198,8 +184,6 @@ public static class CrashAnalyzer
         return null;
     }
 
-    // ---------------------------------------------------------------- 原因识别
-
     private static IReadOnlyList<CrashCause> DetectCauses(string text)
     {
         var causes = new List<CrashCause>();
@@ -214,8 +198,6 @@ public static class CrashAnalyzer
             causes.Add(new CrashCause { Title = rule.Title, Advice = rule.Advice });
         }
 
-        // 依赖类失败在日志里通常有一行「Immediate reason / requires ...」，
-        // 直接把它附在建议后面，用户一眼就知道缺哪个前置。
         var index = causes.FindIndex(c => c.Title == DependencyRuleTitle);
         if (index >= 0)
         {
@@ -243,7 +225,6 @@ public static class CrashAnalyzer
         return causes;
     }
 
-    /// <summary>从日志里抽出加载器给出的依赖提示行。</summary>
     private static string? FindDependencyDetail(string text)
     {
         string[] markers =
@@ -266,8 +247,6 @@ public static class CrashAnalyzer
 
         return null;
     }
-
-    // ---------------------------------------------------------------- 日志
 
     private static string BuildLog(string? reportText, string output)
     {
@@ -299,7 +278,6 @@ public static class CrashAnalyzer
         return string.Join('\n', lines[^count..]).TrimEnd();
     }
 
-    /// <summary>超长日志保留头尾，中间省略，避免界面卡顿。</summary>
     private static string Limit(string text, int max)
     {
         if (text.Length <= max)

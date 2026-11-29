@@ -6,7 +6,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>启动公告与版本检查的解析与失败降级。</summary>
 public sealed class LauncherInfoServiceTests
 {
     private const string NoticeJson = """
@@ -183,7 +182,6 @@ public sealed class LauncherInfoServiceTests
             $"公告应与镜像并行竞速、立刻返回，实际耗时 {started.Elapsed}");
     }
 
-    /// <summary>API 一律 403（模拟限流），其它地址正常返回 Atom。</summary>
     private sealed class AtomFallbackHandler : HttpMessageHandler
     {
         private readonly string _atom;
@@ -205,7 +203,6 @@ public sealed class LauncherInfoServiceTests
         }
     }
 
-    /// <summary>官方 raw 一直挂起（模拟被墙），站点/镜像正常返回内容。</summary>
     private sealed class HangingOfficialHandler : HttpMessageHandler
     {
         private readonly string _content;

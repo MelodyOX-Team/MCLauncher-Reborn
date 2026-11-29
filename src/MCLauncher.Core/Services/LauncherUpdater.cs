@@ -5,14 +5,9 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 启动器自更新：先把新 exe 下载到配置目录，退出前把自身改名成 <c>.old</c> 备份、
-/// 再把新文件换到原位，最后启动新进程。
-/// Windows 不允许覆盖正在运行的 exe，但允许给它改名，所以用「先改名再换位」的方式。
-/// </summary>
+// Windows 不允许覆盖正在运行的 exe，但允许给它改名，所以先改名再换位
 public sealed class LauncherUpdater
 {
-    /// <summary>暂存文件名固定：Release 附件叫什么无所谓，换到原位时统一用启动器的名字。</summary>
     private const string StagedFileName = "MCLauncher-Reborn.exe";
 
     private readonly HttpDownloader _downloader;
@@ -27,7 +22,6 @@ public sealed class LauncherUpdater
             launcherDirectory ?? throw new ArgumentNullException(nameof(launcherDirectory)), log);
     }
 
-    /// <summary>当前进程是不是可以自我替换的单文件 exe（从 <c>dotnet run</c> 启动时不是）。</summary>
     public static bool CanSelfUpdate
     {
         get
@@ -39,15 +33,10 @@ public sealed class LauncherUpdater
         }
     }
 
-    /// <summary>当前启动器 exe 的完整路径。</summary>
     public static string? CurrentExecutablePath => Environment.ProcessPath;
 
-    /// <summary>新版本 exe 的暂存位置。</summary>
     public string StagedFile => Path.Combine(_configDirectory, "update", StagedFileName);
 
-    /// <summary>
-    /// 下载新版本 exe 到暂存位置。校验（大小 + SHA-256）不通过、或文件不是有效 exe 时返回 null。
-    /// </summary>
     public async Task<string?> DownloadAsync(
         LauncherUpdateAsset asset,
         IProgress<DownloadProgress>? progress = null,
@@ -60,8 +49,7 @@ public sealed class LauncherUpdater
 
         var checker = new FileChecker { Size = asset.Size, Sha256 = asset.Sha256 };
 
-        // 暂存目录可能残留上一次（甚至旧版本）的安装包；校验不通过时先删掉再下载，
-        // 避免断点续传把陈旧文件当成同一次下载继续拼。
+        // 残留的旧包校验不过就删掉，免得续传把陈旧文件拼进来
         if (File.Exists(target) && !checker.Check(target))
         {
             _log.Info("暂存的更新文件校验不通过，已删除并重新下载");
@@ -95,10 +83,6 @@ public sealed class LauncherUpdater
         return target;
     }
 
-    /// <summary>
-    /// 把暂存的新 exe 换到目标位置。目标默认是当前进程的 exe；
-    /// 先给旧文件改名成 <c>.old</c>，换位失败时再回滚。
-    /// </summary>
     public void Apply(string? targetExePath = null)
     {
         var exe = (targetExePath ?? CurrentExecutablePath)
@@ -120,7 +104,7 @@ public sealed class LauncherUpdater
         }
         catch
         {
-            // 换位失败：把旧文件改回原名，保证启动器还能用。
+            // 换位失败就把旧文件改回去，至少还能启动
             try
             {
                 File.Move(backup, exe);
@@ -136,7 +120,6 @@ public sealed class LauncherUpdater
         _log.Info($"启动器已替换为更新文件：{exe}");
     }
 
-    /// <summary>启动替换后的新进程。</summary>
     public static void Restart(string? exePath = null)
     {
         var exe = (exePath ?? CurrentExecutablePath)
@@ -149,7 +132,6 @@ public sealed class LauncherUpdater
         });
     }
 
-    /// <summary>启动时清理上一次更新留下的 <c>.old</c> 备份。</summary>
     public static void CleanupLeftovers(ILogger log)
     {
         var exe = CurrentExecutablePath;
@@ -169,7 +151,6 @@ public sealed class LauncherUpdater
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 旧进程可能还没完全退出，下次启动再删。
             log.Warn("清理旧版备份失败（下次启动会再试）", ex);
         }
     }

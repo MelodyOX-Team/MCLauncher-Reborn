@@ -7,23 +7,8 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services.Auth;
 
-/// <summary>
-/// 微软正版登录（设备码流程）。
-/// <para>链路（缺一不可，顺序也不能乱）：</para>
-/// <list type="number">
-/// <item>申请设备码 → 用户在浏览器确认授权 → 轮询拿到 MSA 令牌（无需回调地址）</item>
-/// <item>MSA 令牌 → Xbox Live 令牌（user.auth.xboxlive.com）</item>
-/// <item>Xbox Live → XSTS 令牌（xsts.auth.xboxlive.com，拿 uhs）</item>
-/// <item>XSTS → Minecraft 访问令牌（login_with_xbox）</item>
-/// <item>查游戏所有权（entitlements）</item>
-/// <item>取玩家档案（profile：id + name）</item>
-/// </list>
-/// <para>
-/// 错误码语义必须映射成人话，否则用户只会看到一串数字：
-/// XErr <c>2148916227/33/35/38</c> 分别是封禁 / 无 Xbox 档案 / 地区不支持 / 未成年，
-/// 以及 <c>ACCOUNT_SUSPENDED</c>、404 无游戏、<c>must sign in again</c>、429/403/503。
-/// </para>
-/// </summary>
+// 换链顺序不能乱：设备码 → MSA → Xbox Live → XSTS（拿 uhs）→ login_with_xbox → 所有权 → profile
+// XErr 2148916227/33/35/38 分别是封禁 / 无 Xbox 档案 / 地区不支持 / 未成年
 public sealed class MicrosoftAuthService
 {
     private const long XErrBanned = 2148916227;
@@ -42,13 +27,10 @@ public sealed class MicrosoftAuthService
         _log = log;
     }
 
-    /// <summary>当前配置的客户端 ID（可能为 null）。</summary>
     public string? ClientId => _config.ResolveMsClientId();
 
-    /// <summary>没有客户端 ID 时登录不可用，界面应引导而不是崩溃。</summary>
     public bool IsConfigured => ClientId is not null;
 
-    /// <summary>用刷新令牌重新走一遍换链（令牌过期时调用，用户无感）。</summary>
     public async Task<Account> RefreshAsync(
         Account account,
         IProgress<MsAuthProgress>? progress = null,
@@ -74,13 +56,12 @@ public sealed class MicrosoftAuthService
             },
             ct).ConfigureAwait(false);
 
-        // 有些刷新响应不回传新的 refresh_token，这时必须保留旧的。
+        // 刷新响应可能不带新的 refresh_token，得保留旧的
         token.RefreshToken ??= account.RefreshToken;
 
         return await WalkChainAsync(token, clientId, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>令牌将在 <paramref name="margin"/> 内过期时自动刷新，否则原样返回。</summary>
     public async Task<Account> EnsureFreshAsync(
         Account account,
         TimeSpan margin,
@@ -96,23 +77,9 @@ public sealed class MicrosoftAuthService
         return await RefreshAsync(account, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// 给界面用的登录流程说明：设备码流程，用户不需要配置任何东西。
-    /// </summary>
     public string DescribeSetup()
         => "启动器会打开浏览器并显示一次性验证码，确认授权后自动完成登录。";
 
-    /// <summary>
-    /// 设备码登录：**完全不需要注册任何回调地址**。
-    /// <para>
-    /// 启动器申请一个短码，并打开微软返回的验证页（<c>https://www.microsoft.com/link</c>）。
-    /// 该短码由界面展示、可一键复制，用户在页面上粘贴后登录并确认授权。
-    /// 注意不要拼接 <c>?otc=</c>：微软会把这条路径当作第一方授权处理，普通应用会被拒绝。
-    /// </para>
-    /// <para>
-    /// 启动器按微软给的间隔轮询令牌端点，用户授权完就自动拿到令牌。
-    /// </para>
-    /// </summary>
     public async Task<Account> LoginWithDeviceCodeAsync(
         IProgress<MsDeviceCodePrompt>? prompt,
         IProgress<MsAuthProgress>? progress = null,
@@ -152,8 +119,6 @@ public sealed class MicrosoftAuthService
             ? MsAuthEndpoints.VerificationPage
             : device.VerificationUri!;
 
-        // 有完整地址就用完整地址；否则用服务端给的验证页根地址。
-        // 不能自己拼 ?otc=，那条路径会被微软按第一方应用处理并拒绝普通应用。
         var linkUri = !string.IsNullOrWhiteSpace(device.VerificationUriComplete)
             ? device.VerificationUriComplete!
             : verificationUri;
@@ -182,7 +147,7 @@ public sealed class MicrosoftAuthService
                 throw new MsAuthException(MsAuthFailure.Timeout, "设备码已过期，请重新发起登录。");
             }
 
-            // 必须遵守微软给的最小间隔，否则会被判定为 slow_down 并延长间隔。
+            // 得守住微软给的最小间隔，否则会被判 slow_down
             await Task.Delay(interval, ct).ConfigureAwait(false);
 
             try
@@ -204,8 +169,7 @@ public sealed class MicrosoftAuthService
             }
             catch (HttpApiException ex)
             {
-                // 未授权时令牌端点的响应是 HTTP 400 + {"error":"authorization_pending"}，
-                // 这是正常中间态，绝不能当成失败。
+                // 未授权时是 HTTP 400 + authorization_pending，这是正常中间态
                 switch (ParseOAuthError(ex.ResponseBody))
                 {
                     case "authorization_pending":
@@ -229,7 +193,6 @@ public sealed class MicrosoftAuthService
         }
     }
 
-    /// <summary>从令牌端点的 400 响应体里取出 OAuth 错误码。</summary>
     private static string? ParseOAuthError(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
@@ -247,8 +210,6 @@ public sealed class MicrosoftAuthService
         }
     }
 
-    // ------------------------------------------------------------------ 换链
-
     private async Task<Account> WalkChainAsync(
         MsTokenResponse token,
         string clientId,
@@ -260,8 +221,7 @@ public sealed class MicrosoftAuthService
             throw new MsAuthException(MsAuthFailure.Unknown, "微软没有返回访问令牌");
         }
 
-        // 先把实际授予的 scope 记下来：Xbox 换链失败时，这条日志能立刻区分
-        // "权限没被同意" 与 "令牌前缀/账号问题"，避免在 Azure 配置上瞎猜。
+        // 记下实际授予的 scope，换链失败时能分清是权限没同意还是账号问题
         _log.Info($"MSA 令牌已获取，实际授予的 scope：{token.Scope ?? "(未返回 scope 字段)"}");
 
         if (token.Scope is { Length: > 0 } granted
@@ -280,7 +240,6 @@ public sealed class MicrosoftAuthService
         Report(progress, "获取 XSTS 令牌", "正在向 Xbox 安全令牌服务申请令牌");
         var (xstsToken, uhs, gamertag) = await AuthorizeXstsAsync(xblToken, ct).ConfigureAwait(false);
 
-        // Minecraft 的 XSTS 响应通常只有 uhs，玩家代号需要再查一次 Xbox Live 依赖方。
         gamertag ??= await FetchGamertagAsync(xblToken, ct).ConfigureAwait(false);
 
         Report(progress, "登录 Minecraft", "正在用 Xbox 令牌换取 Minecraft 访问令牌");
@@ -343,14 +302,8 @@ public sealed class MicrosoftAuthService
         return token;
     }
 
-    /// <summary>
-    /// MSA 令牌 → Xbox Live 令牌。
-    /// <para>
-    /// <c>RpsTicket</c> 的前缀取决令牌来源：微软账号中心 v2 端点拿到的是 JWT，用 <c>d=</c>；
-    /// Live SDK 那套拿到的是紧凑令牌，得用 <c>t=</c>。两种在国内都有人踩过，
-    /// 所以第一种失败就换前缀再试一次；两次都失败时抛**第一次**的错误，保留最原始的错误语义。
-    /// </para>
-    /// </summary>
+    // RpsTicket 前缀看令牌来源：v2 端点是 JWT 用 d=，Live SDK 是紧凑令牌用 t=
+    // 国内两种都有人踩过，d= 失败就换 t= 再试，两次都失败仍抛第一次的错
     private async Task<string> AuthenticateXboxLiveAsync(string msaToken, CancellationToken ct)
     {
         try
@@ -398,7 +351,6 @@ public sealed class MicrosoftAuthService
         }
         catch (HttpApiException ex)
         {
-            // 这一步同样会回 XErr（比如封禁 / 无 Xbox 档案），不能当成通用的 HTTP 失败处理。
             throw MapXboxFailure(ex);
         }
     }
@@ -437,16 +389,10 @@ public sealed class MicrosoftAuthService
         }
         catch (HttpApiException ex)
         {
-            // XSTS 的失败几乎都靠响应体里的 XErr 才能分辨原因。
             throw MapXboxFailure(ex);
         }
     }
 
-    /// <summary>
-    /// 取 Xbox 玩家代号。以 <c>http://xboxlive.com</c> 为 relying party 调一次 XSTS，
-    /// 声明里才会带 <c>gtg</c>（Minecraft 的 relying party 只返回 uhs）。
-    /// 只是展示用，失败不影响登录。
-    /// </summary>
     private async Task<string?> FetchGamertagAsync(string xblToken, CancellationToken ct)
     {
         try
@@ -541,7 +487,7 @@ public sealed class MicrosoftAuthService
         }
         catch (HttpApiException ex)
         {
-            // 404 = 这个账号没有 Minecraft 档案。
+            // 404 = 这个账号没有 Minecraft 档案
             throw ex.StatusCode == HttpStatusCode.NotFound
                 ? new MsAuthException(MsAuthFailure.NoGameOwnership, "该账号没有 Minecraft 档案", ex)
                 : MapApiException(ex);
@@ -556,12 +502,6 @@ public sealed class MicrosoftAuthService
         return profile;
     }
 
-    // ------------------------------------------------------------------ 错误映射
-
-    /// <summary>
-    /// Xbox Live / XSTS 两处共用的失败映射：这两步都会在响应体里回 <c>XErr</c>，
-    /// 拿到 XErr 才能分辨"封禁 / 没有 Xbox 档案 / 地区不支持 / 未成年"。
-    /// </summary>
     private MsAuthException MapXboxFailure(HttpApiException ex)
     {
         var body = ex.ResponseBody;
@@ -574,7 +514,6 @@ public sealed class MicrosoftAuthService
             }
             catch (JsonException)
             {
-                // 不是预期的 JSON，退回通用映射。
             }
 
             if (parsed is not null && parsed.XErr != 0)
@@ -598,9 +537,7 @@ public sealed class MicrosoftAuthService
 
     private static MsAuthException MapApiException(HttpApiException ex)
     {
-        // Mojang 对未获许可的应用注册会回 403 + errorMessage "Invalid app registration"。
-        // 这不是配置写错，而是"新应用必须先进允许清单"，必须单独识别出来，
-        // 否则会被下面的通用 401/403 分支糊成一句没用的"微软拒绝了这次请求"。
+        // 403 + "Invalid app registration" 是新应用没进白名单，不是配置写错
         if (ex.ResponseBody is { } rawBody
             && rawBody.Contains("Invalid app registration", StringComparison.OrdinalIgnoreCase))
         {
@@ -634,7 +571,7 @@ public sealed class MicrosoftAuthService
 
         return ex.StatusCode switch
         {
-            // 报错里必须带上"哪个接口 + 服务端原话"，否则 401/403 根本无从排查。
+            // 401/403 必须带上接口和服务端原话，否则没法排查
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                 new MsAuthException(
                     MsAuthFailure.Unknown,
@@ -647,7 +584,6 @@ public sealed class MicrosoftAuthService
         };
     }
 
-    /// <summary>把服务端原始响应截断成可展示的一小段 —— 排查 401/403 全靠它。</summary>
     private static string Summarize(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))

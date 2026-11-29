@@ -7,7 +7,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>支持的加载器种类。</summary>
 public enum ModLoaderKind
 {
     Fabric,
@@ -17,7 +16,6 @@ public enum ModLoaderKind
     OptiFine,
 }
 
-/// <summary>加载器版本选项。</summary>
 public sealed class LoaderVersionOption
 {
     public required string Version { get; init; }
@@ -33,12 +31,10 @@ public sealed class LoaderVersionOption
     public override string ToString() => Display;
 }
 
-/// <summary>加载器安装请求。</summary>
 public sealed class LoaderInstallRequest
 {
     public required string GameRoot { get; init; }
 
-    /// <summary>基底原版版本 id（必须已经安装）。</summary>
     public required string GameVersion { get; init; }
 
     public required ModLoaderKind Kind { get; init; }
@@ -48,12 +44,10 @@ public sealed class LoaderInstallRequest
     public InstallOptions InstallOptions { get; init; } = new();
 }
 
-/// <summary>加载器安装结果。</summary>
 public sealed class LoaderInstallResult
 {
     public bool Success { get; init; }
 
-    /// <summary>安装后产生的版本 id（用于界面自动选中）。</summary>
     public string? VersionId { get; init; }
 
     public string? Error { get; init; }
@@ -63,15 +57,8 @@ public sealed class LoaderInstallResult
     public static LoaderInstallResult Fail(string error) => new() { Success = false, Error = error };
 }
 
-/// <summary>
-/// 加载器自动安装。
-/// <list type="bullet">
-/// <item><b>Fabric / Quilt</b>：拿 <c>profile/json</c> 直接落一个 <c>inheritsFrom</c> 的版本 JSON，**全程不需要 Java**。</item>
-/// <item><b>Forge / NeoForge</b>：下载 installer jar 后由 <see cref="ForgeInstallerService"/> 解析
-/// <c>install_profile.json</c> 并直接执行其中的处理器，不运行 <c>--installClient</c>。</item>
-/// <item><b>OptiFine</b>：第一版只做"把 jar 放进 mods"，不做版本 JSON 注入。</item>
-/// </list>
-/// </summary>
+// Fabric/Quilt 只落一个 inheritsFrom 的版本 JSON，全程不需要 Java；
+// Forge/NeoForge 的安装器不跑 --installClient，由 ForgeInstallerService 自己执行处理器。
 public sealed partial class ModLoaderService
 {
     private const string FabricMetaBase = "https://meta.fabricmc.net/v2";
@@ -119,9 +106,6 @@ public sealed partial class ModLoaderService
         _ => "OptiFine",
     };
 
-    /// <summary>
-    /// 解析整合包里的加载器描述，兼容 <c>Fabric 0.15.3</c> 与 CurseForge 的 <c>fabric-0.15.3</c>。
-    /// </summary>
     public static (ModLoaderKind Kind, string? Version)? ParseLoaderDescription(string? description)
     {
         if (string.IsNullOrWhiteSpace(description))
@@ -151,9 +135,6 @@ public sealed partial class ModLoaderService
         return (kind.Value, string.IsNullOrWhiteSpace(version) ? null : version);
     }
 
-    // ------------------------------------------------------------------ 版本列表
-
-    /// <summary>列出该加载器针对某个原版版本的可用加载器版本。</summary>
     public async Task<IReadOnlyList<LoaderVersionOption>> ListLoaderVersionsAsync(
         ModLoaderKind kind,
         string gameVersion,
@@ -187,7 +168,6 @@ public sealed partial class ModLoaderService
             .ToList();
     }
 
-    /// <summary>该原版版本是否有对应的 Fabric/Quilt 加载器（meta 里能查到 profile 即可）。</summary>
     public async Task<bool> HasLoaderForAsync(ModLoaderKind kind, string gameVersion, CancellationToken ct = default)
     {
         var baseUrl = kind == ModLoaderKind.Quilt ? QuiltMetaBase : FabricMetaBase;
@@ -206,9 +186,6 @@ public sealed partial class ModLoaderService
         }
     }
 
-    /// <summary>
-    /// 取加载器元数据：镜像优先时并行竞速，官方优先时按候选顺序回退。
-    /// </summary>
     private Task<string> GetMetadataAsync(IReadOnlyList<DownloadCandidate> candidates, CancellationToken ct) =>
         _resolver.PreferMirrorForVersionList
             ? _downloader.GetStringRaceAsync(candidates, ct)
@@ -216,7 +193,6 @@ public sealed partial class ModLoaderService
 
     private async Task<IReadOnlyList<LoaderVersionOption>> ListForgeAsync(string gameVersion, CancellationToken ct)
     {
-        // 版本列表与推荐版本互不依赖，并行取；推荐版本失败不影响列表。
         var versionsTask = FetchForgeVersionsAsync(gameVersion, ct);
         var promosTask = FetchForgePromotionsAsync(ct);
         await Task.WhenAll(versionsTask, promosTask).ConfigureAwait(false);
@@ -230,8 +206,7 @@ public sealed partial class ModLoaderService
 
         foreach (var version in versions)
         {
-            // maven 里同一个 Forge 构建可能带 "-<原版版本>" 后缀（只有这种制品才含 universal jar），
-            // 和 promotions 的推荐号比较时要把后缀去掉，否则 1.7.10 这种永远匹配不到推荐版本。
+            // maven 版本号可能带 -<原版> 后缀，比较推荐版本前要去掉，否则 1.7.10 永远匹配不到
             var comparable = StripGameVersionSuffix(version, gameVersion);
             result.Add(new LoaderVersionOption
             {
@@ -241,17 +216,12 @@ public sealed partial class ModLoaderService
             });
         }
 
-        // maven-metadata 的顺序并不可靠（1.7.10 是旧构建在前，1.12.2 反而新构建在后），
-        // 自己按构建号倒序，避免对话框默认选中一个多年前的旧构建。
+        // maven-metadata 顺序不可靠，按构建号倒序
         return result
             .OrderByDescending(option => BuildSortKey(option.Version), StringComparer.Ordinal)
             .ToList();
     }
 
-    /// <summary>
-    /// 获取 Forge 版本列表。镜像有专用的 <c>/forge/minecraft/&lt;原版&gt;</c> 接口，
-    /// 返回的 JSON 与官方 maven-metadata.xml 结构不同，这里按响应内容选择解析方式。
-    /// </summary>
     private async Task<List<string>> FetchForgeVersionsAsync(string gameVersion, CancellationToken ct)
     {
         var candidates = new List<DownloadCandidate>();
@@ -349,10 +319,6 @@ public sealed partial class ModLoaderService
         return result;
     }
 
-    /// <summary>
-    /// 解析 Forge 推荐版本。官方 promotions_slim.json 是 <c>{ "promos": { ... } }</c>，
-    /// 镜像 <c>/forge/promos</c> 是 <c>[{ name, build: { version } }]</c>，两种都要认。
-    /// </summary>
     private static Dictionary<string, string> ParseForgePromotions(string json)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -438,10 +404,6 @@ public sealed partial class ModLoaderService
         return result;
     }
 
-    /// <summary>
-    /// 解析 NeoForge 版本列表。官方接口返回 <c>{ "versions": [...] }</c>，
-    /// 镜像 details 接口返回 <c>{ "files": [{ "name": "...", "type": "DIRECTORY" }] }</c>。
-    /// </summary>
     private static List<string> ParseNeoForgeVersions(string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -498,7 +460,6 @@ public sealed partial class ModLoaderService
         return result;
     }
 
-    /// <summary>去掉 Forge maven 版本号里重复的原版后缀：<c>10.13.4.1614-1.7.10</c> → <c>10.13.4.1614</c>。</summary>
     private static string StripGameVersionSuffix(string version, string gameVersion)
     {
         var suffix = "-" + gameVersion;
@@ -507,7 +468,6 @@ public sealed partial class ModLoaderService
             : version;
     }
 
-    /// <summary>把 <c>10.13.4.1614</c> 这类构建号补齐成可直接按字符串比较的排序键。</summary>
     private static string BuildSortKey(string version)
     {
         var parts = version.Split('-')[0].Split('.');
@@ -525,8 +485,6 @@ public sealed partial class ModLoaderService
 
         return builder.ToString();
     }
-
-    // ------------------------------------------------------------------ 安装
 
     public async Task<LoaderInstallResult> InstallAsync(
         LoaderInstallRequest request,
@@ -558,10 +516,6 @@ public sealed partial class ModLoaderService
         }
     }
 
-    /// <summary>
-    /// 只获取 Fabric / Quilt 的 profile JSON，不落盘、不下载依赖。
-    /// 供「原版 + 加载器合并成一个自洽实例」的直装流程使用。
-    /// </summary>
     public async Task<GameVersionJson> GetFabricLikeProfileAsync(
         ModLoaderKind kind,
         string gameVersion,
@@ -648,7 +602,7 @@ public sealed partial class ModLoaderService
 
         var versionId = version.Id!;
 
-        // 安装器里的版本 JSON 自带 inheritsFrom；先按原样落盘，补全后再交给实例/引擎流程合并。
+        // 先按原样落盘（自带 inheritsFrom），补全后再交给合并流程
         _repository.Save(request.GameRoot, version);
 
         var report = await _installer
@@ -660,10 +614,6 @@ public sealed partial class ModLoaderService
             : LoaderInstallResult.Fail($"加载器已安装，但补全依赖失败（{report.Failed} 个）");
     }
 
-    /// <summary>
-    /// 只解析 Forge / NeoForge 安装器并执行处理器，返回加载器版本 JSON。
-    /// 供「原版 + 加载器合并成一个自洽实例」的直装流程使用，不需要先安装原版基底目录。
-    /// </summary>
     public async Task<GameVersionJson> GetForgeLikeVersionAsync(
         ModLoaderKind kind,
         string gameRoot,
@@ -707,7 +657,6 @@ public sealed partial class ModLoaderService
             : $"{NeoForgeBase}/{Uri.EscapeDataString(loaderVersion)}/"
               + $"neoforge-{Uri.EscapeDataString(loaderVersion)}-installer.jar";
 
-    /// <summary>安装器需要与目标版本匹配的 Java，这里按原版版本号推断主版本。</summary>
     public static int RequiredJavaMajor(string gameVersion)
     {
         if (McVersionUtil.IsAtLeast(gameVersion, 1, 20, 5))
@@ -728,12 +677,6 @@ public sealed partial class ModLoaderService
         return 8;
     }
 
-    // ------------------------------------------------------------------ OptiFine
-
-    /// <summary>
-    /// 把用户提供的 OptiFine jar 作为 Mod 放进 <c>mods/</c>。
-    /// 第一版不做版本 JSON 注入：只适用于"OptiFine 以 Mod 形式加载"的版本。
-    /// </summary>
     public void InstallOptifineAsMod(string gameRoot, string modsDirectory, string optifineJarPath)
     {
         if (!File.Exists(optifineJarPath))
@@ -746,8 +689,6 @@ public sealed partial class ModLoaderService
         File.Copy(optifineJarPath, target, overwrite: true);
         _log.Info($"已把 OptiFine 作为 Mod 安装：{target}");
     }
-
-    // ------------------------------------------------------------------ 响应模型
 
     private sealed class FabricLoaderEntry
     {

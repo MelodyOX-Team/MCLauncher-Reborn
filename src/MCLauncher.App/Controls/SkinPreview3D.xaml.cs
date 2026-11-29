@@ -8,11 +8,6 @@ using System.Windows.Media.Media3D;
 
 namespace MCLauncher.App.Controls;
 
-/// <summary>
-/// 可拖拽旋转的 3D 皮肤预览：按原版模型摆出头、身体、四肢与背后的披风，
-/// 外套层按逐像素透明叠在底图上。每个面单独裁切纹理，避免整图 UV 受模型包围盒影响；
-/// 纤细模型的胳膊按 3 像素宽处理。
-/// </summary>
 public partial class SkinPreview3D : UserControl
 {
     public static readonly DependencyProperty SkinTextureProperty = DependencyProperty.Register(
@@ -58,21 +53,18 @@ public partial class SkinPreview3D : UserControl
         Loaded += (_, _) => RebuildModel();
     }
 
-    /// <summary>皮肤纹理；为空时只显示空场景。</summary>
     public BitmapSource? SkinTexture
     {
         get => (BitmapSource?)GetValue(SkinTextureProperty);
         set => SetValue(SkinTextureProperty, value);
     }
 
-    /// <summary>披风纹理（64×32）；为空时不画披风。</summary>
     public BitmapSource? CapeTexture
     {
         get => (BitmapSource?)GetValue(CapeTextureProperty);
         set => SetValue(CapeTextureProperty, value);
     }
 
-    /// <summary>纤细（Alex）模型。</summary>
     public bool IsSlim
     {
         get => (bool)GetValue(IsSlimProperty);
@@ -163,7 +155,6 @@ public partial class SkinPreview3D : UserControl
         _currentPixels = null;
     }
 
-    /// <summary>转成 BGRA32 像素缓冲，贴图时按最近邻放大，避免线性插值把像素糊掉。</summary>
     private static TexturePixels? ToPixels(BitmapSource? texture)
     {
         if (texture is null)
@@ -179,12 +170,9 @@ public partial class SkinPreview3D : UserControl
         return new TexturePixels(pixels, stride);
     }
 
-    /// <summary>64×64 皮肤：底图 + 外套层。</summary>
     private void AddModernModel(bool slim)
     {
-        // 部件按原版尺寸互相贴合，不留缝（留缝会透出背景变成一条浅色细线）。
-        // 贴合后相邻面会共面闪烁，所以把被完全挡住的面直接去掉，交给挡在前面的部件显示：
-        // 躯干顶面 → 头部底面，腿顶面 → 躯干底面，腿/手臂朝向身体的面 → 躯干侧面。
+        // 部件贴合不留缝，否则透出背景变成浅色细线；被完全挡住的面直接去掉，免得共面闪烁。
         var torso = Torso with { Top = null };
         var rightLeg = RightLeg with { Top = null, Left = null };
         var leftLeg = LeftLeg with { Top = null, Right = null };
@@ -210,14 +198,13 @@ public partial class SkinPreview3D : UserControl
         AddBox(-2, -10, 0, 4, 12, 4, rightLeg);
         AddBox(2, -10, 0, 4, 12, 4, leftLeg);
 
-        // 外套层：比底图各方向外扩 0.5 像素；腿套顶部错开 0.02，避免两块裤腿共面闪烁。
+        // 外套层各方向外扩 0.5 像素；腿套顶部错开 0.02，避免两块裤腿共面闪烁。
         AddBox(0, 12, 0, 9, 9, 9, HeadCover);
         AddBox(0, 2, 0, 9, 13, 5, TorsoCover);
         AddBox(-2, -10, 0, 5, 12.98, 5.01, RightLegCover);
         AddBox(2, -10, 0, 5, 13.02, 5.02, LeftLegCover);
     }
 
-    /// <summary>64×32 旧皮肤：没有左臂左右腿独立纹理，也没有外套层，左右对称复用。</summary>
     private void AddLegacyModel()
     {
         AddBox(0, 12, 0, 8, 8, 8, Head);
@@ -228,10 +215,6 @@ public partial class SkinPreview3D : UserControl
         AddBox(2, -10, 0, 4, 12, 4, RightLeg with { Top = null, Right = null });
     }
 
-    /// <summary>
-    /// 披风：10×16×1 的薄片从肩线（y=8）垂到膝盖上方，挂在背后并向外倾 10°，
-    /// 和原版一样只在后背露出可见面。
-    /// </summary>
     private void AddCape()
     {
         var tilt = new RotateTransform3D(
@@ -256,8 +239,7 @@ public partial class SkinPreview3D : UserControl
         var z0 = z - depth / 2;
         var z1 = z + depth / 2;
 
-        // 每个面都按“站在外面看”的左下 → 右下 → 右上 → 左上排列，正面朝外。
-        // map 里为 null 的面表示被相邻部件完全挡住，不生成。
+        // 每个面按站在外面看的左下 → 右下 → 右上 → 左上排列，正面朝外。
         if (map.Front is { } front)
         {
             AddFace(
@@ -327,7 +309,6 @@ public partial class SkinPreview3D : UserControl
         mesh.Normals.Add(normal);
         mesh.Normals.Add(normal);
 
-        // 裁切后的单面纹理直接铺满四边形。
         mesh.TextureCoordinates.Add(new Point(0, 1));
         mesh.TextureCoordinates.Add(new Point(1, 1));
         mesh.TextureCoordinates.Add(new Point(1, 0));
@@ -358,8 +339,7 @@ public partial class SkinPreview3D : UserControl
             return cached;
         }
 
-        // WPF 3D 关不掉线性采样，8×8 的皮肤面直接贴上会糊；先按最近邻放大 8 倍，
-        // 让每个纹理像素在屏幕上接近 1:1，边缘就保持锐利。
+        // WPF 3D 关不掉线性采样，8×8 的面直接贴会糊，先最近邻放大 8 倍。
         const int scale = 8;
         var source = _currentPixels!.Value;
         var x0 = (int)rect.X;
@@ -400,13 +380,8 @@ public partial class SkinPreview3D : UserControl
         return material;
     }
 
-    /// <summary>一张纹理的 BGRA32 像素缓冲。</summary>
     private readonly record struct TexturePixels(byte[] Pixels, int Stride);
 
-    /// <summary>
-    /// 一个方块六个面的 UV 区域，顺序与 <see cref="AddBox"/> 的面顺序一致；
-    /// 为 null 表示该面被相邻部件挡住，不生成。
-    /// </summary>
     private readonly record struct FaceMap(
         Rect? Left,
         Rect? Right,
@@ -495,10 +470,7 @@ public partial class SkinPreview3D : UserControl
         new Rect(4, 48, 4, 4), new Rect(8, 48, 4, 4),
         new Rect(4, 52, 4, 12), new Rect(12, 52, 4, 12));
 
-    /// <summary>
-    /// 披风纹理（64×32）里的 10×16 薄片。原版把披风转 180° 挂在背后，
-    /// 所以这里把左右与前后对调：(1,1) 那块才是从背后看到的面。
-    /// </summary>
+    // 原版把披风转 180° 挂在背后，左右与前后对调，(1,1) 那块才是从背后看到的面。
     private static readonly FaceMap Cape = new(
         new Rect(0, 1, 1, 16), new Rect(11, 1, 1, 16),
         new Rect(1, 0, 10, 1), new Rect(11, 0, 10, 1),

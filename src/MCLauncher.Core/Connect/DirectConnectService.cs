@@ -7,10 +7,6 @@ using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Connect;
 
-/// <summary>
-/// 好友直连房间：检测局域网端口、启动双栈转发器、尝试 UPnP 映射，生成 24 小时有效的邀请。
-/// 不依赖任何外部服务，也不做 DNS 解析；网络路径只有局域网、公网 IPv6 与路由器映射。
-/// </summary>
 public sealed class DirectConnectService : IDisposable
 {
     private static readonly TimeSpan NetworkCacheLifetime = TimeSpan.FromSeconds(60);
@@ -43,7 +39,6 @@ public sealed class DirectConnectService : IDisposable
         }
     }
 
-    /// <summary>扫描本机地址与 UPnP 网关；结果缓存 60 秒。</summary>
     public async Task<DirectNetworkInfo> InspectNetworkAsync(
         bool force = false,
         CancellationToken ct = default)
@@ -106,7 +101,6 @@ public sealed class DirectConnectService : IDisposable
         return _cachedNetwork;
     }
 
-    /// <summary>读取实例 <c>logs/latest.log</c>，找出最后一次「对局域网开放」的端口。</summary>
     public async Task<int?> DetectLanPortAsync(string instanceDirectory, CancellationToken ct = default)
     {
         var path = Path.Combine(instanceDirectory, "logs", "latest.log");
@@ -299,8 +293,7 @@ public sealed class DirectConnectService : IDisposable
         }
         catch
         {
-            // 映射建立后若后续步骤失败（例如手动填写的公网地址无效），
-            // 要立刻逐个删除已建立的映射，不能等 5 分钟租约到期才释放端口。
+            // 后面步骤失败要立刻删掉已建映射，别等 5 分钟租约自动回收。
             foreach (var mapping in mappings)
             {
                 try
@@ -385,7 +378,6 @@ public sealed class DirectConnectService : IDisposable
         }
     }
 
-    /// <summary>解析邀请并探测所有候选地址，返回第一个可达的。</summary>
     public async Task<DirectJoinResult> ResolveInvitationAsync(
         string input,
         CancellationToken ct = default)
@@ -448,8 +440,7 @@ public sealed class DirectConnectService : IDisposable
 
             if (!alive)
             {
-                // 单次探测失败可能只是游戏短暂卡顿（GC、加载区块），
-                // 连续两次都失败才判定世界已关闭，避免误拆房间。
+                // 卡顿（GC、加载区块）会掉一次探测，连续两次失败才算世界关了。
                 probeFailures++;
                 if (probeFailures < 2)
                 {
@@ -484,7 +475,7 @@ public sealed class DirectConnectService : IDisposable
                 }
                 catch (InvalidOperationException ex) when (IsMappingConflict(ex))
                 {
-                    // 路由器报 718（ConflictInMappingEntry）：映射已存在，视为续租成功。
+                    // 718 表示映射已存在，续租时当成功。
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
                                                or OperationCanceledException or IOException)
@@ -495,10 +486,6 @@ public sealed class DirectConnectService : IDisposable
         }
     }
 
-    /// <summary>
-    /// UPnP 错误 718 / ConflictInMappingEntry：相同外部端口已有映射。
-    /// 续租场景下这说明目标映射已经存在，可直接按成功处理。
-    /// </summary>
     private static bool IsMappingConflict(Exception ex) =>
         ex.Message.Contains("ConflictInMappingEntry", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("UPnP 错误 718", StringComparison.OrdinalIgnoreCase);
@@ -587,7 +574,6 @@ public sealed class DirectConnectService : IDisposable
         return result;
     }
 
-    /// <summary>找出与 UPnP 网关同网段的本机 IPv4，作为映射的内部地址。</summary>
     private static string? FindInternalClientFor(string gatewayHost)
     {
         if (!IPAddress.TryParse(gatewayHost, out var gateway) || gateway.AddressFamily != AddressFamily.InterNetwork)
@@ -637,8 +623,7 @@ public sealed class DirectConnectService : IDisposable
             }
         }
 
-        // 没有同网段地址时返回 null，由调用方跳过该网关；
-        // 用其它网卡的地址建映射只会得到一条并不可达的“成功”记录。
+        // 拿别的网卡地址建映射会「成功」但不可达，宁可不映射。
         return null;
     }
 
@@ -669,7 +654,7 @@ public sealed class DirectConnectService : IDisposable
 
         session.Monitor.Cancel();
 
-        // 退出阶段不能无限期等待：转发器最多等 2 秒，超时交给进程回收。
+        // 退出时最多等 2 秒，超时就交给进程回收。
         try
         {
             if (!session.Forwarder.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2)))
@@ -684,7 +669,6 @@ public sealed class DirectConnectService : IDisposable
 
         session.Monitor.Dispose();
 
-        // 删除映射只是尽力而为，租约到期后路由器会自行回收。
         _ = Task.WhenAll(session.Mappings.Select(async mapping =>
         {
             try
@@ -694,7 +678,6 @@ public sealed class DirectConnectService : IDisposable
             }
             catch (Exception)
             {
-                // 退出阶段不再打扰用户。
             }
         }));
     }

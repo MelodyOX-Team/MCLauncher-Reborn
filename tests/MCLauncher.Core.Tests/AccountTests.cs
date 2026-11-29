@@ -7,10 +7,7 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class AccountTests
 {
-    /// <summary>
-    /// 离线 UUID 必须等于 <c>UUID.nameUUIDFromBytes(("OfflinePlayer:"+name).getBytes(UTF_8))</c>。
-    /// 这几个值是按 Java 算法独立算出来的参照值，写死在这里防止将来"顺手改成普通 MD5"。
-    /// </summary>
+    // 参照值按 Java UUID.nameUUIDFromBytes("OfflinePlayer:"+name) 独立算出，防止被改成普通 MD5
     [Theory]
     [InlineData("Notch", "b50ad385829d3141a2167e7d7539ba7f")]
     [InlineData("Steve", "5627dd98e6be3c21b8a8e92344183641")]
@@ -24,9 +21,7 @@ public sealed class AccountTests
         var uuid = HashUtil.OfflinePlayerUuid("Notch");
 
         Assert.Equal(32, uuid.Length);
-        // version 3
         Assert.Equal('3', uuid[12]);
-        // RFC 4122 variant（8/9/a/b）
         Assert.Contains(uuid[16], "89ab");
     }
 
@@ -72,10 +67,8 @@ public sealed class AccountTests
             service.Select(second);
             service.SetDisabled(second, true, "令牌已失效");
 
-            // 失效账号不再被视为当前账号，自动落到下一个可用账号。
             Assert.Equal(first.Uuid, service.Selected?.Uuid);
 
-            // 重新登录成功（标记恢复）后回到原来的当前账号。
             service.SetDisabled(second, false);
             Assert.Equal(second.Uuid, service.Selected?.Uuid);
         }
@@ -109,9 +102,7 @@ public sealed class AccountTests
     public void UUID格式化()
     {
         Assert.Equal("b50ad385-829d-3141-a216-7e7d7539ba7f", HashUtil.FormatUuid("b50ad385829d3141a2167e7d7539ba7f"));
-        // 已是标准写法时原样返回
         Assert.Equal("b50ad385-829d-3141-a216-7e7d7539ba7f", HashUtil.FormatUuid("b50ad385-829d-3141-a216-7e7d7539ba7f"));
-        // 非法长度不抛异常
         Assert.Equal("short", HashUtil.FormatUuid("short"));
     }
 
@@ -121,7 +112,6 @@ public sealed class AccountTests
         var modern = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(21);
         Assert.Equal(System.Text.Encoding.UTF8.WebName, modern.WebName);
 
-        // 老版本不应抛异常
         var legacy = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(8);
         Assert.NotNull(legacy);
     }
@@ -145,17 +135,14 @@ public sealed class AccountTests
             var accountsPath = Path.Combine(config.ConfigDirectory, AccountStore.FileName);
             Assert.True(File.Exists(accountsPath));
 
-            // 文件说明保留在明文里，账号与令牌在加密载荷中。
             var vault = File.ReadAllText(accountsPath);
             Assert.Contains("readme", vault);
             Assert.DoesNotContain("加密测试甲", vault);
 
-            // settings.json 只保留当前账号 ID。
             var settings = File.ReadAllText(Path.Combine(config.ConfigDirectory, "settings.json"));
             Assert.DoesNotContain("\"accounts\"", settings);
             Assert.NotNull(config.Settings.SelectedAccountUuid);
 
-            // 重新构造服务（相当于重启启动器）能解回同一个账号。
             var reloaded = new AccountService(config, log);
             Assert.Equal("加密测试甲", Assert.Single(reloaded.Accounts).Name);
             Assert.Equal(reloaded.Accounts[0].Uuid, reloaded.Selected?.Uuid);
@@ -246,7 +233,6 @@ public sealed class AccountTests
             config.Settings.SelectedAccountUuid = "d958d2314b274db180f07c59a04ec611";
             config.Save();
 
-            // 模拟 TPM 密钥失效后留下的旧文件：结构合法但密文解不开。
             File.WriteAllText(
                 path,
                 "{\"version\":1,\"protector\":\"tpm2\","
@@ -259,7 +245,6 @@ public sealed class AccountTests
             Assert.Single(Directory.GetFiles(config.ConfigDirectory, "accounts-unreadable-*.json"));
             Assert.Equal("d958d2314b274db180f07c59a04ec611", config.Settings.SelectedAccountUuid);
 
-            // 备份之后仍能正常新增账号，并且新文件重启后能解密。
             service.AddOffline("重新添加");
             Assert.True(File.Exists(path));
             Assert.Equal("重新添加", Assert.Single(new AccountService(config, log).Accounts).Name);
@@ -277,12 +262,10 @@ public sealed class AccountTests
             var path = Path.Combine(config.ConfigDirectory, AccountStore.FileName);
             var vault = File.ReadAllText(path);
 
-            // 不允许再写入任何可绕过 TPM/DPAPI 主通道的备用包装。
             Assert.DoesNotContain("machineKeyFallback", vault);
             Assert.DoesNotContain("outerFallback", vault);
             Assert.Contains("\"protector\"", vault);
 
-            // 同一台机器重启后仍能正常解回账号。
             Assert.Equal("单通道账号", Assert.Single(new AccountService(config, log).Accounts).Name);
         });
     }

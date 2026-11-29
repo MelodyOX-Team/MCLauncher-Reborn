@@ -67,7 +67,6 @@ public sealed class LibraryTests
                                      "natives-linux":{"sha1":"c","size":1,"url":"https://x/c.jar"}}}}
         """.Replace("__OS__", os));
 
-        // 必须挑出当前平台的分类器，而不是词典里第一个。
         Assert.Equal($"natives-{os}", library.ResolveNativeClassifier());
         Assert.True(library.IsNativeLibrary);
     }

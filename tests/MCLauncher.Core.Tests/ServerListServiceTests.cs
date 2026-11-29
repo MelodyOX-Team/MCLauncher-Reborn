@@ -7,6 +7,8 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class ServerListServiceTests
 {
+    // 手写 servers.dat 用的 tag id：0 end / 1 byte / 3 int / 8 string / 9 list / 10 compound
+
     private static ServerListService Create(out TestLog log)
     {
         log = new TestLog();
@@ -96,7 +98,7 @@ public sealed class ServerListServiceTests
             WriteString(writer, "name");
             WriteString(writer, "Hypixel");
 
-            writer.Write((byte)3); // 未知字段：TAG_Int
+            writer.Write((byte)3);
             WriteString(writer, "hidden");
             writer.Write(42);
 
@@ -108,13 +110,13 @@ public sealed class ServerListServiceTests
             WriteString(writer, "acceptTextures");
             writer.Write((byte)2);
 
-            writer.Write((byte)0); // 服务器 compound 结束
+            writer.Write((byte)0);
 
-            writer.Write((byte)10); // 根上的未知 compound
+            writer.Write((byte)10);
             WriteString(writer, "meta");
             writer.Write((byte)0);
 
-            writer.Write((byte)0); // 根结束
+            writer.Write((byte)0);
         }
 
         var entry = Assert.Single(service.Load(temp.Path));
@@ -201,7 +203,6 @@ public sealed class ServerListServiceTests
         Assert.Equal("旧版服务器", entry.Name);
         Assert.Equal("old.example.com:25565", entry.Address);
 
-        // 读完后应已改写为大端文件，游戏才能正常识别。
         var bytes = File.ReadAllBytes(path);
         Assert.Equal(new byte[] { 0x0A, 0x00, 0x00, 0x09, 0x00, 0x07 }, bytes[..6]);
     }
@@ -220,7 +221,6 @@ public sealed class ServerListServiceTests
 
         var bytes = File.ReadAllBytes(ServerListService.GetPath(temp.Path));
 
-        // 根 compound、列表名长度、元素类型与数量都必须是 NBT 规定的大端序。
         Assert.Equal(new byte[] { 0x0A, 0x00, 0x00, 0x09, 0x00, 0x07 }, bytes[..6]);
         Assert.Equal(new byte[] { 0x0A, 0x00, 0x00, 0x00, 0x01 }, bytes[13..18]);
     }

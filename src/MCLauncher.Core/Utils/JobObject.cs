@@ -3,21 +3,13 @@ using System.Security;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// Windows Job Object：把子进程挂到一个 Job 上，设置 KILL_ON_JOB_CLOSE 后，
-/// 只要 Job 句柄被关闭（包括启动器进程崩溃、被 Task Manager 杀掉），
-/// 内核会自动级联杀掉 Job 里所有的子进程，不会留下 frpc / 陶瓦 孤儿进程。
-///
-/// 在嵌套 Job 或受限环境里创建 Job Object 会失败（Windows 限制），
-/// 此时 <see cref="IsAvailable"/> 为 false，服务方应降级为普通 Kill，
-/// 功能不受影响，只是失去崩溃时的内核级自动清理。
-/// </summary>
+// 设了 KILL_ON_JOB_CLOSE 后，句柄一关（包括启动器崩溃/被强杀）内核会连带杀掉 Job 里的子进程。
+// 嵌套 Job 或受限环境下创建会失败，此时 IsAvailable=false，服务方降级成普通 Kill。
 public sealed class JobObject : IDisposable
 {
     private IntPtr _handle;
     private bool _disposed;
 
-    /// <summary>Job Object 是否创建成功。false 表示当前进程处于嵌套或受限环境，无法使用 Job Object。</summary>
     public bool IsAvailable => _handle != IntPtr.Zero;
 
     public JobObject()
@@ -35,7 +27,7 @@ public sealed class JobObject : IDisposable
             {
                 LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
             },
-            // 不设 ProcessMemoryLimit：某些环境下 KILL_ON_JOB_CLOSE + JOB_MEMORY 组合会被拒绝
+            // 不设 ProcessMemoryLimit：某些环境下 KILL_ON_JOB_CLOSE 和 JOB_MEMORY 一起会被拒。
         };
 
         var length = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
@@ -47,8 +39,6 @@ public sealed class JobObject : IDisposable
         }
     }
 
-    /// <summary>把一个已启动的进程挂到 Job 上。之后进程的子进程也自动归入这个 Job。</summary>
-    /// <exception cref="InvalidOperationException">Job Object 不可用或分配失败。</exception>
     public void AssignProcess(System.Diagnostics.Process process)
     {
         if (_disposed)
@@ -76,7 +66,6 @@ public sealed class JobObject : IDisposable
 
         _disposed = true;
 
-        // CloseHandle 会触发 KILL_ON_JOB_CLOSE，内核自动干掉 Job 里所有子进程。
         if (_handle != IntPtr.Zero)
         {
             CloseHandle(_handle);
@@ -86,14 +75,10 @@ public sealed class JobObject : IDisposable
 
     private static void _logWarn(string api, int error)
     {
-        // 这里不挂 ILogger，因为 JobObject 是 Utils 层无依赖工具。
-        // 失败的话服务方在 try/catch 里已经做了降级处理，不需要额外日志。
 #if DEBUG
         System.Diagnostics.Debug.WriteLine($"[JobObject] {api} 失败：{error}");
 #endif
     }
-
-    // ---- Win32 常量与结构 ----
 
     private const int JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
 

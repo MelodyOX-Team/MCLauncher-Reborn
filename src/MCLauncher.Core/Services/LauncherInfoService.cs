@@ -9,10 +9,8 @@ using MCLauncher.Core.Network;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>启动器公告。</summary>
 public sealed class LauncherNotice
 {
-    /// <summary>稳定标识，用于记住「已关闭」。</summary>
     public required string Id { get; init; }
 
     public required string Title { get; init; }
@@ -22,21 +20,17 @@ public sealed class LauncherNotice
     public string? Url { get; init; }
 }
 
-/// <summary>Release 里的一个附件。</summary>
 public sealed class LauncherUpdateAsset
 {
     public required string Name { get; init; }
 
     public required string Url { get; init; }
 
-    /// <summary>字节数；未知时为 -1。</summary>
     public long Size { get; init; } = -1;
 
-    /// <summary>GitHub 给出的 SHA-256 摘要（十六进制）；没有时为 null。</summary>
     public string? Sha256 { get; init; }
 }
 
-/// <summary>GitHub Releases 里的最新版本。</summary>
 public sealed class LauncherUpdate
 {
     public required string Version { get; init; }
@@ -51,10 +45,6 @@ public sealed class LauncherUpdate
 
     public IReadOnlyList<LauncherUpdateAsset> Assets { get; init; } = Array.Empty<LauncherUpdateAsset>();
 
-    /// <summary>
-    /// 可以原地替换启动器的 exe 附件：优先名字里带 MCLauncher 的，否则取第一个 exe。
-    /// 没有 exe 附件时返回 null（只能让用户去 Release 页面手动下载）。
-    /// </summary>
     public LauncherUpdateAsset? ExecutableAsset
     {
         get
@@ -69,34 +59,26 @@ public sealed class LauncherUpdate
     }
 }
 
-/// <summary>
-/// 启动器自身的公告与版本检查：公告直接读网站（GitHub Pages 站点 melodyox.github.io）的
-/// notice.json，gh-proxy 与 GitHub raw 兜底；自动更新读新仓库 MelodyOX-Team/MCLauncher-Reborn 的 Releases。
-/// 所有失败都只记日志并返回 null，启动流程不能因为这两个可选项而中断。
-/// </summary>
+// 公告和更新检查失败只记日志返回 null，不能拖住启动
 public sealed class LauncherInfoService
 {
-    /// <summary>自动更新（Releases）所在仓库。</summary>
     private const string Repository = "MelodyOX-Team/MCLauncher-Reborn";
 
-    /// <summary>公告与网站内容所在仓库（GitHub Pages 站点）。</summary>
     private const string NoticeRepository = "MelodyOX/MelodyOX.github.io";
 
-    /// <summary>公告主地址：直接读站点，GitHub Pages 发布后立即生效。</summary>
     private const string NoticeUrl = "https://melodyox.github.io/notice.json";
 
-    /// <summary>gh-proxy 加速的仓库原始文件，供访问 raw 不稳定的线路兜底。</summary>
     private const string NoticeProxyUrl =
         "https://cdn.gh-proxy.org/https://raw.githubusercontent.com/" + NoticeRepository + "/refs/heads/main/notice.json";
 
-    /// <summary>仓库原始文件兜底；不走 jsDelivr，避免它的 @main 缓存继续返回旧公告。</summary>
+    // 不走 jsDelivr，它的 @main 缓存会一直返回旧公告
     private const string NoticeGitHubUrl =
         "https://raw.githubusercontent.com/" + NoticeRepository + "/main/notice.json";
 
     private const string LatestReleaseUrl =
         "https://api.github.com/repos/" + Repository + "/releases/latest";
 
-    /// <summary>REST API 被限流（未登录请求按 IP 60 次/小时）时的备选：Atom 源不走 REST 配额。</summary>
+    // REST 未登录按 IP 限 60 次/小时，atom 不受影响
     private const string ReleaseAtomUrl =
         "https://github.com/" + Repository + "/releases.atom";
 
@@ -109,7 +91,6 @@ public sealed class LauncherInfoService
         _log = log;
     }
 
-    /// <summary>获取公告；没有公告或获取失败时返回 null。</summary>
     public async Task<LauncherNotice?> FetchNoticeAsync(CancellationToken ct = default)
     {
         var candidates = new[]
@@ -162,10 +143,6 @@ public sealed class LauncherInfoService
         }
     }
 
-    /// <summary>
-    /// 检查最新版本；没有发布或接口失败时返回 null。
-    /// 优先用 REST API（能拿到附件，可原地自更新）；被限流时退回 Atom 源，只保证版本信息。
-    /// </summary>
     public async Task<LauncherUpdate?> CheckUpdateAsync(CancellationToken ct = default)
     {
         try
@@ -217,10 +194,6 @@ public sealed class LauncherInfoService
         };
     }
 
-    /// <summary>
-    /// 从 releases.atom 取最新一条：只解析版本、标题、说明和链接，没有附件信息。
-    /// 这条路径用于 REST API 被限流或临时不可用的情况。
-    /// </summary>
     private async Task<LauncherUpdate?> FetchFromAtomAsync(CancellationToken ct)
     {
         try
@@ -276,7 +249,6 @@ public sealed class LauncherInfoService
         }
     }
 
-    /// <summary>Atom 的 content 是一段转义后的 HTML，横幅只留纯文本。</summary>
     private static string? PlainText(string? html)
     {
         if (string.IsNullOrWhiteSpace(html))
@@ -290,9 +262,6 @@ public sealed class LauncherInfoService
         return text.Length == 0 ? null : text;
     }
 
-    /// <summary>
-    /// 比较版本号（允许前缀 <c>v</c> 与 <c>-beta</c> 之类后缀）。只在候选确实更高时返回 true。
-    /// </summary>
     public static bool IsNewerVersion(string? candidate, string current)
     {
         var left = ParseVersion(candidate);
@@ -343,7 +312,6 @@ public sealed class LauncherInfoService
         return numbers.Length == 0 ? null : numbers;
     }
 
-    /// <summary>解析 Release 的 assets 数组；字段不全的条目直接跳过。</summary>
     private static IReadOnlyList<LauncherUpdateAsset> ParseAssets(JsonElement root)
     {
         if (!root.TryGetProperty("assets", out var list) || list.ValueKind != JsonValueKind.Array)
@@ -379,7 +347,6 @@ public sealed class LauncherInfoService
         return assets;
     }
 
-    /// <summary>GitHub 的 digest 形如 <c>sha256:xxxx</c>；只认 SHA-256。</summary>
     private static string? ParseDigest(string? digest)
     {
         const string prefix = "sha256:";
@@ -397,7 +364,6 @@ public sealed class LauncherInfoService
             ? value.GetString()
             : null;
 
-    /// <summary>GitHub 的 404 表示「还没有这个文件/版本」，属于正常状态而不是错误。</summary>
     private static bool IsNotFound(Exception exception) =>
         exception is HttpRequestException { StatusCode: HttpStatusCode.NotFound }
         || exception.InnerException is HttpRequestException { StatusCode: HttpStatusCode.NotFound };

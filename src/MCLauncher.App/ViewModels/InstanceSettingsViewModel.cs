@@ -7,11 +7,6 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>
-/// 单个实例的独立设置：覆盖项保存在启动器全局设置里（按实例 id 索引），留空即跟随全局。
-/// 实例目录下不写任何配置文件；「实例名称」就是 <c>versions</c> 下的目录名。
-/// 由实例管理页的「游戏设置」在右侧原地展示。
-/// </summary>
 public sealed class InstanceSettingsViewModel : ViewModelBase
 {
     private static readonly Regex WindowSizePattern =
@@ -49,12 +44,8 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         OpenFolderCommand = new RelayCommand(OpenFolder);
     }
 
-    /// <summary>实例配置保存或重置后触发，供实例管理页同步目录与显示名。</summary>
     public event EventHandler? Saved;
 
-    // ---------------------------------------------------------------- 实例信息
-
-    /// <summary>当前实例 id（重命名后会变成新的目录名）。</summary>
     public string InstanceId => _instanceId;
 
     public string InstanceDisplay
@@ -75,7 +66,6 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         private set => SetProperty(ref _status, value);
     }
 
-    /// <summary>切换到指定实例并加载它的覆盖项；同一实例重复进入时保留未保存的编辑。</summary>
     public void Show(string versionId)
     {
         var changed = !string.Equals(_instanceId, versionId, StringComparison.OrdinalIgnoreCase);
@@ -96,18 +86,13 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         Status = DefaultStatus;
     }
 
-    // ---------------------------------------------------------------- 表单
-
-    /// <summary>「跟随全局 / 开启 / 关闭」。</summary>
     public IReadOnlyList<string> IsolationOptions { get; } = new[] { FollowGlobal, "开启", "关闭" };
 
-    /// <summary>「跟随全局 / 窗口化 / 全屏 / 最大化」。</summary>
     public IReadOnlyList<string> InstanceWindowModeOptions { get; } = new[]
     {
         FollowGlobal, "窗口化", "全屏", "最大化",
     };
 
-    /// <summary>窗口大小的常用预设；下拉框允许直接输入任意「宽x高」。</summary>
     public IReadOnlyList<string> WindowSizePresets { get; } = new[]
     {
         "854x480",
@@ -130,14 +115,12 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         set => SetProperty(ref _selectedIsolationOption, value);
     }
 
-    /// <summary>留空表示跟随全局。</summary>
     public string MaxMemory
     {
         get => _maxMemory;
         set => SetProperty(ref _maxMemory, value);
     }
 
-    /// <summary>留空表示跟随全局。</summary>
     public string MinMemory
     {
         get => _minMemory;
@@ -168,14 +151,12 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         set => SetProperty(ref _selectedWindowMode, value);
     }
 
-    /// <summary>留空跟随全局；可直接输入「宽x高」。</summary>
     public string WindowSize
     {
         get => _windowSize;
         set => SetProperty(ref _windowSize, value);
     }
 
-    /// <summary>全局值提示，方便判断实例留空时会用多少内存。</summary>
     public string GlobalMemoryHint =>
         $"全局：最大 {_stack.Config.Settings.MaxMemoryMb} MB / 初始 {_stack.Config.Settings.MinMemoryMb} MB";
 
@@ -187,14 +168,11 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
 
     public ICommand OpenFolderCommand { get; }
 
-    // ---------------------------------------------------------------- 读写配置
-
     private void LoadFields()
     {
         _loadedInstanceId = _instanceId;
         var config = _stack.Instances.Load(_stack.GameRoot, _instanceId);
 
-        // 显示名就是实例 id；这里作为可编辑的「实例名称」，保存时重命名目录。
         DisplayName = _instanceId;
         SelectedIsolationOption = config.Isolated switch
         {
@@ -244,7 +222,7 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
 
         try
         {
-            // 实例名就是 versions 下的目录名：改名时同步重命名目录与版本文件。
+            // 实例名就是 versions 下的目录名，改名要连目录和版本文件一起动。
             if (desiredName.Length > 0 &&
                 !string.Equals(desiredName, _instanceId, StringComparison.OrdinalIgnoreCase))
             {
@@ -395,8 +373,6 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    // ---------------------------------------------------------------- 辅助操作
 
     private void BrowseJava()
     {

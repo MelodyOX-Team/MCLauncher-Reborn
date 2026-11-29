@@ -7,10 +7,6 @@ using System.Text.RegularExpressions;
 
 namespace MCLauncher.Core.Connect;
 
-/// <summary>
-/// 好友直连的纯协议逻辑：地址分类、局域网端口检测、邀请码编解码、TCP 可达性探测。
-/// 不依赖任何第三方服务，也不做 DNS 解析。
-/// </summary>
 public static class DirectProtocol
 {
     public const string InvitationPrefix = "MCLR-DIRECT-1:";
@@ -35,7 +31,6 @@ public static class DirectProtocol
         @"(?:Started serving on|Local game hosted on port|本地游戏已在端口)[\s:：]*(\d{1,5})",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    /// <summary>判断 IPv4 属于公网、私网、运营商级 NAT 还是保留地址。</summary>
     public static Ipv4Scope ClassifyIpv4(string address)
     {
         if (!IPAddress.TryParse(address, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
@@ -66,7 +61,6 @@ public static class DirectProtocol
         return Ipv4Scope.Public;
     }
 
-    /// <summary>是否是可入站的公网 IPv6（拒绝链路本地、ULA、文档地址与隧道地址）。</summary>
     public static bool IsGlobalIpv6(string address)
     {
         if (!IPAddress.TryParse(address, out var ip) || ip.AddressFamily != AddressFamily.InterNetworkV6)
@@ -81,13 +75,13 @@ public static class DirectProtocol
 
         var b = ip.GetAddressBytes();
 
-        // 2000::/3 之外的地址都不是全球单播。
+        // 2000::/3 之外都不是全球单播。
         if ((b[0] & 0xE0) != 0x20)
         {
             return false;
         }
 
-        // 2001:db8::/32 文档地址、2002::/16 6to4、3fff::/20 文档地址。
+        // 2001:db8::/32 和 3fff::/20 是文档地址，2002::/16 是 6to4。
         if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8)
         {
             return false;
@@ -103,7 +97,7 @@ public static class DirectProtocol
             return false;
         }
 
-        // 2001:0000::/32 是 Teredo。
+        // 2001:0000::/32 是 Teredo，入站连不通。
         if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00)
         {
             return false;
@@ -112,7 +106,6 @@ public static class DirectProtocol
         return true;
     }
 
-    /// <summary>把字面量 IP 归类成邀请里可用的地址类型；不可用返回 null。</summary>
     public static DirectEndpointKind? ClassifyHost(string host)
     {
         if (!IPAddress.TryParse(host, out var ip))
@@ -135,14 +128,9 @@ public static class DirectProtocol
 
     public static bool IsValidPort(int port) => port is >= 1 and <= 65535;
 
-    /// <summary>拼出可展示、可直接粘贴给 Minecraft 的地址。</summary>
     public static string FormatAddress(string host, int port) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host}]:{port}" : $"{host}:{port}";
 
-    /// <summary>
-    /// 解析「host」「host:port」「[ipv6]:port」；缺少端口时返回默认 25565。
-    /// 域名与 IPv6 都允许，供 FRP 远程地址使用。
-    /// </summary>
     public static bool TryParseAddress(string text, out string host, out int port)
     {
         host = string.Empty;
@@ -197,12 +185,10 @@ public static class DirectProtocol
             return host.Length > 0 && !host.Any(c => char.IsWhiteSpace(c));
         }
 
-        // 没有端口：可能是域名，也可能是裸 IPv6。
         host = value;
         return host.Length > 0 && !host.Any(c => char.IsWhiteSpace(c));
     }
 
-    /// <summary>从 <c>latest.log</c> 里找最后一次「对局域网开放」的端口。</summary>
     public static int? DetectLanPort(string logText)
     {
         if (string.IsNullOrEmpty(logText))
@@ -243,7 +229,6 @@ public static class DirectProtocol
         return InvitationPrefix + Base64UrlEncode(Encoding.UTF8.GetBytes(json));
     }
 
-    /// <summary>解析邀请；格式、有效期或地址不合法时抛出带中文说明的异常。</summary>
     public static DirectInvitation ParseInvitation(string input, DateTimeOffset? now = null)
     {
         var value = (input ?? string.Empty).Trim();
@@ -353,7 +338,6 @@ public static class DirectProtocol
         };
     }
 
-    /// <summary>TCP 探测；超时或拒绝都只返回 false。</summary>
     public static async Task<bool> ProbeTcpAsync(
         string host,
         int port,

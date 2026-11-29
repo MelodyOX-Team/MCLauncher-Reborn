@@ -8,28 +8,23 @@ using MCLauncher.Core.Network;
 
 namespace MCLauncher.Core.Services.Auth;
 
-/// <summary>皮肤模型（对应 Mojang 的 <c>variant</c>）。</summary>
 public enum SkinVariant
 {
     Classic,
     Slim,
 }
 
-/// <summary>账号拥有的一个披风。</summary>
 public sealed class MinecraftCape
 {
     public required string Id { get; init; }
 
     public required string Url { get; init; }
 
-    /// <summary>披风的展示名，部分服务器/版本不返回。</summary>
     public string? Alias { get; init; }
 
-    /// <summary>是否正在使用。</summary>
     public bool IsActive { get; init; }
 }
 
-/// <summary><c>/minecraft/profile</c> 的结果：当前皮肤与披风。</summary>
 public sealed class MinecraftSkinProfile
 {
     public required string Id { get; init; }
@@ -45,7 +40,6 @@ public sealed class MinecraftSkinProfile
     public MinecraftCape? ActiveCape => Capes.FirstOrDefault(cape => cape.IsActive);
 }
 
-/// <summary>换肤失败。消息可直接展示给用户。</summary>
 public sealed class MinecraftProfileException : Exception
 {
     public MinecraftProfileException(string message, Exception? inner = null)
@@ -54,10 +48,6 @@ public sealed class MinecraftProfileException : Exception
     }
 }
 
-/// <summary>
-/// 微软账户的皮肤 / 披风管理：读写 <c>api.minecraftservices.com</c> 的档案接口。
-/// 只接受微软账户；离线与外置登录没有可修改的 Mojang 档案。
-/// </summary>
 public sealed class MinecraftProfileService
 {
     private const string ApiBase = "https://api.minecraftservices.com";
@@ -71,7 +61,6 @@ public sealed class MinecraftProfileService
         _log = log;
     }
 
-    /// <summary>读取当前皮肤与已拥有的披风。</summary>
     public async Task<MinecraftSkinProfile> GetProfileAsync(Account account, CancellationToken ct = default)
     {
         EnsureMicrosoft(account);
@@ -104,7 +93,7 @@ public sealed class MinecraftProfileService
         }
     }
 
-    /// <summary>上传皮肤。必须为 64×64 或 64×32 的 PNG。</summary>
+    // 必须是 64×64 或 64×32 的 PNG
     public async Task UploadSkinAsync(
         Account account,
         byte[] png,
@@ -145,7 +134,6 @@ public sealed class MinecraftProfileService
         _log.Info($"已上传皮肤：{account.Name}（{variant}）");
     }
 
-    /// <summary>恢复成 Mojang 默认皮肤。</summary>
     public async Task ResetSkinAsync(Account account, CancellationToken ct = default)
     {
         EnsureMicrosoft(account);
@@ -170,7 +158,6 @@ public sealed class MinecraftProfileService
         _log.Info($"已恢复默认皮肤：{account.Name}");
     }
 
-    /// <summary>更换披风；<paramref name="capeId"/> 为空表示隐藏披风。</summary>
     public async Task SetCapeAsync(Account account, string? capeId, CancellationToken ct = default)
     {
         EnsureMicrosoft(account);
@@ -208,7 +195,6 @@ public sealed class MinecraftProfileService
         }
     }
 
-    /// <summary>下载皮肤/披风纹理。地址是公开的 textures.minecraft.net，不需要令牌。</summary>
     public Task<byte[]> DownloadTextureAsync(string url, CancellationToken ct = default) =>
         _downloader.GetBytesAsync(url, ct);
 

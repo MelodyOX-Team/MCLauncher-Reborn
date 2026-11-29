@@ -7,7 +7,6 @@ using MCLauncher.Core.Network;
 
 namespace MCLauncher.Core.Services.Auth;
 
-/// <summary>外置登录（authlib-injector / Yggdrasil）失败。消息可直接展示给用户。</summary>
 public sealed class AuthlibAuthException : Exception
 {
     public AuthlibAuthException(string message, Exception? inner = null, string? errorCode = null)
@@ -16,32 +15,21 @@ public sealed class AuthlibAuthException : Exception
         ErrorCode = errorCode;
     }
 
-    /// <summary>
-    /// 服务器返回的 Yggdrasil 错误码（如 <c>ForbiddenOperationException</c>）。
-    /// 调用方需要据此区分「账号确实被拒绝」和「这次响应读不懂」，不能只看异常消息。
-    /// </summary>
+    // 用来区分「账号确实被拒绝」和「这次响应读不懂」，不能只看消息
     public string? ErrorCode { get; }
 }
 
-/// <summary>认证服务器根路径返回的元数据。</summary>
 public sealed class AuthServerMetadata
 {
     public required string RawJson { get; init; }
 
-    /// <summary>服务器名（meta.serverName）。</summary>
     public string? Name { get; init; }
 
-    /// <summary>主页地址。</summary>
     public string? Homepage { get; init; }
 
-    /// <summary>注册页地址。</summary>
     public string? Register { get; init; }
 }
 
-/// <summary>
-/// 外置登录：按 authlib-injector 的 Yggdrasil 协议登录、校验与刷新令牌。
-/// 只使用标准的 <c>/authserver/*</c> 与 <c>/sessionserver/*</c> 端点。
-/// </summary>
 public sealed class AuthlibAuthService
 {
     private readonly HttpDownloader _downloader;
@@ -53,10 +41,7 @@ public sealed class AuthlibAuthService
         _log = log;
     }
 
-    /// <summary>
-    /// 认证服务器地址是否安全：必须 HTTPS；<c>localhost</c> / 回环地址允许 HTTP，便于本机调试。
-    /// 密码与令牌走明文 HTTP 等于直接公开，不能只在界面上提醒。
-    /// </summary>
+    // 必须 HTTPS；只有 localhost / 回环地址允许 HTTP
     public static bool IsSecureServerUrl(string? url, out Uri? uri)
     {
         uri = null;
@@ -83,7 +68,6 @@ public sealed class AuthlibAuthService
         return false;
     }
 
-    /// <summary>校验并规范化认证服务器地址；不安全时抛出可直接展示的异常。</summary>
     public static string RequireSecureServerUrl(string url)
     {
         if (!IsSecureServerUrl(url, out _))
@@ -95,7 +79,6 @@ public sealed class AuthlibAuthService
         return NormalizeUrl(url);
     }
 
-    /// <summary>读取认证服务器元数据（用于确认地址有效、展示主页/注册入口、启动时预取）。</summary>
     public async Task<AuthServerMetadata> FetchMetadataAsync(string apiRoot, CancellationToken ct = default)
     {
         var root = RequireSecureServerUrl(apiRoot);
@@ -152,7 +135,6 @@ public sealed class AuthlibAuthService
         }
     }
 
-    /// <summary>用户名 + 密码登录，成功后得到可直接启动游戏的账号。</summary>
     public async Task<Account> LoginAsync(
         AuthServerEntry server,
         string username,
@@ -214,7 +196,6 @@ public sealed class AuthlibAuthService
         return account;
     }
 
-    /// <summary>校验 accessToken 是否仍然有效。</summary>
     public async Task<bool> ValidateAsync(Account account, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(account.AuthServer) || string.IsNullOrWhiteSpace(account.ClientToken))
@@ -248,7 +229,7 @@ public sealed class AuthlibAuthService
         }
         catch (OperationCanceledException)
         {
-            // 取消不是「令牌无效」：吞掉会让调用方继续拿已取消的令牌去刷新或启动。
+            // 取消不是「令牌无效」，吞掉会让调用方拿已取消的令牌继续刷新
             throw;
         }
         catch (Exception ex)
@@ -258,7 +239,6 @@ public sealed class AuthlibAuthService
         }
     }
 
-    /// <summary>用 accessToken + clientToken 续期。</summary>
     public async Task<Account> RefreshAsync(Account account, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(account.AuthServer) || string.IsNullOrWhiteSpace(account.ClientToken))
@@ -296,8 +276,7 @@ public sealed class AuthlibAuthService
             throw new AuthlibAuthException("外置登录已失效，请重新登录");
         }
 
-        // 不原地修改传入的 Account：调用方（账号列表 / 健康检查）可能仍持有旧实例，
-        // 原地改会让「刷新失败但对象已被改脏」的情况无法回滚。返回新实例由调用方 Upsert。
+        // 返回新实例，别原地改传入的 Account，否则刷新失败时回滚不了
         var refreshed = new Account
         {
             Kind = account.Kind,
@@ -327,7 +306,6 @@ public sealed class AuthlibAuthService
         return refreshed;
     }
 
-    /// <summary>启动前保证令牌可用：先校验，失效再续期；续期也失败则要求重新登录。</summary>
     public async Task<Account> EnsureValidAsync(Account account, CancellationToken ct = default)
     {
         if (await ValidateAsync(account, ct).ConfigureAwait(false))
@@ -341,7 +319,6 @@ public sealed class AuthlibAuthService
         return refreshed;
     }
 
-    /// <summary>去掉结尾斜杠，保证拼端点时不会出现双斜杠。</summary>
     public static string NormalizeUrl(string url) => url.Trim().TrimEnd('/');
 
     private async Task<string> PostAsync(string url, string payload, string stage, CancellationToken ct)
@@ -358,7 +335,6 @@ public sealed class AuthlibAuthService
         }
     }
 
-    /// <summary>把 Yggdrasil 的错误体翻成用户能看懂的提示。</summary>
     private static AuthlibAuthException MapAuthError(HttpApiException ex, string fallback)
     {
         var message = fallback;
@@ -376,7 +352,6 @@ public sealed class AuthlibAuthService
         }
         catch (JsonException)
         {
-            // 忽略：服务器没按协议返回错误体。
         }
 
         message = code switch

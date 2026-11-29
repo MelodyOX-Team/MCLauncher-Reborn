@@ -10,7 +10,6 @@ using MCLauncher.Core.Services.Auth;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>初始化设置里「添加账户」当前选中的方式。</summary>
 public enum SetupAccountKind
 {
     Offline,
@@ -18,19 +17,14 @@ public enum SetupAccountKind
     External,
 }
 
-/// <summary>
-/// 首次启动的初始化设置：添加账户、最大内存、Java 路径。
-/// 三项齐备并点「完成设置」后才进入主界面；进入时自动探测 Java，内存默认取本机内存的 1/4（封顶 16 GB）。
-/// </summary>
 public sealed class SetupViewModel : ViewModelBase
 {
     private const int MemoryFloorMb = 512;
     private const int MemoryCapMb = 16384;
 
-    /// <summary>Azul 接口不可用时的内置版本（带游戏版本说明的在前）。</summary>
+    // Azul 拉不到列表时的兜底版本。
     private static readonly int[] DefaultJavaMajors = { 25, 21, 17, 8 };
 
-    /// <summary>Azul 的 LTS 主版本（用于下拉框标注）。</summary>
     private static readonly int[] LtsMajors = { 8, 11, 17, 21, 25, 29 };
 
     private readonly LauncherStack _stack;
@@ -105,9 +99,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 状态
-
-    /// <summary>初始化设置是否仍覆盖在主界面上。</summary>
     public bool IsOpen
     {
         get => _isOpen;
@@ -150,7 +141,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    /// <summary>设置页显示的「游戏名字」，即当前账号 ID 与类型。</summary>
     public string AccountDisplay => string.IsNullOrWhiteSpace(AccountTypeText)
         ? AccountName
         : $"{AccountName}（{AccountTypeText}）";
@@ -191,14 +181,12 @@ public sealed class SetupViewModel : ViewModelBase
         private set => SetProperty(ref _javaStatusText, value);
     }
 
-    /// <summary>没有可用的 64 位 Java 时，展示「选择版本并下载」区域。</summary>
     public bool IsJavaMissing
     {
         get => _isJavaMissing;
         private set => SetProperty(ref _isJavaMissing, value);
     }
 
-    /// <summary>可下载的 Java 版本，打开设置时从 Azul API 动态填充。</summary>
     public ObservableCollection<JavaDownloadOption> JavaVersionOptions { get; } = new();
 
     public JavaDownloadOption? SelectedJavaOption
@@ -221,7 +209,6 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool IsJavaDownloadIdle => !IsJavaDownloading;
 
-    /// <summary>Java 下载进度，0–100。</summary>
     public double JavaDownloadProgress
     {
         get => _javaDownloadProgress;
@@ -234,7 +221,6 @@ public sealed class SetupViewModel : ViewModelBase
         private set => SetProperty(ref _javaDownloadStatus, value);
     }
 
-    /// <summary>下载完成后是否把 Java 写入用户环境变量（JAVA_HOME / PATH）。</summary>
     public bool SetJavaEnvironment
     {
         get => _setJavaEnvironment;
@@ -255,12 +241,8 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
-    /// <summary>三项都齐了才允许完成设置：账号、合法内存、存在的 Java 路径。</summary>
     public bool CanConfirm => HasAccount && TryParseMemory(out _) && File.Exists(JavaPath.Trim());
 
-    // ---------------------------------------------------------------- 添加账户弹窗
-
-    /// <summary>账号相关逻辑复用账号页的 ViewModel（离线 / 微软 / 外置登录）。</summary>
     public AccountsViewModel? Accounts
     {
         get => _accounts;
@@ -285,7 +267,6 @@ public sealed class SetupViewModel : ViewModelBase
 
     public bool IsExternalMode => _accountKind == SetupAccountKind.External;
 
-    /// <summary>外置登录下拉框：现有认证服务器 + 末尾的「自定义」选项。</summary>
     public ObservableCollection<AuthServerItem> ExternalServerChoices { get; } = new();
 
     public AuthServerItem? SelectedExternalServer
@@ -308,7 +289,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    /// <summary>选中「自定义」时展开名称与 API 地址输入框。</summary>
     public bool IsCustomServer
     {
         get => _isCustomServer;
@@ -353,8 +333,6 @@ public sealed class SetupViewModel : ViewModelBase
         private set => SetProperty(ref _isCustomServerBusy, value);
     }
 
-    // ---------------------------------------------------------------- 命令
-
     public ICommand AddAccountCommand { get; }
 
     public ICommand SelectOfflineCommand { get; }
@@ -367,14 +345,13 @@ public sealed class SetupViewModel : ViewModelBase
 
     public ICommand BrowseJavaCommand { get; }
 
-    /// <summary>按选择的版本下载并安装 Zulu JDK。</summary>
     public ICommand DownloadJavaCommand { get; }
 
     public ICommand ConfirmCommand { get; }
 
     public ICommand ExitCommand { get; }
 
-    /// <summary>外置登录：密码由界面的 PasswordBox 传入，不放进绑定。</summary>
+    // PasswordBox 不能绑定，密码从界面直接传进来。
     public async Task LoginExternalAsync(string password)
     {
         if (_accounts is null)
@@ -388,7 +365,6 @@ public sealed class SetupViewModel : ViewModelBase
             return;
         }
 
-        // 自定义地址：先校验 API 根地址并登记到设置里，再用它登录。
         CustomServerError = string.Empty;
         var url = CustomServerUrl.Trim();
         if (!AuthlibAuthService.IsSecureServerUrl(url, out _))
@@ -420,12 +396,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 账户
-
-    /// <summary>
-    /// 启动游戏时没有任何可用账号：弹出初始化界面里的「添加账户」窗口，
-    /// 账号加好后自动收起整个初始化界面（内存与 Java 已沿用现有设置）。
-    /// </summary>
     public void OpenAddAccountForLaunch()
     {
         _closeAfterAccountAdded = true;
@@ -436,7 +406,7 @@ public sealed class SetupViewModel : ViewModelBase
 
     private void OpenAddAccount()
     {
-        // 必须走属性赋值：XAML 里的 Accounts.* 绑定靠 PropertyChanged 重新解析。
+        // 必须走属性赋值：XAML 里 Accounts.* 的绑定靠 PropertyChanged 重新解析。
         var accounts = _accounts;
         if (accounts is null)
         {
@@ -452,7 +422,6 @@ public sealed class SetupViewModel : ViewModelBase
         SelectKind(_accountKind);
     }
 
-    /// <summary>重建外置登录下拉框：现有服务器 + 「自定义」占位项。</summary>
     private void RefreshExternalServerChoices(AccountsViewModel accounts)
     {
         var previousUrl = _selectedExternalServer?.Entry.Url;
@@ -492,7 +461,6 @@ public sealed class SetupViewModel : ViewModelBase
             return;
         }
 
-        // 切页签时结束上一个方式里可能仍在进行的登录。
         _accounts.CloseDialogCommand.Execute(null);
 
         switch (kind)
@@ -529,7 +497,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    /// <summary>添加账号成功后（账号页 VM 会广播 Changed）收起弹窗并显示账号 ID。</summary>
     private void OnAccountsChanged()
     {
         RefreshAccount();
@@ -560,8 +527,6 @@ public sealed class SetupViewModel : ViewModelBase
             : "离线模式";
         NotifyCanConfirm();
     }
-
-    // ---------------------------------------------------------------- Java
 
     private async Task DetectJavaAsync()
     {
@@ -622,10 +587,7 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 从 Azul Metadata API 拉取当前可用的 Zulu 主版本并替换内置列表；
-    /// 请求失败时保留内置的 8 / 17 / 21 / 25。
-    /// </summary>
+    // Azul 拉不到就用内置列表
     private async Task LoadJavaVersionsAsync()
     {
         try
@@ -639,7 +601,6 @@ public sealed class SetupViewModel : ViewModelBase
 
             var selectedMajor = SelectedJavaOption?.Major ?? 21;
 
-            // 带游戏版本说明的常用版本置顶，其余按主版本降序排在后面。
             var options = majors
                 .Select(CreateJavaOption)
                 .OrderByDescending(option => option.HasGameHint)
@@ -678,7 +639,6 @@ public sealed class SetupViewModel : ViewModelBase
         return new JavaDownloadOption { Major = major, Hint = hint };
     }
 
-    /// <summary>按用户选择的版本下载 Zulu JDK，安装完成后自动填入 Java 路径。</summary>
     private async Task DownloadJavaAsync()
     {
         var option = SelectedJavaOption;
@@ -735,7 +695,6 @@ public sealed class SetupViewModel : ViewModelBase
         }
     }
 
-    /// <summary>把新安装的 Java 写入用户环境变量；失败只提示，不影响安装结果。</summary>
     private void ApplyJavaEnvironment(string javaPath)
     {
         try
@@ -769,8 +728,6 @@ public sealed class SetupViewModel : ViewModelBase
     private static string FormatSpeed(double bytesPerSecond) => bytesPerSecond >= 1024 * 1024
         ? $"{bytesPerSecond / 1024d / 1024d:0.#} MB"
         : $"{bytesPerSecond / 1024d:0.#} KB";
-
-    // ---------------------------------------------------------------- 完成设置
 
     private void Confirm()
     {
@@ -817,9 +774,6 @@ public sealed class SetupViewModel : ViewModelBase
         _confirmCommand.RaiseCanExecuteChanged();
     }
 
-    // ---------------------------------------------------------------- 本机内存
-
-    /// <summary>推荐最大内存：本机物理内存的 1/4，封顶 16 GB，下限 512 MB。</summary>
     private static int RecommendedMaxMemoryMb(long totalMb)
     {
         if (totalMb <= 0)
@@ -855,16 +809,13 @@ public sealed class SetupViewModel : ViewModelBase
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 }
 
-/// <summary>初始化设置里可下载的 Java 版本。</summary>
 public sealed class JavaDownloadOption
 {
     public required int Major { get; init; }
 
     public required string Hint { get; init; }
 
-    /// <summary>带游戏版本说明的常用版本，在下拉框中置顶显示。</summary>
     public bool HasGameHint => Major is 8 or 17 or 21 or 25;
 
-    /// <summary>下拉框显示文本。</summary>
     public string Display => $"Java {Major} · {Hint}";
 }

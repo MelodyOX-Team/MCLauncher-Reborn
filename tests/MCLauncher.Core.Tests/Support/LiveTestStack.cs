@@ -5,11 +5,7 @@ using MCLauncher.Core.Services.Auth;
 
 namespace MCLauncher.Core.Tests.Support;
 
-/// <summary>
-/// 真实网络的完整服务栈，供需要访问外网的用例共用。
-/// 默认把下载源设为官方：本机访问 BMCLAPI 会超时，
-/// 否则每个文件都要先撞一次镜像，装几百个资源会拖很久。
-/// </summary>
+// 默认走官方源，本机访问 BMCLAPI 会超时，否则每个文件都要先撞一次镜像
 internal sealed class LiveTestStack : IDisposable
 {
     public required TestLog Log { get; init; }
@@ -100,7 +96,6 @@ internal sealed class LiveTestStack : IDisposable
         return await Manifests.GetVersionJsonAsync(entry, ct).ConfigureAwait(false);
     }
 
-    /// <summary>构造一个已安装版本的启动上下文。</summary>
     public LaunchContext CreateLaunchContext(
         string gameRoot,
         string versionId,

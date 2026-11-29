@@ -4,7 +4,6 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>自更新换位：旧文件改名成 .old，新文件顶上，整个过程可回滚。</summary>
 public sealed class LauncherUpdaterTests
 {
     private static LauncherUpdater Create(TempDirectory temp, TestLog log, out HttpDownloader downloader)

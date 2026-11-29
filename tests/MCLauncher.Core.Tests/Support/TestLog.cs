@@ -3,7 +3,6 @@ using Xunit.Abstractions;
 
 namespace MCLauncher.Core.Tests.Support;
 
-/// <summary>把日志同时收集到内存，并转发到测试输出。</summary>
 internal sealed class TestLog : ILogger
 {
     private readonly List<string> _lines = new();
@@ -53,7 +52,6 @@ internal sealed class TestLog : ILogger
         }
         catch
         {
-            // 测试输出在部分运行器下不可用，忽略。
         }
     }
 }

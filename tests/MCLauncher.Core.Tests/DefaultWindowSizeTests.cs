@@ -2,18 +2,17 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>首次使用时的默认游戏窗口大小：常见分辨率走固定档位，非常规分辨率自动缩放。</summary>
 public class DefaultWindowSizeTests
 {
     [Theory]
-    [InlineData(1280, 720, 850, 480)]     // 720p
-    [InlineData(1366, 768, 850, 480)]     // 720p 笔记本常见分辨率
-    [InlineData(1920, 1080, 1280, 720)]   // 1080p
-    [InlineData(2560, 1440, 1920, 1080)]  // 2K
-    [InlineData(2560, 1600, 1920, 1080)]  // 2.5K
-    [InlineData(3440, 1440, 1920, 1080)]  // 带鱼屏
-    [InlineData(3840, 2160, 2560, 1440)]  // 4K
-    [InlineData(7680, 4320, 3840, 2160)]  // 8K
+    [InlineData(1280, 720, 850, 480)]
+    [InlineData(1366, 768, 850, 480)]
+    [InlineData(1920, 1080, 1280, 720)]
+    [InlineData(2560, 1440, 1920, 1080)]
+    [InlineData(2560, 1600, 1920, 1080)]
+    [InlineData(3440, 1440, 1920, 1080)]
+    [InlineData(3840, 2160, 2560, 1440)]
+    [InlineData(7680, 4320, 3840, 2160)]
     public void 常见分辨率使用固定档位(int screenWidth, int screenHeight, int width, int height)
     {
         Assert.Equal((width, height), DefaultWindowSize.Choose(screenWidth, screenHeight));

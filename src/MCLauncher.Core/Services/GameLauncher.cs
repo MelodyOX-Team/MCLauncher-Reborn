@@ -8,11 +8,7 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 游戏进程的启动与日志接管。
-/// 参数一律通过 <see cref="ProcessStartInfo.ArgumentList"/> 传递，
-/// 不自己拼命令行字符串 —— 否则路径里的空格、引号、中文迟早会把参数切错。
-/// </summary>
+// 参数一律走 ArgumentList，自己拼命令行迟早被路径里的空格、引号、中文切错
 public sealed class GameLauncher
 {
     private readonly ILogger _log;
@@ -22,7 +18,6 @@ public sealed class GameLauncher
         _log = log;
     }
 
-    /// <param name="javaMajorVersion">目标 Java 主版本，用于决定输出编码（Java 18 起固定 UTF-8）。</param>
     public GameProcess Start(LaunchCommand command, LaunchLogBuffer logBuffer, int javaMajorVersion)
     {
         var encoding = ResolveOutputEncoding(javaMajorVersion);
@@ -38,7 +33,6 @@ public sealed class GameLauncher
             StandardErrorEncoding = encoding,
         };
 
-        // 包装命令：把 java 命令整体交给外层程序，例如 wrapper.exe --arg java ...
         var wrapper = LaunchArgumentBuilder.SplitArguments(command.WrapperCommand ?? string.Empty);
         if (wrapper.Count > 0)
         {
@@ -95,7 +89,7 @@ public sealed class GameLauncher
         }
         catch
         {
-            // Start 失败时进程对象已经创建，必须释放它持有的句柄。
+            // Start 失败也要释放进程句柄
             process.Dispose();
             throw;
         }
@@ -133,15 +127,11 @@ public sealed class GameLauncher
                                        or System.ComponentModel.Win32Exception
                                        or NotSupportedException)
         {
-            // 实时优先级通常需要管理员权限；设置失败不影响游戏启动。
             _log.Warn($"设置游戏进程优先级失败（{priority}）", ex);
         }
     }
 
-    /// <summary>
-    /// Java 18 起标准流固定为 UTF-8；更早的版本用系统 ANSI 代码页
-    /// （中文 Windows 上是 GBK），否则中文日志会变成乱码。
-    /// </summary>
+    // Java 18 起标准流固定 UTF-8；更早的用系统 ANSI（中文 Windows 是 GBK），否则中文日志乱码
     public static Encoding ResolveOutputEncoding(int javaMajorVersion)
     {
         if (javaMajorVersion >= 18)
@@ -160,7 +150,6 @@ public sealed class GameLauncher
         }
     }
 
-    /// <summary>把退出码翻译成人话（崩溃分析在后续里程碑细化）。</summary>
     public static string DescribeExitCode(int exitCode) => exitCode switch
     {
         0 => "正常退出",
@@ -170,7 +159,6 @@ public sealed class GameLauncher
     };
 }
 
-/// <summary>正在运行的游戏进程。</summary>
 public sealed class GameProcess : IDisposable
 {
     private readonly Process _process;
@@ -199,10 +187,7 @@ public sealed class GameProcess : IDisposable
         }
     }
 
-    /// <summary>
-    /// 游戏主窗口句柄；窗口尚未创建或进程已退出时为 0。
-    /// 只有 Windows 上才有意义，启动器用它判断「游戏窗口是否真的出来了」。
-    /// </summary>
+    // 窗口没建好或进程已退出时为 0；只有 Windows 有意义
     [SupportedOSPlatform("windows")]
     public IntPtr MainWindowHandle
     {
@@ -219,12 +204,11 @@ public sealed class GameProcess : IDisposable
         }
     }
 
-    /// <summary>等待进程结束并返回退出码。</summary>
     public async Task<int> WaitForExitAsync(CancellationToken ct = default)
     {
         await _process.WaitForExitAsync(ct).ConfigureAwait(false);
 
-        // 再同步等一次，确保异步输出回调全部投递完毕，日志不会丢尾巴。
+        // 再同步等一次，等异步输出回调投递完，日志不丢尾巴
         _process.WaitForExit();
 
         return _process.ExitCode;
@@ -241,7 +225,6 @@ public sealed class GameProcess : IDisposable
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            // 进程可能已在退出中，忽略。
         }
     }
 

@@ -10,10 +10,7 @@ using Xunit;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// Forge / NeoForge 安装器的本地解析与处理器流程。
-/// 全部用合成的安装器 jar，不访问网络、不依赖本机 Java。
-/// </summary>
+// 全部用合成的安装器 jar，不访问网络、不依赖本机 Java
 public sealed class ForgeInstallerTests : IDisposable
 {
     private readonly string _root = Path.Combine(
@@ -54,7 +51,6 @@ public sealed class ForgeInstallerTests : IDisposable
         }
         catch (IOException)
         {
-            // 测试清理失败不影响结果。
         }
     }
 
@@ -162,7 +158,6 @@ public sealed class ForgeInstallerTests : IDisposable
         Assert.Equal("1.20.1-forge-9.9.9", result.Id);
         Assert.Equal("1.20.1", result.InheritsFrom);
 
-        // 没有生成原版基底目录，也没有下载客户端 jar。
         Assert.False(Directory.Exists(Path.Combine(_root, "versions", "1.20.1")));
         Assert.False(Directory.Exists(Path.Combine(_root, "versions")));
     }
@@ -269,12 +264,10 @@ public sealed class ForgeInstallerTests : IDisposable
         Assert.True(File.Exists(installed));
         Assert.Equal(payload, await File.ReadAllBytesAsync(installed, CancellationToken.None));
 
-        // 内嵌制品已有，无 URL 的库不应该再去拼一个会 404 的地址。
+        // 内嵌制品已有，无 URL 的库不应再拼一个会 404 的地址
         Assert.False(_log.Contains("无法解析下载地址"));
         Assert.False(_log.Contains("下载游戏文件"));
     }
-
-    // ------------------------------------------------------------------ 构造安装器
 
     private static string CreateProfile(
         int spec,

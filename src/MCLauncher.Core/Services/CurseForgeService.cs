@@ -9,14 +9,8 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// CurseForge 检索、文件查询与指纹匹配。
-/// <para>
-/// classId 实测对应关系：Mod=6、资源包=12、世界=17、光影包=6552。
-/// 所有请求都带 <c>x-api-key</c>，因此只能访问 CurseForge 官方域名，绝不回退到第三方镜像
-/// （否则 Key 会泄露给镜像）；只有下载文件本身允许走镜像。
-/// </para>
-/// </summary>
+// classId：Mod=6、资源包=12、世界=17、光影=6552、整合包=4471
+// 请求带 x-api-key，只能打官方域名；跟镜像走会把 Key 泄露给镜像
 public sealed class CurseForgeService
 {
     private const string BaseUrl = "https://api.curseforge.com";
@@ -31,6 +25,7 @@ public sealed class CurseForgeService
     private readonly DownloadSourceResolver _resolver;
     private readonly ILogger _log;
     private readonly string? _apiKey;
+    private readonly Dictionary<int, IReadOnlyList<CurseForgeCategory>> _categories = new();
 
     public CurseForgeService(
         HttpDownloader downloader,
@@ -46,7 +41,6 @@ public sealed class CurseForgeService
 
     public bool IsConfigured => _apiKey is not null;
 
-    /// <summary>资源类别对应的 CurseForge classId；不支持时为 -1。</summary>
     public static int ClassIdFor(ResourceKind kind) => kind switch
     {
         ResourceKind.Mod => 6,
@@ -57,19 +51,18 @@ public sealed class CurseForgeService
         _ => -1,
     };
 
-    /// <summary>该资源类别是否支持从 CurseForge 下载。</summary>
     public static bool SupportsDownload(ResourceKind kind) => ClassIdFor(kind) > 0;
 
-    /// <summary>该资源类别是否支持检查更新（存档是目录，无法用文件指纹匹配）。</summary>
     public static bool SupportsUpdate(ResourceKind kind) =>
         kind is ResourceKind.Mod or ResourceKind.ResourcePack or ResourceKind.ShaderPack;
 
-    /// <summary>按名称检索项目。</summary>
     public async Task<CurseForgeSearchPage> SearchAsync(
         ResourceKind kind,
         string? search,
         string? gameVersion,
         CurseForgeSort sort,
+        IReadOnlyList<int>? categoryIds,
+        int modLoaderType,
         int pageIndex,
         int pageSize,
         CancellationToken ct)
@@ -100,6 +93,21 @@ public sealed class CurseForgeService
             parameters.Add("gameVersion=" + Uri.EscapeDataString(gameVersion.Trim()));
         }
 
+        var validCategoryIds = categoryIds?
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+        if (validCategoryIds is { Count: > 0 })
+        {
+            parameters.Add("categoryIds=" + Uri.EscapeDataString(string.Join(",", validCategoryIds)));
+        }
+
+        // modLoaderType：1=Forge、4=Fabric、5=Quilt、6=NeoForge，0 表示不筛选
+        if (modLoaderType > 0)
+        {
+            parameters.Add("modLoaderType=" + modLoaderType.ToString(CultureInfo.InvariantCulture));
+        }
+
         var json = await SendAsync(
             $"{BaseUrl}/v1/mods/search?{string.Join("&", parameters)}",
             HttpMethod.Get,
@@ -120,7 +128,51 @@ public sealed class CurseForgeService
         };
     }
 
-    /// <summary>获取项目适用于某个游戏版本的全部文件（按发布时间倒序）。</summary>
+    // 分类按 classId 区分，同一个 classId 只用拉一次
+    public async Task<IReadOnlyList<CurseForgeCategory>> GetCategoriesAsync(
+        int classId,
+        CancellationToken ct)
+    {
+        lock (_categories)
+        {
+            if (_categories.TryGetValue(classId, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var json = await SendAsync(
+            $"{BaseUrl}/v1/mods/categories?gameId={MinecraftGameId}&classId={classId}",
+            HttpMethod.Get,
+            null,
+            ct).ConfigureAwait(false);
+
+        var response = JsonUtil.Deserialize<CategoriesResponse>(json);
+        var categories = response?.Data is null
+            ? new List<CurseForgeCategory>()
+            : response.Data
+                .Where(category => category.Id > 0)
+                .Select(ToCategory)
+                .ToList();
+
+        lock (_categories)
+        {
+            _categories[classId] = categories;
+        }
+
+        return categories;
+    }
+
+    // 加载器名称转 CurseForge 的 modLoaderType，0 表示不指定
+    public static int LoaderTypeFor(string? loaderName) => NormalizeLoader(loaderName) switch
+    {
+        "Forge" => 1,
+        "Fabric" => 4,
+        "Quilt" => 5,
+        "NeoForge" => 6,
+        _ => 0,
+    };
+
     public async Task<IReadOnlyList<CurseForgeFile>> GetFilesAsync(
         int projectId,
         string? gameVersion,
@@ -134,10 +186,7 @@ public sealed class CurseForgeService
             .ToList();
     }
 
-    /// <summary>
-    /// 翻页拉取项目的全部文件（接口单页上限 50，默认最多 150 条）。
-    /// 详情页要按 Minecraft 版本分组，必须拿到足够多的历史文件。
-    /// </summary>
+    // 接口单页上限 50，默认最多拉 150 条
     public async Task<IReadOnlyList<CurseForgeFile>> GetAllFilesAsync(
         int projectId,
         CancellationToken ct,
@@ -178,7 +227,6 @@ public sealed class CurseForgeService
         return response?.Data ?? new List<FileDto>();
     }
 
-    /// <summary>获取项目详情（详情页头部使用）。</summary>
     public async Task<CurseForgeProject> GetProjectAsync(int projectId, CancellationToken ct)
     {
         var json = await SendAsync(
@@ -194,7 +242,6 @@ public sealed class CurseForgeService
         return ToProject(dto);
     }
 
-    /// <summary>批量获取项目摘要（一次解析一个版本的全部前置内容）。</summary>
     public async Task<IReadOnlyList<CurseForgeProject>> GetProjectsAsync(
         IReadOnlyCollection<int> projectIds,
         CancellationToken ct)
@@ -204,22 +251,32 @@ public sealed class CurseForgeService
             return Array.Empty<CurseForgeProject>();
         }
 
-        var body = JsonSerializer.Serialize(
-            new { modIds = projectIds.ToArray() },
-            JsonUtil.Options);
+        // 本地实例可能装了几百个模组，分批请求
+        const int batchSize = 100;
+        var idList = projectIds.Distinct().ToList();
+        var result = new List<CurseForgeProject>(idList.Count);
 
-        var json = await SendAsync($"{BaseUrl}/v1/mods", HttpMethod.Post, body, ct)
-            .ConfigureAwait(false);
+        for (var offset = 0; offset < idList.Count; offset += batchSize)
+        {
+            ct.ThrowIfCancellationRequested();
 
-        var response = JsonUtil.Deserialize<ProjectsResponse>(json);
-        return response?.Data is null
-            ? Array.Empty<CurseForgeProject>()
-            : response.Data.Select(ToProject).ToList();
+            var body = JsonSerializer.Serialize(
+                new { modIds = idList.Skip(offset).Take(batchSize).ToArray() },
+                JsonUtil.Options);
+
+            var json = await SendAsync($"{BaseUrl}/v1/mods", HttpMethod.Post, body, ct)
+                .ConfigureAwait(false);
+
+            var response = JsonUtil.Deserialize<ProjectsResponse>(json);
+            if (response?.Data is not null)
+            {
+                result.AddRange(response.Data.Select(ToProject));
+            }
+        }
+
+        return result;
     }
 
-    /// <summary>
-    /// 获取项目全部版本的下载信息（不做游戏版本 / 加载器过滤，交给界面按实例推荐分组）。
-    /// </summary>
     public async Task<IReadOnlyList<ResourceVersionInfo>> GetVersionInfosAsync(
         int projectId,
         ResourceKind kind,
@@ -255,25 +312,29 @@ public sealed class CurseForgeService
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList(),
                 File = ResourceFile.FromCurseForge(file),
-                Dependencies = file.Dependencies
-                    .Where(dependency => dependency.ModId > 0 && dependency.RelationType is 2 or 3)
-                    .GroupBy(dependency => dependency.ModId)
-                    .Select(group => new ResourceDependency
-                    {
-                        Source = ResourceSource.CurseForge,
-                        CurseForgeProjectId = group.Key,
-                        Kind = group.Any(dependency => dependency.RelationType == 3)
-                            ? ResourceDependencyKind.Required
-                            : ResourceDependencyKind.Optional,
-                    })
-                    .ToList(),
+                Dependencies = ToDependencies(file),
             });
         }
 
         return result;
     }
 
-    /// <summary>挑出最合适的文件：优先同类加载器、优先正式版，再按发布时间取最新。</summary>
+    public static IReadOnlyList<ResourceDependency> ToDependencies(CurseForgeFile file)
+    {
+        return file.Dependencies
+            .Where(dependency => dependency.ModId > 0 && dependency.RelationType is 2 or 3)
+            .GroupBy(dependency => dependency.ModId)
+            .Select(group => new ResourceDependency
+            {
+                Source = ResourceSource.CurseForge,
+                CurseForgeProjectId = group.Key,
+                Kind = group.Any(dependency => dependency.RelationType == 3)
+                    ? ResourceDependencyKind.Required
+                    : ResourceDependencyKind.Optional,
+            })
+            .ToList();
+    }
+
     public static CurseForgeFile? PickBestFile(
         IReadOnlyList<CurseForgeFile> files,
         ResourceKind kind,
@@ -317,7 +378,6 @@ public sealed class CurseForgeService
                ?? ordered.FirstOrDefault();
     }
 
-    /// <summary>查询并挑选项目当前最合适的文件。</summary>
     public async Task<CurseForgeFile?> PickBestFileAsync(
         int projectId,
         ResourceKind kind,
@@ -329,7 +389,6 @@ public sealed class CurseForgeService
         return PickBestFile(files, kind, loaderName);
     }
 
-    /// <summary>批量指纹匹配，返回与本地文件对应的项目/文件。</summary>
     public async Task<IReadOnlyList<CurseForgeFingerprintMatch>> MatchFingerprintsAsync(
         IReadOnlyList<uint> fingerprints,
         CancellationToken ct)
@@ -353,7 +412,7 @@ public sealed class CurseForgeService
             return Array.Empty<CurseForgeFingerprintMatch>();
         }
 
-        // exactFingerprints 与 exactMatches 一一对应；数量对不上时按发送顺序兜底。
+        // exactFingerprints 与 exactMatches 一一对应；数量对不上时按发送顺序兜底
         var matchedFingerprints = response!.Data!.ExactFingerprints ?? new List<uint>();
 
         return matches
@@ -368,8 +427,6 @@ public sealed class CurseForgeService
             })
             .ToList();
     }
-
-    // ---------------------------------------------------------------- 请求
 
     private async Task<string> SendAsync(string url, HttpMethod method, string? body, CancellationToken ct)
     {
@@ -388,7 +445,6 @@ public sealed class CurseForgeService
 
         foreach (var candidate in _resolver.Resolve(url, DownloadUrlKind.ModPlatform))
         {
-            // Key 只能发给官方 API；候选里的镜像地址直接跳过。
             if (!IsOfficialApiUrl(candidate.Url))
             {
                 continue;
@@ -414,7 +470,7 @@ public sealed class CurseForgeService
                 lastError = ex;
                 _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：HTTP {(int)ex.StatusCode} {url}", ex);
 
-                // 4xx 是请求本身有问题（Key 无效、参数错误），换镜像也没有意义。
+                // 4xx 换镜像也没用
                 if ((int)ex.StatusCode is >= 400 and < 500)
                 {
                     break;
@@ -434,42 +490,53 @@ public sealed class CurseForgeService
         throw new InvalidOperationException(hint, lastError);
     }
 
-    /// <summary>该地址是否是 CurseForge 官方 API（唯一允许接收 x-api-key 的主机）。</summary>
     private static bool IsOfficialApiUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && uri.Host.Equals("api.curseforge.com", StringComparison.OrdinalIgnoreCase);
 
-    // ---------------------------------------------------------------- 映射
+    private static CurseForgeProject ToProject(ProjectDto dto)
+    {
+        var categories = dto.Categories?
+                             .Select(category => category.Name)
+                             .Where(name => !string.IsNullOrWhiteSpace(name))
+                             .Select(name => name!)
+                             .ToList()
+                         ?? new List<string>();
 
-    private static CurseForgeProject ToProject(ProjectDto dto) => new()
+        return new CurseForgeProject
+        {
+            Id = dto.Id,
+            ClassId = dto.ClassId,
+            Name = string.IsNullOrWhiteSpace(dto.Name) ? dto.Slug ?? string.Empty : dto.Name!,
+            Slug = dto.Slug ?? string.Empty,
+            Summary = dto.Summary ?? string.Empty,
+            DownloadCount = dto.DownloadCount,
+            LogoUrl = dto.Logo?.ThumbnailUrl ?? dto.Logo?.Url,
+            Author = dto.Authors?.FirstOrDefault()?.Name,
+            Categories = categories.Take(4).ToList(),
+            AllCategories = categories,
+            WebsiteUrl = string.IsNullOrWhiteSpace(dto.Links?.WebsiteUrl) ? null : dto.Links!.WebsiteUrl,
+            LatestFiles = dto.LatestFilesIndexes?
+                              .Select(index => new CurseForgeFileIndex
+                              {
+                                  FileId = index.FileId,
+                                  FileName = index.FileName ?? string.Empty,
+                                  GameVersion = index.GameVersion ?? string.Empty,
+                                  ModLoader = index.ModLoader,
+                                  ReleaseType = index.ReleaseType,
+                              })
+                              .ToList()
+                          ?? new List<CurseForgeFileIndex>(),
+        };
+    }
+
+    private static CurseForgeCategory ToCategory(CategoryDto dto) => new()
     {
         Id = dto.Id,
-        ClassId = dto.ClassId,
-        Name = string.IsNullOrWhiteSpace(dto.Name) ? dto.Slug ?? string.Empty : dto.Name!,
+        Name = string.IsNullOrWhiteSpace(dto.Name) ? "分类 " + dto.Id : dto.Name!,
         Slug = dto.Slug ?? string.Empty,
-        Summary = dto.Summary ?? string.Empty,
-        DownloadCount = dto.DownloadCount,
-        LogoUrl = dto.Logo?.ThumbnailUrl ?? dto.Logo?.Url,
-        Author = dto.Authors?.FirstOrDefault()?.Name,
-        Categories = dto.Categories?
-                         .Select(category => category.Name)
-                         .Where(name => !string.IsNullOrWhiteSpace(name))
-                         .Select(name => name!)
-                         .Take(4)
-                         .ToList()
-                     ?? new List<string>(),
-        WebsiteUrl = string.IsNullOrWhiteSpace(dto.Links?.WebsiteUrl) ? null : dto.Links!.WebsiteUrl,
-        LatestFiles = dto.LatestFilesIndexes?
-                          .Select(index => new CurseForgeFileIndex
-                          {
-                              FileId = index.FileId,
-                              FileName = index.FileName ?? string.Empty,
-                              GameVersion = index.GameVersion ?? string.Empty,
-                              ModLoader = index.ModLoader,
-                              ReleaseType = index.ReleaseType,
-                          })
-                          .ToList()
-                      ?? new List<CurseForgeFileIndex>(),
+        ClassId = dto.ClassId,
+        ParentCategoryId = dto.ParentCategoryId,
     };
 
     private static CurseForgeFile ToFile(FileDto dto) => new()
@@ -533,8 +600,6 @@ public sealed class CurseForgeService
         };
     }
 
-    // ---------------------------------------------------------------- DTO
-
     private sealed class SearchResponse
     {
         [JsonPropertyName("data")]
@@ -542,6 +607,12 @@ public sealed class CurseForgeService
 
         [JsonPropertyName("pagination")]
         public PaginationDto? Pagination { get; set; }
+    }
+
+    private sealed class CategoriesResponse
+    {
+        [JsonPropertyName("data")]
+        public List<CategoryDto>? Data { get; set; }
     }
 
     private sealed class FilesResponse
@@ -654,8 +725,20 @@ public sealed class CurseForgeService
 
     private sealed class CategoryDto
     {
+        [JsonPropertyName("id")]
+        public int Id { get; set; }
+
         [JsonPropertyName("name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("slug")]
+        public string? Slug { get; set; }
+
+        [JsonPropertyName("classId")]
+        public int ClassId { get; set; }
+
+        [JsonPropertyName("parentCategoryId")]
+        public int? ParentCategoryId { get; set; }
     }
 
     private sealed class FileIndexDto

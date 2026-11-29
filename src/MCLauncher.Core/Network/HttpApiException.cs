@@ -2,10 +2,7 @@ using System.Net;
 
 namespace MCLauncher.Core.Network;
 
-/// <summary>
-/// 带响应体的 HTTP 失败。微软登录链路上很多错误（XSTS 的 XErr、MC 的 errorMessage）
-/// 只有把响应体读出来才知道发生了什么，所以必须带上它。
-/// </summary>
+// 微软登录链路的错误（XSTS 的 XErr、MC 的 errorMessage）只有读响应体才知道怎么回事，所以必须带上。
 public sealed class HttpApiException : Exception
 {
     public HttpApiException(HttpStatusCode statusCode, string? responseBody, string? reasonPhrase, string url)

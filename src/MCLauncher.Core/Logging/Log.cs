@@ -2,13 +2,11 @@ using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Logging;
 
-/// <summary>默认日志实现：线程安全，可挂多个 sink。</summary>
 public sealed class Log : ILogger
 {
     private readonly List<ILogSink> _sinks = new();
     private readonly object _gate = new();
 
-    /// <summary>全局默认实例。启动时把文件 sink 挂上即可。</summary>
     public static Log Default { get; } = new();
 
     public void AttachSink(ILogSink sink)
@@ -51,7 +49,6 @@ public sealed class Log : ILogger
             }
             catch
             {
-                // 日志自身不能把程序搞崩：某个 sink 失败就跳过它。
             }
         }
     }

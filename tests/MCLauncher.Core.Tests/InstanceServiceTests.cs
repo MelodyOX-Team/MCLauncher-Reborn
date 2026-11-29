@@ -19,7 +19,6 @@ public sealed class InstanceServiceTests
             includeBuiltInSecrets: false);
         config.Load();
 
-        // 用例不触发联网分支；这里只提供 RemoveLoaderAsync 需要的版本清单服务。
         var manifests = new VersionManifestService(
             new HttpDownloader(log),
             new DownloadSourceResolver(log),
@@ -78,7 +77,6 @@ public sealed class InstanceServiceTests
         config.Isolated = null;
         instances.Save(temp.Path, "26.3", config);
 
-        // 全部为 null 时条目被移除，实例重新跟随全局默认。
         Assert.True(instances.IsIsolated(temp.Path, "26.3", globalDefault: true));
         Assert.Null(instances.Load(temp.Path, "26.3").MaxMemoryMb);
     }
@@ -158,7 +156,6 @@ public sealed class InstanceServiceTests
         Assert.Equal("26.3", restored.InheritsFrom);
         Assert.Null(restored.MainClass);
 
-        // 卸载后版本依赖基底，实例列表里只剩加载器实例这一条（基底被继承而隐藏）。
         Assert.Equal(new[] { "Fabric26.3" }, instances.ListVisibleInstanceIds(temp.Path));
     }
 

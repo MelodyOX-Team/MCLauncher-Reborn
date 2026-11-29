@@ -3,10 +3,7 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>
-/// 规则语义必须与原版启动器一致：rules 为空 → 允许；rules 非空 → 默认禁止，
-/// 命中的规则覆盖默认值。这里用显式环境求值，保证在任何操作系统上结论都一样。
-/// </summary>
+// 语义对齐原版启动器：rules 为空允许，非空默认禁止；用显式环境求值以免依赖当前系统
 public sealed class CompatibilityRuleTests
 {
     private const string Windows = "windows";
@@ -36,9 +33,7 @@ public sealed class CompatibilityRuleTests
     {
         var rules = Rules("""[{"action":"disallow","os":{"name":"osx"}}]""");
 
-        // 非 osx 不命中 → 保持默认禁止
         Assert.False(RuleEvaluator.AppliesToEnvironment(rules, Windows, "10.0", "x86_64"));
-        // 命中 disallow → 仍为禁止
         Assert.False(RuleEvaluator.AppliesToEnvironment(rules, "osx", "14.0", "arm64"));
     }
 

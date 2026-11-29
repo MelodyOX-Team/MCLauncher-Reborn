@@ -59,7 +59,6 @@ public sealed class LaunchArgumentBuilderTests
 
     private static GameVersionJson Parse(string json) => JsonUtil.Deserialize<GameVersionJson>(json)!;
 
-    /// <summary>IReadOnlyList 没有 IndexOf，测试里自己补一个。</summary>
     private static int IndexOf(IReadOnlyList<string> list, string value)
     {
         for (var i = 0; i < list.Count; i++)
@@ -227,7 +226,6 @@ public sealed class LaunchArgumentBuilderTests
         Assert.Contains("--gameDir", game);
         Assert.Equal(@"C:\mc", game[IndexOf(game, "--gameDir") + 1]);
 
-        // 旧版 JSON 没有规则化的分辨率参数，必须自己补。
         Assert.Equal("854", game[IndexOf(game, "--width") + 1]);
         Assert.Equal("480", game[IndexOf(game, "--height") + 1]);
 
@@ -460,12 +458,11 @@ public sealed class LaunchArgumentBuilderTests
         var context = CreateContext(LegacyJson, new LaunchOptions(), account, @"C:\mc");
         var command = new LaunchArgumentBuilder(new TestLog()).Build(context);
 
-        // 旧式参数把 ${auth_session} 当位置参数，没有名字可依，也必须按值打码。
+        // ${auth_session} 是位置参数，没有名字可依，只能按值打码
         var safe = command.ToSafeDisplayString();
         Assert.DoesNotContain("secret-access-token", safe);
         Assert.Contains("--accessToken ***", safe);
 
-        // 原始形式只用于开发期排查。
         Assert.Contains("secret-access-token", command.ToDisplayString());
     }
 }

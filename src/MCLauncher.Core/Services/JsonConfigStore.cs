@@ -3,7 +3,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>基于 JSON 文件的配置存储。</summary>
 public sealed class JsonConfigStore : IConfigStore
 {
     private readonly ILogger _log;

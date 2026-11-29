@@ -9,31 +9,24 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>整合包类型。**识别顺序有语义**：同一个包里可能同时能匹配多种标记，必须按固定优先级判定。</summary>
+// 识别顺序有意义：同一个包可能同时命中多种标记，不能随意调整
 public enum ModpackKind
 {
-    /// <summary>MCBBS 整合包（<c>mcbbs.packmeta</c>，或带 <c>addons</c> 的 manifest）。</summary>
     Mcbbs,
 
-    /// <summary>MultiMC / Prism 整合包（<c>mmc-pack.json</c>）。</summary>
     Mmc,
 
-    /// <summary>Modrinth 整合包（<c>modrinth.index.json</c>）。</summary>
     Modrinth,
 
-    /// <summary>CurseForge 整合包（<c>manifest.json</c>，需要 API Key 才能解析文件）。</summary>
     CurseForge,
 
-    /// <summary>普通压缩包（直接就是 .minecraft 的内容或 versions/... 结构）。</summary>
     PlainArchive,
 
-    /// <summary>不支持的 .rar。</summary>
     Rar,
 
     Unknown,
 }
 
-/// <summary>整合包元信息。</summary>
 public sealed class ModpackInfo
 {
     public required ModpackKind Kind { get; init; }
@@ -42,16 +35,12 @@ public sealed class ModpackInfo
 
     public string? Version { get; set; }
 
-    /// <summary>整合包声明的游戏版本。</summary>
     public string? GameVersion { get; set; }
 
-    /// <summary>整合包声明的加载器（如 <c>Fabric 0.15.3</c>、<c>Forge 49.0.30</c>）。</summary>
     public string? Loader { get; set; }
 
-    /// <summary>需要下载的文件数量。</summary>
     public int FileCount { get; set; }
 
-    /// <summary>给用户的提示（比如"需要 CurseForge API Key"）。</summary>
     public string? Note { get; set; }
 
     public string KindName => Kind switch
@@ -68,24 +57,19 @@ public sealed class ModpackInfo
     public override string ToString() => $"{KindName}：{Name ?? "(未命名)"}";
 }
 
-/// <summary>整合包导入请求。</summary>
 public sealed class ModpackImportRequest
 {
     public required string ArchivePath { get; init; }
 
     public required string GameRoot { get; init; }
 
-    /// <summary>资源与覆盖文件落到哪个实例目录（一般是 <c>versions/&lt;id&gt;</c>）。</summary>
     public required string InstanceDirectory { get; init; }
 
-    /// <summary>是否下载整合包列出的文件（关闭时只铺覆盖文件）。</summary>
     public bool DownloadFiles { get; init; } = true;
 
-    /// <summary>CurseForge API Key；为空时 CurseForge 整合包无法解析文件。</summary>
     public string? CurseForgeApiKey { get; init; }
 }
 
-/// <summary>整合包导入结果。</summary>
 public sealed class ModpackImportResult
 {
     public bool Success { get; init; }
@@ -96,25 +80,17 @@ public sealed class ModpackImportResult
 
     public int Skipped { get; init; }
 
-    /// <summary>下载失败的文件数；&gt;0 时 <see cref="Success"/> 为 false。</summary>
     public int Failed { get; init; }
 
     public string? Error { get; init; }
 
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 
-    /// <summary>整合包要求的原版基底版本（供上层自动安装）。</summary>
     public string? RequiredGameVersion { get; init; }
 
-    /// <summary>整合包要求的加载器（供上层自动安装）。</summary>
     public string? RequiredLoader { get; init; }
 }
 
-/// <summary>
-/// 整合包导入。
-/// <para>识别顺序：<c>mcbbs.packmeta</c> &gt; <c>mmc-pack.json</c> &gt; <c>modrinth.index.json</c> &gt; 带 addons 的 manifest。</para>
-/// <para>不支持 <c>.rar</c>，会明确提示用户转成 zip。</para>
-/// </summary>
 public sealed partial class ModpackImporter
 {
     private readonly HttpDownloader _downloader;
@@ -134,7 +110,6 @@ public sealed partial class ModpackImporter
         _log = log;
     }
 
-    /// <summary>只看压缩包结构，判断类型并读出元信息（不下载任何东西）。</summary>
     public ModpackInfo Inspect(string archivePath)
     {
         if (!File.Exists(archivePath))
@@ -160,7 +135,7 @@ public sealed partial class ModpackImporter
             };
         }
 
-        // 识别顺序不能改：MCBBS 的包里往往也带 manifest.json，先匹配更具体的标记。
+        // 识别顺序不能改：MCBBS 包里常带 manifest.json，先匹配更具体的标记
         var entries = ArchiveUtil.ListEntries(archivePath)
             .Select(e => e.Replace('\\', '/').TrimStart('/'))
             .ToList();
@@ -191,7 +166,7 @@ public sealed partial class ModpackImporter
                 using var document = JsonDocument.Parse(json);
                 if (document.RootElement.ValueKind == JsonValueKind.Object)
                 {
-                    // manifest.json 是 CurseForge 的标志；带 addons 的则是 MCBBS 变体。
+                    // 带 addons 的 manifest 是 MCBBS 变体，其余按 CurseForge
                     return document.RootElement.TryGetProperty("addons", out _)
                         ? InspectMcbbs(archivePath, entries)
                         : InspectCurseForge(document);
@@ -207,8 +182,6 @@ public sealed partial class ModpackImporter
         };
     }
 
-    // ------------------------------------------------------------------ 导入
-
     public async Task<ModpackImportResult> ImportAsync(
         ModpackImportRequest request,
         IProgress<InstallProgress>? progress = null,
@@ -216,7 +189,7 @@ public sealed partial class ModpackImporter
     {
         try
         {
-            // Inspect 会打开压缩包并解析 manifest，损坏的 zip / JSON 都必须转成失败结果而不是抛出。
+            // 损坏的 zip / JSON 都转成失败结果，别往外抛
             var info = Inspect(request.ArchivePath);
 
             _log.Info($"开始导入整合包：{info}");
@@ -280,7 +253,7 @@ public sealed partial class ModpackImporter
                     continue;
                 }
 
-                // env.client == "unsupported" 的文件是服务端专用的，导进客户端只会添乱。
+                // env.client=unsupported 的文件是服务端专用
                 if (string.Equals(file.Environment?.Client, "unsupported", StringComparison.OrdinalIgnoreCase))
                 {
                     skipped++;
@@ -298,7 +271,6 @@ public sealed partial class ModpackImporter
             warnings.AddRange(result.Warnings);
         }
 
-        // overrides / client-overrides 直接铺到实例目录。
         var overwritten = ExtractOverrides(request, "overrides") + ExtractOverrides(request, "client-overrides");
 
         return new ModpackImportResult
@@ -352,7 +324,6 @@ public sealed partial class ModpackImporter
                     continue;
                 }
 
-                // 只给了 Modrinth 的 project/version 引用：可以用公开 API 解析出下载地址。
                 if (string.Equals(file.Source?.Type, "modrinth", StringComparison.OrdinalIgnoreCase)
                     && file.Source!.Id is not null
                     && file.Source.Version is not null)
@@ -447,7 +418,7 @@ public sealed partial class ModpackImporter
             }
         }
 
-        // MultiMC 把实例内容放在 minecraft/ 与 .minecraft/ 下，一并铺过去。
+        // MultiMC 把内容放在 minecraft/ 或 .minecraft/ 下
         var overwritten = ExtractOverrides(request, "minecraft")
                           + ExtractOverrides(request, ".minecraft")
                           + ExtractOverrides(request, "overrides");
@@ -495,8 +466,7 @@ public sealed partial class ModpackImporter
         var planSlots = new (string Path, string Url, string? Sha1, long Size)?[files.Count];
         var warnings = new List<string>();
 
-        // projectId → classId：同一项目可能有多个文件，避免重复查询项目分类。
-        // 并发解析时用 ConcurrentDictionary，避免多线程同时写入。
+        // 同一项目的多个文件共用一次 classId 查询
         var classIdCache = new ConcurrentDictionary<int, int>();
 
         progress?.Report(new InstallProgress
@@ -508,8 +478,6 @@ public sealed partial class ModpackImporter
 
         var resolvedCount = 0;
 
-        // 逐条串行解析几百个文件时界面会长时间没有任何反馈；
-        // 这里按文件并发解析，并持续上报「解析 CurseForge 文件 x/y」。
         await Parallel.ForEachAsync(
             Enumerable.Range(0, files.Count),
             new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct },
@@ -579,7 +547,7 @@ public sealed partial class ModpackImporter
             .Select(e => e.Replace('\\', '/').TrimStart('/'))
             .ToList();
 
-        // 普通包常常把内容包在 .minecraft/ 下，必须真正裁掉这一层后再落盘。
+        // 普通包常把内容包在 .minecraft/ 下，要真裁掉这一层
         var prefix = FindMinecraftPrefix(entries);
 
         progress?.Report(new InstallProgress { Stage = "解压整合包", Completed = 0, Total = 1 });
@@ -606,9 +574,6 @@ public sealed partial class ModpackImporter
         };
     }
 
-    /// <summary>
-    /// 找出普通压缩包里统一的 <c>…/.minecraft/</c> 前缀。没有或存在多个不同前缀时返回空串（保持原样更安全）。
-    /// </summary>
     private static string FindMinecraftPrefix(IReadOnlyList<string> entries)
     {
         const string marker = ".minecraft/";
@@ -636,7 +601,6 @@ public sealed partial class ModpackImporter
         return prefix ?? string.Empty;
     }
 
-    /// <summary>按裁剪后的相对路径解压普通压缩包，返回实际写入的文件数。</summary>
     private static int ExtractPlainArchive(ModpackImportRequest request, string prefix)
     {
         var count = 0;
@@ -677,7 +641,6 @@ public sealed partial class ModpackImporter
         return count;
     }
 
-    /// <summary>下载计划中的文件到实例目录（按 <c>path</c> 相对路径落位）。</summary>
     private async Task<ModpackImportResult> DownloadPlannedFilesAsync(
         ModpackImportRequest request,
         IReadOnlyList<(string Path, string Url, string? Sha1, long Size)> plan,
@@ -689,7 +652,7 @@ public sealed partial class ModpackImporter
 
         foreach (var (relativePath, url, sha1, size) in plan)
         {
-            // 禁止压缩包把文件写到实例目录之外。
+            // 别让压缩包把文件写到实例目录之外
             if (!PathUtil.IsValidFileName(Path.GetFileName(relativePath)) || relativePath.Contains("..", StringComparison.Ordinal))
             {
                 warnings.Add($"跳过可疑路径：{relativePath}");
@@ -750,7 +713,6 @@ public sealed partial class ModpackImporter
         };
     }
 
-    /// <summary>把压缩包里某个前缀下的内容铺到实例目录，返回铺开的文件数。</summary>
     private int ExtractOverrides(ModpackImportRequest request, string prefix)
     {
         var normalized = prefix.Replace('\\', '/').TrimEnd('/') + "/";
@@ -856,9 +818,7 @@ public sealed partial class ModpackImporter
                 ? value.GetString()
                 : null;
 
-            // CurseForge 不直接给相对路径，只能按项目分类 / 文件类型猜目录。
-            // 光影包与资源包都是 zip，不能一律放进 resourcepacks；
-            // 只有 zip / mcpack 需要多查一次项目分类，.jar 直接进 mods，避免成倍增加 API 请求。
+            // CurseForge 不给相对路径，只能按 classId 猜目录；光影包和资源包都是 zip，靠分类区分
             var classId = -1;
             if (fileName!.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                 || fileName.EndsWith(".mcpack", StringComparison.OrdinalIgnoreCase))
@@ -877,7 +837,7 @@ public sealed partial class ModpackImporter
         }
     }
 
-    /// <summary>查询项目 classId；失败时缓存 -1，后续按文件名兜底，不再重复请求。</summary>
+    // 查询失败也缓存 -1，后面按文件名兜底，不再重复请求
     private async Task<int> GetCurseForgeClassIdAsync(
         int projectId,
         string apiKey,
@@ -1103,8 +1063,6 @@ public sealed partial class ModpackImporter
 
         return info;
     }
-
-    // ------------------------------------------------------------------ 响应模型
 
     private sealed class ModrinthIndex
     {

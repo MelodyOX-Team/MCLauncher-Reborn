@@ -4,10 +4,6 @@ using System.Text;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// 在 Windows 命令解释器里执行启动前 / 结束后命令。
-/// 命令写法和 <c>cmd.exe</c> 一致，输出逐行回传给调用方。
-/// </summary>
 public static class ShellCommand
 {
     public static async Task<int> RunAsync(
@@ -39,8 +35,7 @@ public static class ShellCommand
             StandardErrorEncoding = ResolveConsoleEncoding(),
         };
 
-        // 整条命令交给 cmd 自己解析。不能用 ArgumentList：.NET 的转义会破坏命令里的引号，
-        // 必须按 /d /s /c "命令" 的原始形式交给 cmd。
+        // 整条命令交给 cmd 解析。别用 ArgumentList：.NET 的转义会弄坏命令里的引号。
         startInfo.Arguments = "/d /s /c \"" + command + "\"";
 
         using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
@@ -79,28 +74,26 @@ public static class ShellCommand
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // 已经退出就忽略。
             }
 
-            // Kill 之后必须等进程真正退出，避免留下仍在写输出的子进程。
+            // Kill 后要等进程真正退出，不然可能留下还在写输出的子进程。
             try
             {
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // 进程已消失。
             }
 
             throw;
         }
 
-        // WaitForExitAsync 在进程退出时就会返回，再等一次确保重定向流已读完。
+        // WaitForExitAsync 在进程退出时就返回了，再等一次确保重定向流读完。
         process.WaitForExit();
         return process.ExitCode;
     }
 
-    /// <summary>cmd 的输出按系统 ANSI 代码页编码（中文 Windows 上是 GBK）。</summary>
+    // cmd 输出按系统 ANSI 代码页编码，中文 Windows 上是 GBK。
     private static Encoding ResolveConsoleEncoding()
     {
         try

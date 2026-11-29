@@ -3,7 +3,7 @@ using MCLauncher.Core.Tests.Support;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>拖入文件的类型识别：压缩包只能靠条目名判断，顺序错了会把资源包当整合包。</summary>
+// 压缩包只能靠条目名判断，顺序错了会把资源包当整合包
 public sealed class DroppedFileClassifierTests
 {
     [Fact]

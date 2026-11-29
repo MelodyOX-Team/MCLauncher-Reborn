@@ -3,10 +3,7 @@ using MCLauncher.Core.Secrets;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 设置读写与凭据解析。凭据采用三级覆盖：配置文件 &gt; 环境变量 &gt; 空值。
-/// 空值时上层应给出引导，而不是抛异常。
-/// </summary>
+// 凭据覆盖顺序：配置文件 > 环境变量 > LocalSecrets > null
 public sealed class ConfigService
 {
     private const string SettingsFileName = "settings.json";
@@ -15,10 +12,6 @@ public sealed class ConfigService
     private readonly ILogger _log;
     private readonly bool _includeBuiltInSecrets;
 
-    /// <param name="includeBuiltInSecrets">
-    /// 是否允许回退到 <c>Secrets\LocalSecrets.cs</c> 里的本机默认凭据。
-    /// 测试可关掉它，避免受开发者本地凭据影响。
-    /// </param>
     public ConfigService(IConfigStore store, ILogger log, bool includeBuiltInSecrets = true)
     {
         _store = store;
@@ -28,12 +21,10 @@ public sealed class ConfigService
 
     public AppSettings Settings { get; private set; } = new();
 
-    /// <summary>本次启动前没有 settings.json，也就是第一次使用启动器。</summary>
     public bool IsFirstRun { get; private set; }
 
     public string ConfigDirectory => _store.ConfigDirectory;
 
-    /// <summary>日志目录（与配置目录同级）。</summary>
     public string LogDirectory => Path.Combine(_store.ConfigDirectory, "logs");
 
     public void Load()
@@ -45,15 +36,11 @@ public sealed class ConfigService
         _log.Info($"已加载设置：{path}");
     }
 
-    /// <summary>保存设置；返回 false 表示落盘失败，调用方应提示用户而不是显示「已保存」。</summary>
     public bool Save()
     {
         return _store.Save(SettingsFileName, Settings);
     }
 
-    /// <summary>
-    /// 解析微软客户端 ID：配置 &gt; 环境变量 MCLR_MS_CLIENT_ID &gt; 代码内的 LocalSecrets &gt; null。
-    /// </summary>
     public string? ResolveMsClientId()
     {
         if (!string.IsNullOrWhiteSpace(Settings.MsClientId))
@@ -67,15 +54,11 @@ public sealed class ConfigService
             return fromEnv.Trim();
         }
 
-        // 开发者在 Secrets\LocalSecrets.cs 里写的默认值（该文件不入库）。
         return _includeBuiltInSecrets && !string.IsNullOrWhiteSpace(LocalSecrets.MsClientId)
             ? LocalSecrets.MsClientId.Trim()
             : null;
     }
 
-    /// <summary>
-    /// 解析 CurseForge API Key：配置 &gt; 环境变量 MCLR_CURSEFORGE_API_KEY &gt; 代码内的 LocalSecrets &gt; null。
-    /// </summary>
     public string? ResolveCurseForgeApiKey()
     {
         if (!string.IsNullOrWhiteSpace(Settings.CurseForgeApiKey))
@@ -94,10 +77,6 @@ public sealed class ConfigService
             : null;
     }
 
-    /// <summary>
-    /// 把启动器自己的 <c>.minecraft</c> 与官方启动器的 <c>%APPDATA%\.minecraft</c> 都登记到目录列表里。
-    /// 官方目录不存在时跳过，不制造死条目。
-    /// </summary>
     public void EnsureKnownGameFolders(string launcherDirectory)
     {
         EnsureDefaultGameFolder(launcherDirectory);
@@ -130,7 +109,6 @@ public sealed class ConfigService
         }
     }
 
-    /// <summary>确保默认游戏目录（启动器所在目录下的 .minecraft）存在并登记，目录缺失时直接创建。</summary>
     public string EnsureDefaultGameFolder(string launcherDirectory)
     {
         var candidate = Path.Combine(launcherDirectory, ".minecraft");
@@ -144,7 +122,6 @@ public sealed class ConfigService
 
         Settings.SelectedGameFolder ??= candidate;
 
-        // 首次运行 / 用户删掉目录后启动：把 .minecraft 建出来，避免实例与目录功能全都落空。
         try
         {
             if (!Directory.Exists(candidate))

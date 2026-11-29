@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows.Input;
 using System.Windows.Media;
 using MCLauncher.App.ViewModels.Mvvm;
@@ -5,7 +6,87 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>安装源下拉项。</summary>
+public sealed class DownloadFilterOption : ViewModelBase
+{
+    private readonly Action _onChanged;
+    private bool _isSelected;
+
+    public DownloadFilterOption(
+        string label,
+        IReadOnlyList<string> facets,
+        Action onChanged,
+        int curseForgeCategoryId = 0,
+        int curseForgeLoaderType = 0)
+    {
+        Label = label;
+        Facets = facets;
+        CurseForgeCategoryId = curseForgeCategoryId;
+        CurseForgeLoaderType = curseForgeLoaderType;
+        _onChanged = onChanged;
+    }
+
+    public string Label { get; }
+
+    public IReadOnlyList<string> Facets { get; }
+
+    public int CurseForgeCategoryId { get; }
+
+    public int CurseForgeLoaderType { get; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetProperty(ref _isSelected, value))
+            {
+                _onChanged();
+            }
+        }
+    }
+}
+
+public sealed class DownloadFilterSection
+{
+    public required string Header { get; init; }
+
+    public ObservableCollection<DownloadFilterOption> Options { get; } = new();
+}
+
+public sealed class MissingDependencyRow : ViewModelBase
+{
+    private readonly Action _onSelectionChanged;
+    private bool _isSelected = true;
+
+    public MissingDependencyRow(MissingDependencyInfo dependency, Action onSelectionChanged)
+    {
+        Dependency = dependency;
+        _onSelectionChanged = onSelectionChanged;
+    }
+
+    public MissingDependencyInfo Dependency { get; }
+
+    public string Name => Dependency.Name;
+
+    public string SourceText => Dependency.Source == ResourceSource.Modrinth ? "Modrinth" : "CurseForge";
+
+    public string DetailText => string.IsNullOrWhiteSpace(Dependency.Summary)
+        ? $"{SourceText} · {Dependency.File.FileName}"
+        : $"{SourceText} · {Dependency.Summary}";
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetProperty(ref _isSelected, value))
+            {
+                _onSelectionChanged();
+            }
+        }
+    }
+}
+
 public sealed class DownloadSourceOption
 {
     public required ResourceSource Source { get; init; }
@@ -15,7 +96,6 @@ public sealed class DownloadSourceOption
     public override string ToString() => Label;
 }
 
-/// <summary>排序下拉项；两个平台的取值不同，按当前源选用。</summary>
 public sealed class DownloadSortOption
 {
     public required string Label { get; init; }
@@ -27,7 +107,6 @@ public sealed class DownloadSortOption
     public override string ToString() => Label;
 }
 
-/// <summary>下载列表里的一行项目（CurseForge / Modrinth 共用一个视图）。</summary>
 public sealed class DownloadProjectRow : ViewModelBase
 {
     private ImageSource? _icon;
@@ -44,10 +123,8 @@ public sealed class DownloadProjectRow : ViewModelBase
 
     public string? IconUrl { get; init; }
 
-    /// <summary>CurseForge 项目 id；Modrinth 项目为 0。</summary>
     public int CurseForgeId { get; init; }
 
-    /// <summary>Modrinth 项目 id；CurseForge 项目为 null。</summary>
     public string? ModrinthId { get; init; }
 
     public bool HasAuthor => !string.IsNullOrWhiteSpace(Author);
@@ -91,7 +168,6 @@ public sealed class DownloadProjectRow : ViewModelBase
     };
 }
 
-/// <summary>项目详情页里的一个版本。</summary>
 public sealed class DownloadVersionRow
 {
     public required ResourceVersionInfo Version { get; init; }
@@ -125,7 +201,6 @@ public sealed class DownloadVersionRow
     };
 }
 
-/// <summary>按 Minecraft 版本折叠的一组版本。</summary>
 public sealed class DownloadVersionGroup : ViewModelBase
 {
     private bool _isExpanded;
@@ -153,7 +228,6 @@ public sealed class DownloadVersionGroup : ViewModelBase
     public string ChevronGlyph => IsExpanded ? "\uE70D" : "\uE76C";
 }
 
-/// <summary>下载弹窗里的一条前置内容。</summary>
 public sealed class DownloadDependencyRow : ViewModelBase
 {
     private ImageSource? _icon;

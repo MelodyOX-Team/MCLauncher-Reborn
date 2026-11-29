@@ -6,12 +6,10 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>拖放安装弹层里可选的一个实例。</summary>
 public sealed class DropInstanceOption
 {
     public required InstalledVersionInfo Info { get; init; }
 
-    /// <summary>该实例当前是否开启版本隔离（用于显示安装位置）。</summary>
     public required bool Isolated { get; init; }
 
     public string Id => Info.Id;
@@ -23,10 +21,6 @@ public sealed class DropInstanceOption
         : $"{Info.Subtitle} · 共享游戏目录";
 }
 
-/// <summary>
-/// 把拖入的文件安装到某个实例：列出识别结果、选择实例、复制到对应资源目录。
-/// 隔离实例落到 <c>versions/&lt;id&gt;/mods</c>，未隔离实例落到 <c>.minecraft/mods</c>。
-/// </summary>
 public sealed class DropInstallViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -54,7 +48,6 @@ public sealed class DropInstallViewModel : ViewModelBase
         CloseCommand = _closeCommand;
     }
 
-    /// <summary>拖入的文件（已排除整合包）。</summary>
     public IReadOnlyList<DroppedFileInfo> Files { get; private set; } = Array.Empty<DroppedFileInfo>();
 
     public IReadOnlyList<DropInstanceOption> Instances { get; private set; } = Array.Empty<DropInstanceOption>();
@@ -83,14 +76,12 @@ public sealed class DropInstallViewModel : ViewModelBase
         private set => SetProperty(ref _title, value);
     }
 
-    /// <summary>形如「模组 ×2、资源包 ×1」。</summary>
     public string Summary
     {
         get => _summary;
         private set => SetProperty(ref _summary, value);
     }
 
-    /// <summary>整合包混在其它文件里等需要提示的情况。</summary>
     public string Note
     {
         get => _note;
@@ -111,7 +102,6 @@ public sealed class DropInstallViewModel : ViewModelBase
         private set => SetProperty(ref _statusText, value);
     }
 
-    /// <summary>安装位置预览，例如 <c>versions\MyPack\mods（版本隔离）</c>。</summary>
     public string DestinationText
     {
         get => _destinationText;
@@ -136,10 +126,8 @@ public sealed class DropInstallViewModel : ViewModelBase
         && SelectedInstance is not null
         && Files.Any(file => file.IsInstallableResource);
 
-    /// <summary>这一批里是否有可安装资源；全部无法识别时不显示实例选择。</summary>
     public bool HasInstallableFiles => Files.Any(file => file.IsInstallableResource);
 
-    /// <summary>全部无法识别时按钮只是关闭弹层。</summary>
     public string CloseButtonText => HasInstallableFiles ? "取消" : "关闭";
 
     public bool CanClose => !IsBusy;
@@ -148,7 +136,6 @@ public sealed class DropInstallViewModel : ViewModelBase
 
     public ICommand CloseCommand { get; }
 
-    /// <summary>打开弹层；<paramref name="note"/> 用于说明被排除的整合包等。</summary>
     public void Show(IReadOnlyList<DroppedFileInfo> files, string? note)
     {
         ApplyFiles(
@@ -158,7 +145,6 @@ public sealed class DropInstallViewModel : ViewModelBase
             preserveNote: false);
     }
 
-    /// <summary>弹层已经打开时继续拖入文件：合并到当前列表，并保留已选实例。</summary>
     public void AddFiles(IReadOnlyList<DroppedFileInfo> files, string? note)
     {
         if (IsBusy)
@@ -186,7 +172,6 @@ public sealed class DropInstallViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasInstallableFiles));
         OnPropertyChanged(nameof(CloseButtonText));
 
-        // 追加文件时没有新的提示就保留之前的说明（例如「整合包需单独拖入」）。
         if (!string.IsNullOrWhiteSpace(note) || !preserveNote)
         {
             Note = note ?? string.Empty;
@@ -226,7 +211,6 @@ public sealed class DropInstallViewModel : ViewModelBase
         }
         else
         {
-            // 全部无法识别：只展示识别结果，不要求选择实例。
             Instances = Array.Empty<DropInstanceOption>();
             OnPropertyChanged(nameof(Instances));
             SelectedInstance = null;
@@ -238,7 +222,6 @@ public sealed class DropInstallViewModel : ViewModelBase
         RaiseInstallState();
     }
 
-    /// <summary>关闭弹层（不执行安装）。</summary>
     public void Hide()
     {
         if (IsBusy)
@@ -273,7 +256,6 @@ public sealed class DropInstallViewModel : ViewModelBase
                     continue;
                 }
 
-                // 复制是同步文件操作，放到后台避免大文件把界面卡住。
                 var imported = await Task.Run(() => _stack.Resources.Import(instanceDirectory, kind, file.Path));
                 if (imported)
                 {

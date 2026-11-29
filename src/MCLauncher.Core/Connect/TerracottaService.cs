@@ -21,23 +21,18 @@ public enum TerracottaPhase
     Ready,
 }
 
-/// <summary>陶瓦联机状态快照。</summary>
 public sealed record TerracottaState
 {
     public TerracottaPhase Phase { get; init; }
 
-    /// <summary>房主拿到的房间码，形如 <c>U/XXXX-XXXX-XXXX-XXXX</c>。</summary>
     public string? Room { get; init; }
 
-    /// <summary>加入成功后引擎给出的本地地址。</summary>
     public string? Url { get; init; }
 
-    /// <summary>引擎原始状态（host-ok / guest-ok / …）。</summary>
     public string? StateRaw { get; init; }
 
     public string? Error { get; init; }
 
-    /// <summary>进行中的状态说明（例如「正在下载陶瓦联机官方工具…」），不是错误。</summary>
     public string? Message { get; init; }
 
     public bool BinaryReady { get; init; }
@@ -45,14 +40,8 @@ public sealed record TerracottaState
     public bool Running { get; init; }
 }
 
-/// <summary>陶瓦工具下载进度：0–1 的比例与实际网速（字节/秒）。</summary>
 public sealed record TerracottaInstallProgress(double Fraction, double BytesPerSecond);
 
-/// <summary>
-/// 陶瓦联机（Terracotta）官方工具集成。
-/// 只下载并调用独立开源项目 burningtnt/Terracotta 的官方二进制（AGPL-3.0），
-/// 下载后会按固定 SHA-256 校验；不修改、不重打包、不内置该工具的代码。
-/// </summary>
 public sealed class TerracottaService : IDisposable
 {
     private const string ToolVersion = "0.4.2";
@@ -92,14 +81,12 @@ public sealed class TerracottaService : IDisposable
 
     public TerracottaState State => _state;
 
-    /// <summary>房间码形如 <c>U/ABCD-EFGH-IJKL-MNOP</c>；比较前会去掉首尾空白并转大写。</summary>
     public static bool IsValidRoomCode(string? roomCode) =>
         !string.IsNullOrWhiteSpace(roomCode)
         && RoomCodePattern.IsMatch(roomCode.Trim().ToUpperInvariant());
 
     public event EventHandler<TerracottaState>? StateChanged;
 
-    /// <summary>官方工具版本，界面用于展示。</summary>
     public string ToolVersionText => ToolVersion;
 
     public string BinaryPath => Path.Combine(_directory, Asset.ExeName);
@@ -126,7 +113,6 @@ public sealed class TerracottaService : IDisposable
         return Sha256OfFile(BinaryPath).Equals(Asset.ExeSha256, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>下载、校验并解出官方工具；进度为 0–1。</summary>
     public async Task InstallAsync(IProgress<TerracottaInstallProgress>? progress = null, CancellationToken ct = default)
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
@@ -275,7 +261,6 @@ public sealed class TerracottaService : IDisposable
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
                                            or IOException or ObjectDisposedException)
             {
-                // 进程可能已经退出；Exited 回调也可能已顺带释放了 HttpClient。
             }
 
             http.Dispose();
@@ -395,14 +380,13 @@ public sealed class TerracottaService : IDisposable
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.Exited += (_, _) =>
         {
-            // 只处理当前登记的那一条进程：旧进程的退出事件不能影响新会话。
+            // 旧进程的退出事件不能影响新会话。
             if (!ReferenceEquals(_process, process))
             {
                 return;
             }
 
-            // 这里不再用 _busy 判断：房间 Ready 后 _busy 已归 0，
-            // 之前的判断会把“进程自行退出”整个吞掉，界面一直停留在 Running。
+            // 不能用 _busy 挡：Ready 后 _busy 已经归 0，会把这个退出事件整个吞掉。
             _process = null;
 
             var http = _localHttp;
@@ -430,7 +414,7 @@ public sealed class TerracottaService : IDisposable
             throw new InvalidOperationException("无法启动陶瓦联机工具。");
         }
 
-        // 挂到 Job Object：启动器崩溃/被杀时内核自动级联清理陶瓦进程。
+        // 挂到 Job Object：启动器崩了内核会把陶瓦一起清掉。
         try
         {
             _job.AssignProcess(process);
@@ -475,7 +459,6 @@ public sealed class TerracottaService : IDisposable
             }
             catch (Exception ex) when (ex is IOException or JsonException)
             {
-                // 端口文件可能还没写完，继续轮询。
             }
 
             await Task.Delay(500, ct).ConfigureAwait(false);
@@ -737,7 +720,6 @@ public sealed class TerracottaService : IDisposable
         _pollCts?.Dispose();
         _pollCts = null;
 
-        // 先尝试优雅退出：陶瓦有 HTTP API /panic?peaceful=true 可以让它干净收尾。
         var http = _localHttp;
         _localHttp = null;
         if (http is not null)
@@ -751,7 +733,6 @@ public sealed class TerracottaService : IDisposable
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
                 {
-                    // 进程可能已经退出，忽略。
                 }
 
                 http.Dispose();
@@ -774,7 +755,6 @@ public sealed class TerracottaService : IDisposable
                     process.Kill(entireProcessTree: true);
                 }
 
-                // 最多等 3 秒让进程彻底退出。
                 try
                 {
                     process.WaitForExit(3000);
@@ -792,8 +772,7 @@ public sealed class TerracottaService : IDisposable
             }
         }
 
-        // 关闭 Job Object 句柄：内核自动级联杀掉 Job 里所有剩余子进程，
-        // 这是启动器崩溃/被 Task Manager 杀掉时的最后一道防线。
+        // 句柄一关，内核会把 Job 里剩下的子进程都杀掉，启动器被强杀时也靠这个。
         _job.Dispose();
     }
 

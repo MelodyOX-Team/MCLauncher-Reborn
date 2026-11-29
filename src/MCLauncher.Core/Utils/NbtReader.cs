@@ -2,25 +2,14 @@ using System.IO.Compression;
 
 namespace MCLauncher.Core.Utils;
 
-/// <summary>
-/// 极简 NBT 读取器，只服务于"读存档名与版本"这一个用途。
-/// <para>
-/// 做法是流式跳过不需要的标签，只把 <c>Data/LevelName</c> 与 <c>Data/Version/Name</c> 取出来，
-/// 因此不需要建立完整对象树 —— 存档的 level.dat 动辄几十 KB，全量建树既慢又没必要。
-/// </para>
-/// <para>level.dat 是 **gzip 压缩** 的 NBT，需要先识别魔数再解压。</para>
-/// </summary>
+// level.dat 是 gzip 压缩的 NBT。这里只要 LevelName 和 Version/Name，其余标签流式跳过。
 public static class NbtReader
 {
-    /// <summary>
-    /// NBT 嵌套深度上限。损坏或恶意构造的存档可以嵌套上万层 compound/list，
-    /// 递归不设限会直接抛 StackOverflowException（进程无法捕获），因此超限一律按不可解析处理。
-    /// </summary>
+    // 损坏或恶意的存档能嵌套上万层，递归不设限会 StackOverflowException（进程直接死）。
     internal const int MaxDepth = 512;
 
     private static readonly byte[] GzipMagic = { 0x1F, 0x8B };
 
-    /// <summary>读取存档的显示名与游戏版本；失败时返回 false（损坏的存档不应让界面崩掉）。</summary>
     public static bool TryReadLevelDat(string levelDatPath, out string? levelName, out string? versionName)
     {
         levelName = null;
@@ -62,7 +51,7 @@ public static class NbtReader
                     return false;
                 }
 
-                _ = ReadString(reader); // 根标签名（通常是空串）
+                _ = ReadString(reader);
                 if (!ReadCompound(reader, string.Empty, ref levelName, ref versionName, depth: 0))
                 {
                     return false;
@@ -107,7 +96,6 @@ public static class NbtReader
             var type = reader.ReadByte();
             if (type == TagEnd)
             {
-                // 这里只表示"结构完整地读完了"，是否命中字段由调用方判断。
                 return true;
             }
 
@@ -122,7 +110,6 @@ public static class NbtReader
 
             if (type == TagCompound)
             {
-                // 深度超限直接放弃整个存档，避免递归继续加深导致栈溢出。
                 if (depth >= MaxDepth)
                 {
                     return false;
@@ -149,7 +136,6 @@ public static class NbtReader
         }
     }
 
-    /// <summary>跳过指定类型的负载。返回 false 表示数据已损坏或嵌套过深。</summary>
     internal static bool Skip(BinaryReader reader, byte type, int depth = 0)
     {
         switch (type)
@@ -190,7 +176,6 @@ public static class NbtReader
 
             case TagList:
                 {
-                    // 列表元素也可能是 compound / 嵌套 list，深度超限时按损坏处理。
                     if (depth >= MaxDepth)
                     {
                         return false;
@@ -207,7 +192,6 @@ public static class NbtReader
                     {
                         if (elementType == TagEnd)
                         {
-                            // TAG_End 列表（长度通常为 0），无需再读。
                             break;
                         }
 
@@ -293,10 +277,7 @@ public static class NbtReader
         DiscardBytes(reader, length);
     }
 
-    /// <summary>
-    /// 跳过流中指定长度的字节。level.dat 外面套了 gzip，GZipStream 不支持 Seek，
-    /// 只能分块读出来丢弃；读不动（数据被截断）时按损坏处理。
-    /// </summary>
+    // GZipStream 不支持 Seek，只能分块读出来丢掉；读不动说明数据截断了。
     private static void DiscardBytes(BinaryReader reader, long count)
     {
         if (count <= 0)
@@ -317,7 +298,7 @@ public static class NbtReader
         }
     }
 
-    /// <summary>NBT 的所有多字节整数都是大端序，不能直接用 BinaryReader 的小端读取。</summary>
+    // NBT 的多字节整数全是大端，不能直接用 BinaryReader 的小端读取。
     internal static ushort ReadUInt16BigEndian(BinaryReader reader)
     {
         var high = reader.ReadByte();

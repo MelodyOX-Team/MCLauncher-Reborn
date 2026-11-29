@@ -3,7 +3,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>详情页的版本推荐与分组规则。</summary>
 public class ResourceVersionCatalogTests
 {
     private static ResourceVersionInfo MakeVersion(

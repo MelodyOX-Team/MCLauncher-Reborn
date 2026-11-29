@@ -11,14 +11,12 @@
     <ApplicationIcon>MCLauncher-Reborn.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <!-- exe 属性面板里「详细信息」页签展示的元数据 -->
   <PropertyGroup>
-    <!-- 版本规则：每次推送递增最后一位（6.0.0.1 → 6.0.0.9999） -->
-    <Version>6.0.0.2</Version>
-    <!-- 由 Version 派生，避免只改 Version 时程序集版本仍是旧值、更新检查反复提示 -->
+    <!-- 每次推送递增最后一位（6.0.0.1 → 6.0.0.9999） -->
+    <Version>6.0.0.3</Version>
+    <!-- 必须由 Version 派生，否则程序集版本不更新、更新检查反复提示 -->
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
-    <!-- 默认会把 git 提交哈希拼到产品版本后面（形如 1.0.0+c4dc8fb72...），关掉 -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>MineCraft Launcher 6.0 Reborn</AssemblyTitle>
     <Product>MineCraft Launcher 6.0 Reborn</Product>
@@ -38,7 +36,6 @@
     <ProjectReference Include="..\MCLauncher.Core\MCLauncher.Core.csproj" />
   </ItemGroup>
 
-  <!-- 单文件发布时清掉引用工程带过来的 pdb，保证发布目录里只有一个 exe -->
   <Target Name="RemovePublishDebugSymbols" AfterTargets="Publish"
           Condition="'$(PublishSingleFile)' == 'true'">
     <ItemGroup>

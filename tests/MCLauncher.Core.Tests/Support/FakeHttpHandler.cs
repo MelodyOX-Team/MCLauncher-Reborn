@@ -4,10 +4,6 @@ using System.Text;
 
 namespace MCLauncher.Core.Tests.Support;
 
-/// <summary>
-/// 可编程的假 HTTP 处理器：用于在没有真实网络的情况下确定性地验证
-/// 断点续传（206）、服务器忽略 Range（200）、失败重试、哈希校验等分支。
-/// </summary>
 internal sealed class FakeHttpHandler : HttpMessageHandler
 {
     private readonly byte[] _content;
@@ -32,7 +28,6 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 
     public int RequestCount { get; private set; }
 
-    /// <summary>每次请求携带的 Range 头（无则为 null）。</summary>
     public List<string?> RangeHeaders { get; } = new();
 
     public byte[] Content => _content;
@@ -75,7 +70,6 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
             return Task.FromResult(partial);
         }
 
-        // 不支持 Range（或未带 Range）：直接返回完整内容 + 200。
         var full = new HttpResponseMessage(HttpStatusCode.OK)
         {
             RequestMessage = request,

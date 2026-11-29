@@ -1,6 +1,5 @@
 namespace MCLauncher.Core.Network;
 
-/// <summary>一次下载尝试的结果。</summary>
 public readonly record struct DownloadOutcome(
     bool Success,
     bool Skipped,

@@ -4,14 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace MCLauncher.Core.Models;
 
-/// <summary>
-/// 宽松的 <see cref="DateTimeOffset"/> 转换器。
-/// <para>
-/// 上游 JSON 里的时间字段并不总是 ISO-8601：Fabric 的 profile JSON 就出现过解析不出时间戳的
-/// <c>releaseTime</c>，直接让整份版本 JSON 反序列化失败。时间字段本来只是展示用，
-/// 解析不出来就按 null 处理，绝不能因为它把版本 JSON 整个废掉。
-/// </para>
-/// </summary>
+// Fabric 的 profile JSON 出现过解析不出的 releaseTime，直接让整份版本 JSON 反序列化失败。
+// 时间字段只是展示用，读不出来就当 null，别把整个 JSON 废掉。
 public sealed class LenientDateTimeOffsetConverter : JsonConverter<DateTimeOffset?>
 {
     public override DateTimeOffset? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

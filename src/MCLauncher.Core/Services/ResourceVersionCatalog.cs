@@ -2,14 +2,7 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>
-/// 版本推荐与分组规则。
-/// <para>
-/// 推荐版本 = 与当前实例的游戏版本、加载器都匹配的版本里最新的正式版；
-/// 分组则把同一个版本挂到它支持的每个 Minecraft 版本下（CurseForge 的
-/// <c>gameVersions</c> 会把加载器名混在一起，必须先剔除）。
-/// </para>
-/// </summary>
+// CurseForge 的 gameVersions 把加载器名和版本号混在一起，分组前要先剔掉
 public static class ResourceVersionCatalog
 {
     private static readonly HashSet<string> LoaderNames = new(StringComparer.OrdinalIgnoreCase)
@@ -17,11 +10,9 @@ public static class ResourceVersionCatalog
         "forge", "neoforge", "fabric", "quilt", "liteloader", "rift", "cauldron",
     };
 
-    /// <summary>该字符串是否是加载器名（而不是游戏版本号）。</summary>
     public static bool IsLoaderName(string? value) =>
         !string.IsNullOrWhiteSpace(value) && LoaderNames.Contains(value.Trim());
 
-    /// <summary>该字符串是否像一个游戏版本号。</summary>
     public static bool IsGameVersionName(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -35,7 +26,6 @@ public static class ResourceVersionCatalog
                && text.Any(char.IsDigit);
     }
 
-    /// <summary>版本是否兼容给定的游戏版本与加载器。</summary>
     public static bool IsCompatible(
         ResourceVersionInfo version,
         ResourceKind kind,
@@ -63,13 +53,12 @@ public static class ResourceVersionCatalog
         var tags = version.Loaders.Count > 0 ? version.Loaders : version.GameVersions;
         var known = tags.Where(IsLoaderName).ToList();
 
-        // 没有标注加载器的版本通常是不依赖加载器的通用文件，放行。
+        // 没标加载器的通常是不依赖加载器的通用文件，放行
         return known.Count == 0
                || known.Any(value =>
                    string.Equals(value.Trim(), loader, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>挑选推荐版本：加载器匹配优先，其次正式版，再按发布时间取最新。</summary>
     public static ResourceVersionInfo? PickRecommended(
         IReadOnlyList<ResourceVersionInfo> versions,
         ResourceKind kind,
@@ -106,7 +95,6 @@ public static class ResourceVersionCatalog
                ?? ordered[0];
     }
 
-    /// <summary>按游戏版本分组；组内与组间都按发布时间倒序。</summary>
     public static IReadOnlyList<ResourceVersionGroup> GroupByGameVersion(
         IReadOnlyList<ResourceVersionInfo> versions)
     {

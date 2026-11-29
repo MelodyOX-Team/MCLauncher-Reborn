@@ -8,10 +8,6 @@ using MCLauncher.Core.Models;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>
-/// 全局崩溃界面：游戏异常退出后盖在整个窗口上，
-/// 给出可能原因、可复制的日志，以及打开报告 / 打开实例目录 / 重新启动等操作。
-/// </summary>
 public sealed class CrashOverlayViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -45,7 +41,6 @@ public sealed class CrashOverlayViewModel : ViewModelBase
         CloseCommand = new RelayCommand(Close);
     }
 
-    /// <summary>由外壳注入：回到首页并用当前实例重新启动。</summary>
     public Action? RestartAction { get; set; }
 
     public ObservableCollection<CrashCause> Causes { get; } = new();
@@ -110,7 +105,7 @@ public sealed class CrashOverlayViewModel : ViewModelBase
         private set => SetProperty(ref _hint, value);
     }
 
-    /// <summary>显示崩溃界面（可从后台线程调用）。</summary>
+    // 后台线程也会调，内部自己切回 UI 线程。
     public void Show(GameCrashedEventArgs args) =>
         UiThread.Post(() => Apply(args));
 

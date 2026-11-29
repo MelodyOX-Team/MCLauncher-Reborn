@@ -13,10 +13,9 @@
 
         <TextBlock Grid.Row="0" Text="设置" Style="{StaticResource PageTitle}"/>
 
-        <!-- ===== 全局设置 ===== -->
         <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <!-- 游戏目录 -->
+
                 <TextBlock Text="游戏目录" Style="{StaticResource SectionTitle}" Margin="0,10,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -30,7 +29,6 @@
                             Content="浏览…" Width="72" Height="26" FontSize="13"/>
                 </Grid>
 
-                <!-- 下载源 -->
                 <TextBlock Text="下载源" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -76,7 +74,6 @@
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            Text="自动模式会在启动时探测镜像连通性；镜像不可用时自动改用官方源。附加内容指模组、资源包、光影与整合包。"/>
 
-                <!-- 下载线程数 -->
                 <TextBlock Text="下载线程数" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <RadioButton Content="自动选择线程数"
                              GroupName="DownloadThreads"
@@ -105,7 +102,6 @@
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            Text="自动模式使用 16 并发；镜像源对单个主机本身有限流，调得过高不会更快。"/>
 
-                <!-- 背景图 -->
                 <TextBlock Text="背景图" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <RadioButton Content="默认底图"
                              GroupName="BackgroundMode"
@@ -160,7 +156,6 @@
                 <TextBlock Margin="24,3,0,0" Style="{StaticResource BodyText}"
                            Text="每次启动都会重新下载；随机图片 API 每次启动即可显示不同图片。"/>
 
-                <!-- Java -->
                 <TextBlock Text="Java 运行时" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -194,7 +189,6 @@
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            Text="点击列表中的运行时即可设为当前 Java；缺少合适版本时，启动游戏会自动下载 Zulu JDK。"/>
 
-                <!-- 内存 -->
                 <TextBlock Text="内存" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="最大" VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
@@ -209,7 +203,6 @@
                     <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
                 </StackPanel>
 
-                <!-- 游戏窗口 -->
                 <TextBlock Text="游戏窗口" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -249,7 +242,6 @@
                            TextWrapping="Wrap"
                            Text="窗口大小可选预设，也可以直接输入数字；「最大化」按主显示器分辨率启动。首次使用时会按显示器分辨率自动选择一次，之后以你的设置为准。"/>
 
-                <!-- 快速游玩 -->
                 <TextBlock Text="快速游玩" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <RadioButton Content="不自动进入"
                              GroupName="QuickPlay"
@@ -304,7 +296,6 @@
                            TextWrapping="Wrap"
                            Text="多人游戏在 1.20 及以上使用快速加入参数，更早版本退回服务器与端口参数；单人存档与 Realms 需要 1.20 及以上。"/>
 
-                <!-- 附加参数 -->
                 <TextBlock Text="附加启动参数" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="JVM 参数（支持 ${version_name} 等变量）"/>
                 <TextBox Text="{Binding ExtraJvmArgs, UpdateSourceTrigger=PropertyChanged}"
@@ -313,7 +304,6 @@
                 <TextBox Text="{Binding ExtraGameArgs, UpdateSourceTrigger=PropertyChanged}"
                          Margin="0,4,0,0" Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
 
-                <!-- 游戏运行路径 -->
                 <TextBlock Text="游戏运行路径" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -330,7 +320,6 @@
                            TextWrapping="Wrap"
                            Text="留空时使用实例目录；相对路径按游戏目录解析，目录不存在会自动创建。"/>
 
-                <!-- 环境变量 -->
                 <TextBlock Text="环境变量" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBox Text="{Binding EnvironmentVariablesText, UpdateSourceTrigger=PropertyChanged}"
                          Height="76" AcceptsReturn="True" TextWrapping="NoWrap"
@@ -340,7 +329,6 @@
                            TextWrapping="Wrap"
                            Text="每行一个 NAME=VALUE；以 # 开头的行会被忽略。变量只传给游戏进程，不影响启动器本身。"/>
 
-                <!-- 进程与启动器 -->
                 <TextBlock Text="进程与启动器" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -370,13 +358,11 @@
                            TextWrapping="Wrap"
                            Text="「隐藏，游戏结束后重新打开」会在游戏退出后自动恢复启动器；游戏崩溃时也会显示启动器以便查看报告。"/>
 
-                <!-- 启动前检查 -->
                 <TextBlock Text="启动前检查" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <CheckBox Content="跳过完整性与缺失文件检查（启动更快，缺文件时可能直接启动失败）"
                           IsChecked="{Binding SkipIntegrityCheck}"
                           FontSize="13" Foreground="#1A1A1A"/>
 
-                <!-- 自定义命令 -->
                 <TextBlock Text="自定义命令" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="包装命令（放在 java 命令前面，可选）"/>
                 <TextBox Text="{Binding WrapperCommand, UpdateSourceTrigger=PropertyChanged}"
@@ -391,7 +377,6 @@
                            TextWrapping="Wrap"
                            Text="三条命令都在游戏进程的工作目录执行，输出会写入启动器日志。"/>
 
-                <!-- 版本隔离 -->
                 <TextBlock Text="版本隔离" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <CheckBox Content="默认启用版本隔离（mods / 存档与其它版本分开）"
                           IsChecked="{Binding DefaultIsolation}"
@@ -399,7 +384,6 @@
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            Text="实例设置里可以单独覆盖，选择「跟随全局」时就按这里的值。"/>
 
-                <!-- 配置位置 -->
                 <TextBlock Text="配置文件位置" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="{Binding ConfigDirectory}" FontFamily="Consolas, 宋体"/>
                 <Button Margin="0,6,0,0" HorizontalAlignment="Left"

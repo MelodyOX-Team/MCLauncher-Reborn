@@ -7,7 +7,7 @@
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="720">
     <UserControl.Resources>
-        <!-- 左栏游戏目录条目 -->
+
         <Style x:Key="FolderItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -32,7 +32,6 @@
             </Setter>
         </Style>
 
-        <!-- 右栏实例行 -->
         <Style x:Key="InstanceItemStyle" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -56,7 +55,6 @@
             </Setter>
         </Style>
 
-        <!-- 左下角「添加游戏文件夹」 -->
         <Style x:Key="AddFolderButton" TargetType="Button">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="FontSize" Value="13"/>
@@ -78,7 +76,6 @@
             </Setter>
         </Style>
 
-        <!-- 加载器卡片 -->
         <Style x:Key="LoaderCardStyle" TargetType="Button">
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Height" Value="84"/>
@@ -109,7 +106,6 @@
             </Setter>
         </Style>
 
-        <!-- 实例行的图标操作按钮 -->
         <Style x:Key="IconActionButton" TargetType="Button">
             <Setter Property="Width" Value="26"/>
             <Setter Property="Height" Value="26"/>
@@ -138,7 +134,6 @@
             <Setter Property="Foreground" Value="#C0392B"/>
         </Style>
 
-        <!-- 整合包安装方式：整行可点，右侧箭头 -->
         <Style x:Key="ModpackOptionButton" TargetType="Button">
             <Setter Property="Foreground" Value="#1A1A1A"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -173,7 +168,6 @@
             </Setter>
         </Style>
 
-        <!-- 实例图标 -->
         <BitmapImage x:Key="InstanceIcon" UriSource="pack://application:,,,/MCLauncher-Reborn;component/Assets/instances/grass.png"/>
     </UserControl.Resources>
 
@@ -193,7 +187,6 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- ===== 左栏：游戏目录 ===== -->
             <Border Grid.Column="0" Background="White" CornerRadius="6"
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
                 <DockPanel>
@@ -261,7 +254,6 @@
                 </DockPanel>
             </Border>
 
-            <!-- ===== 右栏：实例列表 ===== -->
             <Border Grid.Column="2" Background="White" CornerRadius="6"
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
                 <DockPanel>
@@ -333,7 +325,6 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
 
-                                        <!-- 当前实例标记 -->
                                         <Ellipse Grid.Column="0" Width="9" Height="9"
                                                  VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <Ellipse.Style>
@@ -363,7 +354,6 @@
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
 
-                                        <!-- 图标操作：启动 / 管理 / 设为当前 / 设置 / 目录 / 校验 / 删除 -->
                                         <StackPanel Grid.Column="3" Orientation="Horizontal"
                                                     VerticalAlignment="Center">
                                             <Button Style="{StaticResource IconActionButton}"
@@ -420,14 +410,12 @@
             </Border>
         </Grid>
 
-        <!-- ===== 安装新游戏 / 整合包弹窗 ===== -->
         <Grid Grid.RowSpan="3"
               Visibility="{Binding IsAnyDialogOpen, Converter={StaticResource BoolToVis}}"
               Background="#66000000" Panel.ZIndex="20">
-            <!-- 弹窗始终限制在窗口内：内容可滚动、按钮固定在底部，窗口再小也能点到安装 -->
+            <!-- 内容可滚动、按钮固定底部，窗口再小也能点到安装 -->
             <Grid Margin="24">
 
-                <!-- 安装新游戏 -->
                 <Border Width="640" Background="White" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         BorderBrush="#D8D8D8" BorderThickness="1"
@@ -446,7 +434,7 @@
                                 <TextBlock Text="安装新游戏" FontSize="16" FontWeight="SemiBold"/>
                                 <TextBlock Text="原版、加载器与实例名可以一次配好；同一时间只能选一个加载器。"
                                            Margin="0,4,0,0" Style="{StaticResource BodyText}"/>
-                                <TextBlock Text="启动器仅提供下载与安装功能；游戏分发由官方源与镜像源提供，与启动器无关。"
+                                <TextBlock Text="本启动器仅作为下载与安装工具，与 Mojang Studios、Microsoft 无隶属、授权或认可关系；不包含、不存储、不分发游戏本体、资源文件或任何官方版权内容。安装时仅从官方或第三方公开镜像获取文件，相关版权归各自权利人所有。请通过官方渠道购买正版并遵守最终用户许可协议；第三方镜像的内容与可用性由提供方负责，使用风险由使用者自行承担。"
                                            Margin="0,4,0,0" FontSize="11" Foreground="#8A8A8A"
                                            TextWrapping="Wrap"/>
 
@@ -536,7 +524,7 @@
                                               DisplayMemberPath="Display"/>
                                     <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
                                                FontSize="11" Foreground="#8A8A8A"
-                                               Text="其它加载器会显示为不兼容"/>
+                                               Text="同一时间只能选一个，点其它卡片会直接切换"/>
                                 </Grid>
                             </StackPanel>
                         </ScrollViewer>
@@ -545,7 +533,6 @@
                             <TextBlock Text="{Binding InstallStatus}" Margin="0,12,0,0"
                                        FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap" MinHeight="16"/>
 
-                            <!-- 并发下载中的文件：与 HMCL 一样逐文件展示进度 -->
                             <ItemsControl ItemsSource="{Binding InstallFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
@@ -570,7 +557,6 @@
                     </Grid>
                 </Border>
 
-                <!-- 安装整合包：选择安装方式 -->
                 <Border Width="520" Background="White" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         BorderBrush="#D8D8D8" BorderThickness="1"
@@ -628,7 +614,6 @@
                     </Grid>
                 </Border>
 
-                <!-- 从互联网下载整合包 -->
                 <Border Width="500" Background="White" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         BorderBrush="#D8D8D8" BorderThickness="1"
@@ -679,7 +664,6 @@
                     </Grid>
                 </Border>
 
-                <!-- 安装整合包 -->
                 <Border Width="560" Background="White" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
                         BorderBrush="#D8D8D8" BorderThickness="1"
@@ -707,7 +691,6 @@
                                          Text="{Binding ModpackInstanceName, UpdateSourceTrigger=PropertyChanged}"
                                          IsReadOnly="{Binding IsModpackInstalling}"/>
 
-                                <!-- 并行安装：每路任务独立进度条、状态与文件列表 -->
                                 <StackPanel Margin="0,10,0,0"
                                             Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}">
                                     <ItemsControl ItemsSource="{Binding ParallelPhases}">
@@ -774,7 +757,6 @@
             </Grid>
         </Grid>
 
-        <!-- ===== 整合包在线浏览（CurseForge / Modrinth） ===== -->
         <Grid Grid.RowSpan="3" Panel.ZIndex="30" DataContext="{Binding Download}"
               Visibility="{Binding IsOpen, Converter={StaticResource BoolToVis}}">
             <views:ResourceDownloadView/>

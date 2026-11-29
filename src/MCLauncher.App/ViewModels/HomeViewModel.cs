@@ -14,10 +14,6 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>
-/// 主页：背景图直接露出，左上角显示账号，启动后在中间显示输出面板与进度条。
-/// 「启动游戏」= 补全缺失文件 → 选 Java → 拼参数 → 起进程。
-/// </summary>
 public sealed class HomeViewModel : ViewModelBase
 {
     private const int MaxOutputChars = 60_000;
@@ -66,6 +62,10 @@ public sealed class HomeViewModel : ViewModelBase
     private string _modsUpdateText = string.Empty;
     private bool _hasModUpdates;
     private readonly ObservableCollection<ModUpdateItem> _modUpdates = new();
+    private string _missingDependenciesText = string.Empty;
+    private bool _hasMissingDependencies;
+    private bool _includeMissingDependencies;
+    private readonly ObservableCollection<MissingDependencyRow> _missingDependencies = new();
     private GameUpdateCheckRequest? _pendingUpdateRequest;
     private bool _isBusy;
     private string _accountName = "未选择账号";
@@ -99,8 +99,7 @@ public sealed class HomeViewModel : ViewModelBase
         CompleteCommand = _completeCommand;
         UpgradeCommand = _upgradeCommand;
 
-        // 输出行可能每秒几十条：先攒进缓冲，由 100ms 的定时器批量刷新，
-        // 避免每行都重建最多 6 万字符的整串（那是启动面板卡顿的主因）。
+        // 输出每秒几十条，先攒着由 100ms 定时器批量刷，否则每行都要重建整串。
         _launchFlushTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromMilliseconds(100),
@@ -111,14 +110,12 @@ public sealed class HomeViewModel : ViewModelBase
             FlushLaunchOutput();
         };
 
-        // 游戏 stdout/stderr 在后台线程逐行到达，这里追加到启动面板。
         _stack.LaunchLog.LineAdded += line => UiThread.Post(() => AppendLaunchLine(line));
 
         _stack.Changed += (_, _) => UiThread.Post(Refresh);
         Refresh();
     }
 
-    /// <summary>启动时没有任何可用账号：由外层弹出添加账号窗口。</summary>
     public event EventHandler? AccountRequired;
 
     public ObservableCollection<InstalledVersionInfo> Versions { get; } = new();
@@ -150,7 +147,6 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _statusText, value);
     }
 
-    /// <summary>本地没有任何实例：下拉框显示占位，右下角主按钮改为安装入口。</summary>
     public bool HasNoInstances
     {
         get => _hasNoInstances;
@@ -163,45 +159,38 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>右下角主按钮文字：有实例时「启动游戏」，无实例时「安装新实例」。</summary>
     public string PrimaryActionText => HasNoInstances ? "安装新实例" : "启动游戏";
 
-    /// <summary>启动面板里的输出文本，逐行追加，不覆盖旧内容。</summary>
     public string LaunchOutput
     {
         get => _launchOutput;
         private set => SetProperty(ref _launchOutput, value);
     }
 
-    /// <summary>点击启动后才显示中间的输出面板。</summary>
     public bool HasLaunchOutput
     {
         get => _hasLaunchOutput;
         private set => SetProperty(ref _hasLaunchOutput, value);
     }
 
-    /// <summary>启动失败时中间的输出面板变红。</summary>
     public bool IsLaunchFailed
     {
         get => _launchFailed;
         private set => SetProperty(ref _launchFailed, value);
     }
 
-    /// <summary>账号名，显示在头像右侧。</summary>
     public string AccountName
     {
         get => _accountName;
         private set => SetProperty(ref _accountName, value);
     }
 
-    /// <summary>账号类型：离线账户 / 微软账户。</summary>
     public string AccountTypeText
     {
         get => _accountTypeText;
         private set => SetProperty(ref _accountTypeText, value);
     }
 
-    /// <summary>微软账号的皮肤头像；离线账号显示默认皮肤头部。</summary>
     public ImageSource? AccountAvatar
     {
         get => _accountAvatar;
@@ -214,24 +203,20 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _progress, value);
     }
 
-    /// <summary>启动前补文件时的实时下载速度文案。</summary>
     public string LaunchSpeedText
     {
         get => _launchSpeedText;
         private set => SetProperty(ref _launchSpeedText, value);
     }
 
-    /// <summary>启动前补文件时的下载队列（单文件时只有一行）。</summary>
     public ObservableCollection<InstallFileItem> LaunchFiles => _launchRows.Items;
 
-    /// <summary>「更新游戏」的进度弹窗是否打开。</summary>
     public bool IsUpdateDialogOpen
     {
         get => _isUpdateDialogOpen;
         private set => SetProperty(ref _isUpdateDialogOpen, value);
     }
 
-    /// <summary>升级是否仍在进行：进行中不允许关闭弹窗。</summary>
     public bool IsUpdating
     {
         get => _isUpdating;
@@ -250,14 +235,12 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _updateProgress, value);
     }
 
-    /// <summary>「更新游戏」弹窗里的实时下载速度文案。</summary>
     public string UpdateSpeedText
     {
         get => _updateSpeedText;
         private set => SetProperty(ref _updateSpeedText, value);
     }
 
-    /// <summary>「更新游戏」弹窗里的下载队列。</summary>
     public ObservableCollection<InstallFileItem> UpdateFiles => _updateRows.Items;
 
     public string UpdateStatus
@@ -284,14 +267,12 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _hasUpdateResult, value);
     }
 
-    /// <summary>补全结果是否为失败，用于把结果文字显示成红色。</summary>
     public bool UpdateResultFailed
     {
         get => _updateResultFailed;
         private set => SetProperty(ref _updateResultFailed, value);
     }
 
-    /// <summary>更新窗口正在检查本体、加载器与模组。</summary>
     public bool IsCheckingUpdate
     {
         get => _isCheckingUpdate;
@@ -304,14 +285,12 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>检查完成后才显示三项检查结果。</summary>
     public bool HasUpdateCheckResult
     {
         get => _hasUpdateCheckResult;
         private set => SetProperty(ref _hasUpdateCheckResult, value);
     }
 
-    /// <summary>游戏本体文件检查结果文案。</summary>
     public string BodyUpdateText
     {
         get => _bodyUpdateText;
@@ -324,7 +303,6 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _hasBodyUpdate, value);
     }
 
-    /// <summary>是否勾选修复缺失或损坏的本体文件。</summary>
     public bool IncludeBodyUpdate
     {
         get => _includeBodyUpdate;
@@ -337,7 +315,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>模组加载器检查结果文案。</summary>
     public string LoaderUpdateText
     {
         get => _loaderUpdateText;
@@ -350,7 +327,6 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _hasLoaderUpdate, value);
     }
 
-    /// <summary>是否勾选原地升级加载器。</summary>
     public bool IncludeLoaderUpdate
     {
         get => _includeLoaderUpdate;
@@ -363,7 +339,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>检查出来的可更新模组，默认全部勾选。</summary>
     public ObservableCollection<ModUpdateItem> ModUpdates => _modUpdates;
 
     public string ModsUpdateText
@@ -378,15 +353,42 @@ public sealed class HomeViewModel : ViewModelBase
         private set => SetProperty(ref _hasModUpdates, value);
     }
 
-    /// <summary>至少勾选了一项可升级内容，且当前没有检查/升级在进行。</summary>
+    public ObservableCollection<MissingDependencyRow> MissingDependencies => _missingDependencies;
+
+    public string MissingDependenciesText
+    {
+        get => _missingDependenciesText;
+        private set => SetProperty(ref _missingDependenciesText, value);
+    }
+
+    public bool HasMissingDependencies
+    {
+        get => _hasMissingDependencies;
+        private set => SetProperty(ref _hasMissingDependencies, value);
+    }
+
+    public bool IncludeMissingDependencies
+    {
+        get => _includeMissingDependencies;
+        set
+        {
+            if (SetProperty(ref _includeMissingDependencies, value))
+            {
+                RefreshUpgradeState();
+            }
+        }
+    }
+
     public bool CanUpgrade =>
         !IsUpdating
         && !IsCheckingUpdate
         && ((_hasBodyUpdate && _includeBodyUpdate)
             || (_hasLoaderUpdate && _includeLoaderUpdate)
-            || _modUpdates.Any(item => item.IsSelected));
+            || _modUpdates.Any(item => item.IsSelected)
+            || (_hasMissingDependencies
+                && _includeMissingDependencies
+                && _missingDependencies.Any(item => item.IsSelected)));
 
-    /// <summary>检查或升级正在进行，进度条显示为不确定状态或实时进度。</summary>
     public bool IsUpdateBusy => IsUpdating || IsCheckingUpdate;
 
     private void RefreshUpgradeState()
@@ -419,21 +421,17 @@ public sealed class HomeViewModel : ViewModelBase
 
     public ICommand SettingsCommand { get; }
 
-    /// <summary>关闭「更新游戏」的进度弹窗。</summary>
     public ICommand CloseUpdateDialogCommand { get; }
 
-    /// <summary>一键升级勾选的本体修复 / 加载器 / 模组更新。</summary>
     public ICommand UpgradeCommand { get; }
 
-    /// <summary>点击左上角账号块时切到「账号」页。</summary>
     public ICommand OpenAccountsCommand { get; }
 
     public ICommand RefreshCommand { get; }
 
-    /// <summary>重新扫描本地版本并尽量保持当前选中项。</summary>
     public void Refresh()
     {
-        // 设置里的 SelectedInstanceId 是权威值：实例重命名后旧 id 已不存在，不能再用旧的 SelectedVersion.Id。
+        // 以设置为准：实例改过名的话旧 SelectedVersion.Id 已经不存在。
         var previous = _stack.Config.Settings.SelectedInstanceId ?? SelectedVersion?.Id;
 
         Versions.Clear();
@@ -461,7 +459,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>崩溃界面的「重新启动」：用当前选中的实例再启动一次。</summary>
     public void RelaunchSelected()
     {
         if (_launchCommand.CanExecute(null))
@@ -470,10 +467,8 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>供实例列表的「启动」按钮调用：选中指定实例并立即启动。</summary>
     public void SelectAndLaunch(string versionId) => SelectAndLaunch(versionId, server: null);
 
-    /// <summary>供服务器管理的「加入」调用：启动指定实例并直接进入服务器。</summary>
     public void SelectAndLaunchServer(string versionId, string host, int port) =>
         SelectAndLaunch(versionId, (host, port));
 
@@ -503,7 +498,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>切换账号时才重新取头像；刷新版本列表等信息时不重复请求。</summary>
     private void UpdateAccountAvatar(Account? account)
     {
         if (string.Equals(_avatarUuid, account?.Uuid, StringComparison.Ordinal))
@@ -521,16 +515,67 @@ public sealed class HomeViewModel : ViewModelBase
             return;
         }
 
-        // 离线账号就是这套默认皮肤；微软/外置账号先顶着它，真实皮肤加载完成后再替换。
-        AccountAvatar = AvatarService.DefaultHeadFor(account.Uuid);
-        if (!account.IsMicrosoft && !account.IsExternal)
+        var cached = account.IsExternal && !string.IsNullOrWhiteSpace(account.AuthServer)
+            ? _avatars.TryGetCachedExternalHead(account.AuthServer!, account.Uuid)
+            : account.IsMicrosoft
+                ? _avatars.TryGetCachedHead(account.Uuid)
+                : _avatars.TryGetCachedPremiumHead(account.Name);
+
+        AccountAvatar = cached ?? AvatarService.DefaultHeadFor(account.Uuid);
+        if (cached is not null)
         {
             return;
         }
 
         var cts = new CancellationTokenSource();
         _avatarCts = cts;
-        _ = LoadAccountAvatarAsync(account, cts);
+
+        if (account.IsMicrosoft || account.IsExternal)
+        {
+            _ = LoadAccountAvatarAsync(account, cts);
+        }
+        else
+        {
+            _ = LoadOfflineAccountAvatarAsync(account, cts);
+        }
+    }
+
+    private async Task LoadOfflineAccountAvatarAsync(Account account, CancellationTokenSource cts)
+    {
+        try
+        {
+            var image = await _avatars
+                .TryLoadPremiumHeadByNameAsync(account.Name, cts.Token)
+                .ConfigureAwait(false);
+
+            if (image is null)
+            {
+                return;
+            }
+
+            UiThread.Post(() =>
+            {
+                if (!cts.IsCancellationRequested && string.Equals(_avatarUuid, account.Uuid, StringComparison.Ordinal))
+                {
+                    AccountAvatar = image;
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn("加载离线账号的正版头像失败", ex);
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_avatarCts, cts))
+            {
+                _avatarCts = null;
+            }
+        }
     }
 
     private async Task LoadAccountAvatarAsync(Account account, CancellationTokenSource cts)
@@ -571,10 +616,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 合并全局设置与实例级覆盖项：实例里填了就用实例的值，留空则跟随全局。
-    /// Java 路径只在这里汇总，是否适配当前版本交给 <see cref="EnsureJavaAsync"/> 判断。
-    /// </summary>
     private (LaunchOptions Options, string? JavaPath, bool JavaIsExplicit) BuildLaunchOptions(
         InstalledVersionInfo version,
         (string Host, int Port)? server)
@@ -586,7 +627,7 @@ public sealed class HomeViewModel : ViewModelBase
         var height = instance.Height ?? settings.DefaultHeight;
         var mode = instance.WindowMode ?? settings.WindowMode;
 
-        // 最大化：按主显示器分辨率窗口化启动，视觉上等同最大化。
+        // 最大化其实是按主屏分辨率窗口化启动。
         if (mode == GameWindowMode.Maximized)
         {
             var screen = DisplayMetrics.PrimaryScreenSize();
@@ -633,10 +674,6 @@ public sealed class HomeViewModel : ViewModelBase
         return (options, javaPath, instanceJavaPath is not null);
     }
 
-    /// <summary>
-    /// 解析快速游玩目标：服务器管理页发起的加入优先于全局设置；
-    /// 缺少必要参数或地址无效时退回主菜单，避免把半截设置带进游戏。
-    /// </summary>
     private (QuickPlayMode Mode, string? Host, int Port, string? World, string? RealmsId) ResolveQuickPlay(
         AppSettings settings,
         (string Host, int Port)? server)
@@ -673,7 +710,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>启动前 / 结束后命令的工作目录：自定义运行路径优先，否则用实例目录。</summary>
     private string ResolveLaunchDirectory(InstalledVersionInfo version)
     {
         var settings = _stack.Config.Settings;
@@ -686,18 +722,12 @@ public sealed class HomeViewModel : ViewModelBase
         return _stack.GetInstanceDirectory(version.Id, _stack.IsIsolated(version.Id));
     }
 
-    /// <summary>命令输出同时写入启动日志和界面面板。</summary>
     private void OnCommandOutput(string line)
     {
         _stack.LaunchLog.Append(line);
         _stack.Log.Info($"[命令] {line}");
     }
 
-    /// <summary>
-    /// 按版本要求确认 Java：先看配置的运行时是否适配（实例里显式指定的直接采用，
-    /// 全局设置只当候选，不匹配就忽略），再找本机合适的版本，都没有时从 Azul
-    /// 下载对应的 Zulu JDK，下载进度复用首页启动面板。
-    /// </summary>
     private async Task<JavaInfo?> EnsureJavaAsync(
         InstalledVersionInfo version,
         string? configuredPath,
@@ -716,7 +746,7 @@ public sealed class HomeViewModel : ViewModelBase
 
             if (configured is not null && explicitChoice)
             {
-                // 实例里手动选的 Java 一律尊重，只在版本明显不匹配时留痕，方便排查崩溃。
+                // 实例里手选的 Java 一律尊重，版本不匹配只记一笔，方便查崩溃。
                 if (configured.MajorVersion != required)
                 {
                     var warning =
@@ -741,7 +771,7 @@ public sealed class HomeViewModel : ViewModelBase
             }
             else
             {
-                // 全局设置里的 Java 只是默认偏好：拿 25 去跑 1.7.10 会直接崩，必须按版本要求换。
+                // 全局设置的 Java 只是偏好：拿 25 跑 1.7.10 会直接崩，必须按版本换。
                 var message =
                     $"已配置的 Java {configured.MajorVersion} 不适用于 {version.Id}（需要 Java {required}），改为自动选择。";
                 _stack.Log.Info(message);
@@ -794,7 +824,6 @@ public sealed class HomeViewModel : ViewModelBase
         var version = SelectedVersion;
         if (version is null)
         {
-            // 没有实例时主按钮是「安装新实例」：切到实例列表并打开安装新游戏窗口。
             _openInstallNewInstance();
             return;
         }
@@ -802,7 +831,6 @@ public sealed class HomeViewModel : ViewModelBase
         var server = _pendingServer;
         _pendingServer = null;
 
-        // 没有可用账号时不打开启动面板，直接让外层弹出「添加账户」窗口。
         var account = _stack.Accounts.Selected;
         if (account is null)
         {
@@ -811,7 +839,6 @@ public sealed class HomeViewModel : ViewModelBase
             return;
         }
 
-        // 记录启动时刻与实际游戏目录，退出后据此判断是否出现了新的崩溃报告。
         var launchedAt = DateTime.Now;
         var instanceDirectory = _stack.GetInstanceDirectory(version.Id, _stack.IsIsolated(version.Id));
 
@@ -840,7 +867,7 @@ public sealed class HomeViewModel : ViewModelBase
                     + "请到「账号」页重新登录或切换账号。");
             }
 
-            // 外置登录的 accessToken 可能已被服务器注销；微软账号令牌临近过期时自动刷新。
+            // 外置登录的 token 可能被服务器注销，微软的也快过期了，启动前都刷一遍。
             if (account.IsMicrosoft || account.IsExternal)
             {
                 StatusText = account.IsExternal ? "正在验证外置登录…" : "正在验证微软账号…";
@@ -852,7 +879,6 @@ public sealed class HomeViewModel : ViewModelBase
                 }
                 catch (AccountUnavailableException)
                 {
-                    // 账号已被置灰，账号页需要立即反映出来。
                     _stack.RaiseChanged();
                     throw;
                 }
@@ -860,7 +886,7 @@ public sealed class HomeViewModel : ViewModelBase
 
             _stack.Config.Save();
 
-            // 加载器实例依赖的原版基底可能被误删：启动前补齐继承链，避免直接报「找不到被继承的版本」。
+            // 原版基底可能被误删，起之前先补齐继承链。
             StatusText = "正在检查实例依赖…";
             var repaired = await _stack.EnsureInheritanceChainAsync(
                 version.Id,
@@ -911,7 +937,6 @@ public sealed class HomeViewModel : ViewModelBase
             StatusText = "等待游戏窗口出现…";
             AppendLaunchLine($"游戏已启动（PID {process.Id}），等待游戏窗口出现…");
 
-            // 进程起来之后游戏还在持续刷 stdout，这些不再显示在首页面板里。
             _suppressLaunchOutput = true;
         }
         catch (Exception ex)
@@ -929,21 +954,15 @@ public sealed class HomeViewModel : ViewModelBase
             IsBusy = false;
         }
 
-        // 进程起来后立刻开始盯着退出，避免等待窗口期间错过崩溃分析。
+        // 先盯退出，否则等窗口出现那段时间崩了会漏掉分析。
         if (process is not null)
         {
             _ = WatchExitAsync(process, version, instanceDirectory, launchedAt);
         }
 
-        // 面板统一停留：成功时真正等到游戏窗口出现，失败时让红色错误提示有足够时间被看到。
         await HideLaunchPanelAsync(session, process);
     }
 
-    /// <summary>
-    /// 收起启动面板：启动成功时轮询游戏主窗口，窗口真的出现后再停留 3 秒；
-    /// 启动失败或进程提前退出时只停留 3 秒，让红色错误提示有时间被看到。
-    /// 游戏窗口确认出现后才执行「隐藏 / 退出启动器」设置，避免启动器先于游戏窗口消失。
-    /// </summary>
     private async Task HideLaunchPanelAsync(int session, GameProcess? process)
     {
         var appeared = false;
@@ -978,18 +997,13 @@ public sealed class HomeViewModel : ViewModelBase
         _launchRows.Clear();
         ResetLaunchOutput();
 
-        // 启动器窗口行为：保持显示 / 隐藏 / 退出 / 隐藏并等游戏结束后再显示。
-        // 游戏在这 3 秒里已经退出时不再隐藏/关闭，否则会把崩溃诊断界面盖掉。
+        // 游戏要是在这 3 秒里退了就别再隐藏/关闭，否则崩溃诊断界面会被盖掉。
         if (appeared && process is not null && !process.HasExited)
         {
             ApplyLauncherVisibility();
         }
     }
 
-    /// <summary>
-    /// 轮询游戏进程的主窗口，直到窗口真的出现；
-    /// 进程提前退出、用户重新启动或等待超过 5 分钟时返回 false。
-    /// </summary>
     private async Task<bool> WaitForGameWindowAsync(GameProcess process, int session)
     {
         var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(5);
@@ -1015,10 +1029,6 @@ public sealed class HomeViewModel : ViewModelBase
         return false;
     }
 
-    /// <summary>
-    /// 「更新游戏」：打开窗口后先检查本体文件、加载器与已安装模组，
-    /// 检查结果里可升级的项目默认全部勾选，再点「一键升级」执行。
-    /// </summary>
     private async Task OpenUpdateDialogAsync()
     {
         var version = SelectedVersion;
@@ -1044,6 +1054,10 @@ public sealed class HomeViewModel : ViewModelBase
         _hasLoaderUpdate = false;
         _hasModUpdates = false;
         _modUpdates.Clear();
+        _missingDependencies.Clear();
+        _hasMissingDependencies = false;
+        _includeMissingDependencies = false;
+        MissingDependenciesText = string.Empty;
         BodyUpdateText = string.Empty;
         LoaderUpdateText = string.Empty;
         ModsUpdateText = string.Empty;
@@ -1118,11 +1132,26 @@ public sealed class HomeViewModel : ViewModelBase
                     ? $"检查 {result.Mods.Checked} 个模组，全部已是最新"
                     : $"检查 {result.Mods.Checked} 个模组，{result.Mods.Updates.Count} 个可更新";
 
+        _missingDependencies.Clear();
+        foreach (var dependency in result.MissingDependencies)
+        {
+            _missingDependencies.Add(new MissingDependencyRow(dependency, RefreshUpgradeState));
+        }
+
+        HasMissingDependencies = _missingDependencies.Count > 0;
+        IncludeMissingDependencies = HasMissingDependencies;
+        MissingDependenciesText = result.DependenciesCheckFailed
+            ? "前置模组检查失败，可稍后重新检查"
+            : !result.DependenciesChecked
+                ? "没有可检查的模组或缺少游戏版本，已跳过前置检查"
+                : _missingDependencies.Count == 0
+                    ? "必需的前置模组都已安装"
+                    : $"发现 {_missingDependencies.Count} 个必需的前置模组尚未安装";
+
         HasUpdateCheckResult = true;
         RefreshUpgradeState();
     }
 
-    /// <summary>依次执行勾选的本体修复、加载器原地升级与模组更新。</summary>
     private async Task UpgradeAsync()
     {
         var request = _pendingUpdateRequest;
@@ -1191,6 +1220,43 @@ public sealed class HomeViewModel : ViewModelBase
                 }
             }
 
+            var selectedDependencyRows = _missingDependencies
+                .Where(item => item.IsSelected)
+                .ToList();
+
+            if (selectedDependencyRows.Count > 0)
+            {
+                UpdateStatus = $"正在安装 {selectedDependencyRows.Count} 个缺失的前置模组…";
+                var selectedDependencies = selectedDependencyRows
+                    .Select(item => item.Dependency)
+                    .ToList();
+
+                var failed = await _stack.GameUpdates.InstallMissingDependenciesAsync(
+                    request.InstanceDirectory, selectedDependencies, progress);
+
+                var succeeded = selectedDependencies.Count - failed.Count;
+
+                foreach (var row in selectedDependencyRows)
+                {
+                    if (!failed.Contains(row.Dependency))
+                    {
+                        _missingDependencies.Remove(row);
+                    }
+                }
+
+                HasMissingDependencies = _missingDependencies.Count > 0;
+                MissingDependenciesText = HasMissingDependencies
+                    ? $"发现 {_missingDependencies.Count} 个必需的前置模组尚未安装"
+                    : "必需的前置模组都已安装";
+
+                completed.Add($"前置模组安装 {succeeded}/{selectedDependencies.Count} 个");
+
+                if (failed.Count > 0)
+                {
+                    failures.Add($"{failed.Count} 个前置模组安装失败");
+                }
+            }
+
             UpdateProgress = 1;
             UpdateSpeedText = string.Empty;
             UpdateResultFailed = failures.Count > 0;
@@ -1208,9 +1274,13 @@ public sealed class HomeViewModel : ViewModelBase
                 _hasLoaderUpdate = false;
                 _hasModUpdates = false;
                 _modUpdates.Clear();
+                _missingDependencies.Clear();
+                _hasMissingDependencies = false;
+                _includeMissingDependencies = false;
                 BodyUpdateText = string.Empty;
                 LoaderUpdateText = string.Empty;
                 ModsUpdateText = string.Empty;
+                MissingDependenciesText = string.Empty;
                 RefreshUpgradeState();
             }
 
@@ -1243,7 +1313,6 @@ public sealed class HomeViewModel : ViewModelBase
         IsUpdateDialogOpen = false;
     }
 
-    /// <summary>「更新游戏」弹窗里的进度：阶段、数量与百分比。</summary>
     private void OnUpdateProgress(InstallProgress progress)
     {
         UpdateProgress = progress.Fraction;
@@ -1256,7 +1325,6 @@ public sealed class HomeViewModel : ViewModelBase
 
     private void OnInstallProgress(InstallProgress progress)
     {
-        // Progress<T> 已经把回调 marshal 到 UI 线程。
         Progress = progress.Fraction;
         LaunchSpeedText = InstallFileItem.FormatSpeed(progress.BytesPerSecond);
         _launchRows.Update(progress.ActiveFiles);
@@ -1264,7 +1332,6 @@ public sealed class HomeViewModel : ViewModelBase
             ? $"{progress.Stage} {progress.Completed}/{progress.Total}"
             : progress.Stage;
 
-        // 只在阶段变化时追加一行，避免几千个文件的进度刷屏。
         if (!string.Equals(_lastStage, progress.Stage, StringComparison.Ordinal))
         {
             _lastStage = progress.Stage;
@@ -1272,7 +1339,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>行先进入缓冲，由定时器统一刷新，避免每行都重建超大字符串。</summary>
     private void AppendLaunchLine(string? line)
     {
         if (_suppressLaunchOutput || string.IsNullOrEmpty(line))
@@ -1287,7 +1353,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>把缓冲里的行合并进启动面板，并裁掉过长的历史内容。</summary>
     private void FlushLaunchOutput()
     {
         if (_pendingLaunchOutput.Length == 0)
@@ -1306,7 +1371,6 @@ public sealed class HomeViewModel : ViewModelBase
         LaunchOutput = _launchBuilder.ToString();
     }
 
-    /// <summary>开始新一次启动时清空面板：未刷新的缓冲与定时器也要一起复位。</summary>
     private void ResetLaunchOutput()
     {
         _launchFlushTimer.Stop();
@@ -1326,15 +1390,13 @@ public sealed class HomeViewModel : ViewModelBase
             var exitCode = await process.WaitForExitAsync();
             _stack.Log.Info($"游戏进程已退出：{exitCode}");
 
-            // 崩溃分析要读崩溃报告并拼接整段启动日志，放到后台线程执行，
-            // 否则游戏退出瞬间会卡住界面；结果仍由下面的 UiThread.Post 回填。
+            // 读崩溃报告再拼整段日志很慢，别放 UI 线程。
             var crash = await Task.Run(() => AnalyzeCrash(exitCode, instanceDirectory, launchedAt));
 
             var postLaunch = _stack.Config.Settings.PostLaunchCommand;
             var commandDirectory = ResolveLaunchDirectory(version);
 
-            // 「隐藏启动器」模式下游戏正常结束后没有界面可看，等结束后命令跑完就退出进程；
-            // 崩溃时保留启动器，让崩溃诊断界面能显示出来。
+            // 隐藏模式下选「退出启动器」的，等结束后命令跑完再退；崩溃时留着窗口。
             var exitAfterGame = crash is null
                 && _windowHiddenByLaunch
                 && _stack.Config.Settings.LauncherVisibility == LauncherVisibilityMode.Hide;
@@ -1346,7 +1408,6 @@ public sealed class HomeViewModel : ViewModelBase
                     : $"{crash.Title}（退出码 {exitCode}）";
                 AppendLaunchLine(StatusText);
 
-                // 崩溃时必须把启动器带回来，否则用户看不到崩溃界面。
                 RestoreLauncherWindow(force: crash is not null);
 
                 if (crash is not null)
@@ -1394,10 +1455,7 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 游戏窗口真正出现后，按设置隐藏或关闭启动器。
-    /// 不能在进程刚起时调用，否则启动器会先于游戏窗口消失，用户会以为没启动成功。
-    /// </summary>
+    // 别在进程刚起时就调，否则启动器会比游戏窗口先消失
     private void ApplyLauncherVisibility()
     {
         var window = Application.Current?.MainWindow;
@@ -1421,10 +1479,6 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 游戏结束后恢复启动器窗口：只有「隐藏并重新打开」会自动恢复；
-    /// 崩溃时无论选了哪种隐藏方式都要显示，保证崩溃报告能被看到。
-    /// </summary>
     private void RestoreLauncherWindow(bool force)
     {
         var window = Application.Current?.MainWindow;
@@ -1443,7 +1497,6 @@ public sealed class HomeViewModel : ViewModelBase
         window.Activate();
     }
 
-    /// <summary>退出码非 0 或本次启动产生了新崩溃报告时返回分析结果。</summary>
     private CrashReport? AnalyzeCrash(int exitCode, string instanceDirectory, DateTime launchedAt)
     {
         try
@@ -1465,7 +1518,6 @@ public sealed class HomeViewModel : ViewModelBase
 
     private void OpenGameFolder()
     {
-        // 版本隔离的实例有自己的目录，其余共享游戏根目录。
         var version = SelectedVersion;
         var folder = version is not null && _stack.IsIsolated(version.Id)
             ? _stack.GetInstanceDirectory(version.Id, isolated: true)
@@ -1475,7 +1527,7 @@ public sealed class HomeViewModel : ViewModelBase
         {
             Directory.CreateDirectory(folder);
 
-            // 直接让外壳打开目录（比 explorer.exe + 引号参数更稳，也会把窗口带到前台）。
+            // 交给外壳打开，比 explorer.exe 拼接参数稳，也能把窗口带到前台。
             Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
 
             StatusText = $"已打开 {folder}";
@@ -1489,7 +1541,6 @@ public sealed class HomeViewModel : ViewModelBase
     }
 }
 
-/// <summary>「更新游戏」窗口里的一条模组更新，默认勾选。</summary>
 public sealed class ModUpdateItem : ViewModelBase
 {
     private readonly Action _onSelectionChanged;
@@ -1508,7 +1559,6 @@ public sealed class ModUpdateItem : ViewModelBase
     public string VersionText =>
         $"{Update.CurrentVersionText ?? "未知版本"} → {Update.LatestVersionText}";
 
-    /// <summary>是否在「一键升级」时更新这个模组。</summary>
     public bool IsSelected
     {
         get => _isSelected;

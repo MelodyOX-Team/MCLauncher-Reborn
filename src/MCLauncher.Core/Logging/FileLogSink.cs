@@ -4,17 +4,12 @@ using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Logging;
 
-/// <summary>
-/// 把日志追加到 logs\launcher-yyyyMMdd.log，并在超过阈值时做一次简单轮转。
-/// </summary>
 public sealed class FileLogSink : ILogSink, IDisposable
 {
     private const long MaxBytes = 4 * 1024 * 1024;
 
-    /// <summary>普通日志攒够这么多行再 Flush，避免每行一次磁盘写。</summary>
     private const int FlushThreshold = 32;
 
-    /// <summary>日志保留天数：更早的文件（含轮转出的备份）在启动时清理。</summary>
     private const int RetentionDays = 7;
 
     private readonly string _directory;
@@ -25,9 +20,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
     private int _pendingLines;
     private bool _disposed;
 
-    /// <param name="minimumLevel">
-    /// 最低记录级别，默认 Info：Trace 只用于开发期排查，不应长期落在用户日志里。
-    /// </param>
     public FileLogSink(string directory, LogLevel minimumLevel = LogLevel.Info)
     {
         _directory = directory;
@@ -45,7 +37,7 @@ public sealed class FileLogSink : ILogSink, IDisposable
 
         lock (_gate)
         {
-            // 退出阶段后台线程仍可能写日志；已释放后再打开文件会留下无法关闭的句柄。
+            // 退出阶段后台线程还会写，已释放就别再开文件，否则句柄关不掉。
             if (_disposed)
             {
                 return;
@@ -57,7 +49,7 @@ public sealed class FileLogSink : ILogSink, IDisposable
                 _writer!.WriteLine(message);
                 _pendingLines++;
 
-                // 告警与错误立即落盘，保证崩溃前的最后几条不会丢；普通日志按批 Flush。
+                // Warn 以上直接落盘，崩溃前的最后几条别丢。
                 if (level >= LogLevel.Warn || _pendingLines >= FlushThreshold)
                 {
                     FlushLocked();
@@ -73,7 +65,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
             }
             catch
             {
-                // 落盘失败不影响主流程。
             }
         }
     }
@@ -113,16 +104,11 @@ public sealed class FileLogSink : ILogSink, IDisposable
         }
         catch (Exception ex)
         {
-            // 文件被占用时无法轮转：保持追加，下次写入再次超过阈值时会重试；
-            // 失败原因必须留下，否则日志会无限增长却没人知道。
+            // 文件被占用时轮转不了，等下次写再试；原因得留一行，否则日志只涨不轮换。
             AppendWarning(file, $"日志轮转失败，将在下次写入时重试：{ex.Message}");
         }
     }
 
-    /// <summary>
-    /// 启动时删除超过保留期的日志。文件名有 launcher-yyyyMMdd.log 和轮转出的
-    /// launcher-yyyyMMdd-HHmmss.log 两种形式，按最后写入时间判断比解析文件名可靠。
-    /// </summary>
     private void CleanupExpiredLogs()
     {
         var cutoff = DateTime.Now.AddDays(-RetentionDays);
@@ -135,7 +121,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
         }
         catch (Exception ex)
         {
-            // 目录都无法枚举时只能写到调试输出，不影响启动。
             Trace.TraceWarning($"日志清理失败，无法枚举目录 {_directory}：{ex.Message}");
             return;
         }
@@ -144,7 +129,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
         {
             try
             {
-                // 正在写入的当天文件始终保留，避免系统时间异常时把当前日志删掉。
                 if (string.Equals(file, todayFile, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -163,10 +147,7 @@ public sealed class FileLogSink : ILogSink, IDisposable
         }
     }
 
-    /// <summary>
-    /// 把警告直接追加到日志文件。不能走 <see cref="Write"/>：此时文件已超过阈值，
-    /// 再走 Write 会立刻触发轮转并形成递归。
-    /// </summary>
+    // 不能走 Write：文件已超阈值，会立刻轮转，递归下去。
     private static void AppendWarning(string? file, string message)
     {
         var line = $"{DateTime.Now:HH:mm:ss.fff} [WRN] {message}";
@@ -183,7 +164,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
         }
         catch
         {
-            // 文件本身不可写（例如被其他进程独占）时，只能退到 Debug/Trace 输出。
         }
     }
 
@@ -204,7 +184,6 @@ public sealed class FileLogSink : ILogSink, IDisposable
             }
             catch
             {
-                // 退出阶段写失败没有补救手段。
             }
 
             _writer?.Dispose();

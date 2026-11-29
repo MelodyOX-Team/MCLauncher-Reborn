@@ -7,7 +7,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>引擎管理页里的一行组件（Minecraft 基底或某个加载器）。</summary>
 public sealed class EngineComponent
 {
     public required string Name { get; init; }
@@ -16,7 +15,6 @@ public sealed class EngineComponent
 
     public required string BadgeColor { get; init; }
 
-    /// <summary>Minecraft 基底行为 null。</summary>
     public ModLoaderKind? Kind { get; init; }
 
     public bool IsBase { get; init; }
@@ -34,10 +32,6 @@ public sealed class EngineComponent
     public bool ShowUninstall => Kind is not null && !IsBase && IsInstalled;
 }
 
-/// <summary>
-/// 实例管理的「引擎管理」：列出 Minecraft 基底与各类加载器的状态，
-/// 支持给没有加载器的实例安装加载器（会创建一个新实例），以及卸载现有加载器。
-/// </summary>
 public sealed class EngineManagementViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -72,10 +66,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
         UninstallCommand = new AsyncRelayCommand<EngineComponent>(UninstallAsync);
     }
 
-    /// <summary>安装成功后创建了新实例，通知实例管理页切换过去。</summary>
     public event Action<string>? InstanceCreated;
-
-    // ---------------------------------------------------------------- 实例信息
 
     public string InstanceDisplay
     {
@@ -101,7 +92,6 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
     public ICommand UninstallCommand { get; }
 
-    /// <summary>切换实例后重建组件列表。</summary>
     public void Show(string versionId)
     {
         _instanceId = versionId;
@@ -190,8 +180,6 @@ public sealed class EngineManagementViewModel : ViewModelBase
         });
     }
 
-    // ---------------------------------------------------------------- 安装弹窗
-
     public ObservableCollection<LoaderVersionOption> LoaderVersions { get; } = new();
 
     public LoaderVersionOption? SelectedLoaderVersion
@@ -248,14 +236,12 @@ public sealed class EngineManagementViewModel : ViewModelBase
         private set => SetProperty(ref _installProgress, value);
     }
 
-    /// <summary>安装加载器时的实时下载速度文案。</summary>
     public string InstallSpeedText
     {
         get => _installSpeedText;
         private set => SetProperty(ref _installSpeedText, value);
     }
 
-    /// <summary>安装加载器时的下载队列（单文件时只有一行）。</summary>
     public ObservableCollection<InstallFileItem> InstallFiles => _installRows.Items;
 
     public string InstallStatus
@@ -351,7 +337,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
                 InstallProgress = value.Fraction;
             });
 
-            // 原版 JSON 按需获取（本地没有就从版本清单下载），只在内存里与加载器合并。
+            // 原版 JSON 按需拉取，只在内存里和加载器合并，不写回版本文件。
             var baseVersion = await _stack.GetBaseVersionJsonAsync(_baseVersion);
 
             var desiredName = $"{loaderName}{InstanceDisplay}";
@@ -379,7 +365,6 @@ public sealed class EngineManagementViewModel : ViewModelBase
                 throw new InvalidOperationException($"安装失败：{report.Failed} 个文件未能下载");
             }
 
-            // 新实例默认开启版本隔离（mods / 存档 / 配置都放在 instances/<id> 下）。
             _stack.Instances.SetIsolation(_stack.GameRoot, newInstanceId, true);
 
             _stack.Config.Settings.SelectedInstanceId = newInstanceId;
@@ -395,7 +380,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            // 半成品会以「实例」身份出现在列表里，失败就整个删掉；libraries / assets 是共享的。
+            // 半成品会当成普通实例出现在列表里，失败就整个删掉；libraries/assets 是共享的，别碰。
             if (newInstanceId is not null)
             {
                 try
@@ -433,8 +418,6 @@ public sealed class EngineManagementViewModel : ViewModelBase
         SelectedLoaderVersion = null;
         _pendingKind = null;
     }
-
-    // ---------------------------------------------------------------- 卸载
 
     private async Task UninstallAsync(EngineComponent? component)
     {

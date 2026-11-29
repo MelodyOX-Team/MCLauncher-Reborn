@@ -3,7 +3,6 @@ using MCLauncher.Core.Services;
 
 namespace MCLauncher.Core.Tests;
 
-/// <summary>游戏崩溃分析：报告选取、原因识别与日志拼装。</summary>
 public class CrashAnalyzerTests
 {
     private static string CreateGameDirectory()

@@ -24,7 +24,6 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- 标题 -->
             <StackPanel Grid.Row="0" Orientation="Horizontal">
                 <Border Width="42" Height="42" CornerRadius="8" Background="#1F6FEB">
                     <TextBlock Text="MC" Foreground="White" FontSize="16" FontWeight="Bold"
@@ -38,7 +37,6 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 当前阶段 -->
             <StackPanel Grid.Row="1" VerticalAlignment="Center">
                 <TextBlock x:Name="StatusText" Text="正在准备启动…"
                            Foreground="#D6DCE5" FontSize="12.5"
@@ -48,7 +46,6 @@
                              BorderThickness="0"/>
             </StackPanel>
 
-            <!-- 底部：提示 + 跳过 -->
             <Grid Grid.Row="2">
                 <TextBlock Text="联网获取底图、公告与更新，可随时跳过"
                            Foreground="#7C8798" FontSize="10.5" VerticalAlignment="Center"/>

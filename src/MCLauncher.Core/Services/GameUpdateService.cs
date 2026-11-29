@@ -4,17 +4,14 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>一次「更新游戏」检查所需的实例信息。</summary>
 public sealed class GameUpdateCheckRequest
 {
     public required string GameRoot { get; init; }
 
     public required string InstanceId { get; init; }
 
-    /// <summary>实例目录（开启隔离时是 versions/&lt;id&gt;，否则是游戏根目录）。</summary>
     public required string InstanceDirectory { get; init; }
 
-    /// <summary>对应的原版版本 id；纯原版实例可为空。</summary>
     public string? BaseVersionId { get; init; }
 
     public string? LoaderName { get; init; }
@@ -22,7 +19,6 @@ public sealed class GameUpdateCheckRequest
     public string? LoaderVersion { get; init; }
 }
 
-/// <summary>游戏本体文件检查结果。</summary>
 public sealed class GameBodyUpdateInfo
 {
     public bool Complete { get; init; }
@@ -30,7 +26,6 @@ public sealed class GameBodyUpdateInfo
     public int MissingCount { get; init; }
 }
 
-/// <summary>模组加载器检查结果。</summary>
 public sealed class LoaderUpdateInfo
 {
     public ModLoaderKind? Kind { get; init; }
@@ -39,16 +34,13 @@ public sealed class LoaderUpdateInfo
 
     public string? CurrentVersion { get; init; }
 
-    /// <summary>可升级到的最新版本；无需升级时为 null。</summary>
     public string? LatestVersion { get; init; }
 
-    /// <summary>没有可升级版本时的说明（未记录游戏版本、接口失败、加载器不支持自动升级等）。</summary>
     public string? UnavailableReason { get; init; }
 
     public bool HasUpdate => Kind is not null && !string.IsNullOrWhiteSpace(LatestVersion);
 }
 
-/// <summary>更新游戏的三项检查汇总。</summary>
 public sealed class GameUpdateCheckResult
 {
     public required GameBodyUpdateInfo Body { get; init; }
@@ -57,14 +49,16 @@ public sealed class GameUpdateCheckResult
 
     public required ResourceUpdateCheckResult Mods { get; init; }
 
-    /// <summary>模组检查因网络或接口失败而中断。</summary>
     public bool ModsCheckFailed { get; init; }
+
+    public IReadOnlyList<MissingDependencyInfo> MissingDependencies { get; init; } =
+        Array.Empty<MissingDependencyInfo>();
+
+    public bool DependenciesChecked { get; init; }
+
+    public bool DependenciesCheckFailed { get; init; }
 }
 
-/// <summary>
-/// 「更新游戏」：检查本体文件、模组加载器与已安装模组，并执行勾选的升级。
-/// 加载器升级是原地替换：只重写实例的版本 JSON，mods / 存档 / 配置保持不变。
-/// </summary>
 public sealed class GameUpdateService
 {
     private readonly GameInstaller _installer;
@@ -73,6 +67,7 @@ public sealed class GameUpdateService
     private readonly VersionManifestService _manifests;
     private readonly ResourceRepository _resources;
     private readonly ResourceUpdateService _resourceUpdates;
+    private readonly ResourceDependencyService _resourceDependencies;
     private readonly ResourceDownloadService _resourceDownloads;
     private readonly ILogger _log;
 
@@ -83,6 +78,7 @@ public sealed class GameUpdateService
         VersionManifestService manifests,
         ResourceRepository resources,
         ResourceUpdateService resourceUpdates,
+        ResourceDependencyService resourceDependencies,
         ResourceDownloadService resourceDownloads,
         ILogger log)
     {
@@ -92,11 +88,10 @@ public sealed class GameUpdateService
         _manifests = manifests;
         _resources = resources;
         _resourceUpdates = resourceUpdates;
+        _resourceDependencies = resourceDependencies;
         _resourceDownloads = resourceDownloads;
         _log = log;
     }
-
-    // ---------------------------------------------------------------- 检查
 
     public async Task<GameUpdateCheckResult> CheckAsync(
         GameUpdateCheckRequest request,
@@ -106,7 +101,6 @@ public sealed class GameUpdateService
     {
         status?.Report("正在校验游戏本体文件…");
 
-        // 校验要逐个文件算哈希，放到后台线程避免卡住界面。
         var verify = await Task.Run(
                 () => _installer.VerifyAsync(request.GameRoot, request.InstanceId, deep: true, ct),
                 ct)
@@ -117,11 +111,11 @@ public sealed class GameUpdateService
         status?.Report("正在检查已安装模组…");
         ResourceUpdateCheckResult mods;
         var modsFailed = false;
+        IReadOnlyList<LocalResource> installedMods = Array.Empty<LocalResource>();
 
         if (string.IsNullOrWhiteSpace(request.BaseVersionId))
         {
-            // 实例没有记录原版版本时，接口会返回任意版本的最新文件，
-            // 把 1.21 的模组推给 1.20 实例，宁可不推荐。
+            // 没记录原版版本时接口会返回任意版本的最新文件，宁可不推荐
             status?.Report("实例未记录游戏版本，已跳过模组更新检查");
             mods = new ResourceUpdateCheckResult();
         }
@@ -129,9 +123,9 @@ public sealed class GameUpdateService
         {
             try
             {
-                var resources = _resources.Scan(request.InstanceDirectory, ResourceKind.Mod);
+                installedMods = _resources.Scan(request.InstanceDirectory, ResourceKind.Mod);
                 mods = await _resourceUpdates
-                    .CheckAsync(resources, request.BaseVersionId, request.LoaderName, preferredSource, status, ct)
+                    .CheckAsync(installedMods, request.BaseVersionId, request.LoaderName, preferredSource, status, ct)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -140,6 +134,43 @@ public sealed class GameUpdateService
                 status?.Report("模组更新检查失败：" + ex.Message);
                 mods = new ResourceUpdateCheckResult();
                 modsFailed = true;
+            }
+        }
+
+        IReadOnlyList<MissingDependencyInfo> missingDependencies = Array.Empty<MissingDependencyInfo>();
+        var dependenciesChecked = false;
+        var dependenciesFailed = false;
+
+        if (installedMods.Count > 0)
+        {
+            status?.Report("正在检查缺失的前置模组…");
+
+            try
+            {
+                var snapshot = await _resourceDependencies
+                    .InspectInstalledModsAsync(installedMods, preferredSource, ct)
+                    .ConfigureAwait(false);
+
+                missingDependencies = await _resourceDependencies
+                    .FindMissingAsync(
+                        snapshot,
+                        snapshot.RequiredDependencies,
+                        request.BaseVersionId,
+                        request.LoaderName,
+                        ct)
+                    .ConfigureAwait(false);
+
+                dependenciesChecked = true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("检查缺失前置失败", ex);
+                status?.Report("前置检查失败：" + ex.Message);
+                dependenciesFailed = true;
             }
         }
 
@@ -153,6 +184,9 @@ public sealed class GameUpdateService
             Loader = loader,
             Mods = mods,
             ModsCheckFailed = modsFailed,
+            MissingDependencies = missingDependencies,
+            DependenciesChecked = dependenciesChecked,
+            DependenciesCheckFailed = dependenciesFailed,
         };
     }
 
@@ -165,7 +199,6 @@ public sealed class GameUpdateService
 
         if (parsed is null)
         {
-            // 没装加载器（原版），或是 OptiFine 这类不参与自动升级的加载器。
             var detected = string.IsNullOrWhiteSpace(request.LoaderName) ? "原版" : request.LoaderName!;
             return new LoaderUpdateInfo
             {
@@ -180,7 +213,6 @@ public sealed class GameUpdateService
         var kind = parsed.Value.Kind;
         var name = ModLoaderService.DisplayName(kind);
 
-        // Forge / NeoForge 的可用版本按原版版本查询，实例没记录游戏版本时无从比较。
         if (kind is ModLoaderKind.Forge or ModLoaderKind.NeoForge
             && string.IsNullOrWhiteSpace(request.BaseVersionId))
         {
@@ -231,9 +263,6 @@ public sealed class GameUpdateService
         }
     }
 
-    // ---------------------------------------------------------------- 升级
-
-    /// <summary>补全缺失或损坏的本体文件。</summary>
     public Task<InstallReport> RepairBodyAsync(
         GameUpdateCheckRequest request,
         InstallOptions options,
@@ -241,10 +270,6 @@ public sealed class GameUpdateService
         CancellationToken ct = default) =>
         _installer.EnsureCompleteAsync(request.GameRoot, request.InstanceId, options, progress, ct);
 
-    /// <summary>
-    /// 原地升级加载器：重新生成实例的版本 JSON 并补齐新加载器的依赖库，
-    /// 实例目录里的 mods / 存档 / 配置都不动。
-    /// </summary>
     public async Task UpgradeLoaderAsync(
         GameUpdateCheckRequest request,
         ModLoaderKind kind,
@@ -256,7 +281,6 @@ public sealed class GameUpdateService
         var baseVersionId = request.BaseVersionId
                             ?? throw new InvalidOperationException("实例缺少原版版本信息，无法升级加载器。");
 
-        // 本地已安装的原版 JSON 优先；没有时从版本清单获取（只在内存里使用，不留快照）。
         var baseVersion = _repository.TryLoad(request.GameRoot, baseVersionId);
         if (baseVersion is { InheritsFrom: not null })
         {
@@ -304,8 +328,7 @@ public sealed class GameUpdateService
         merged.Id = request.InstanceId;
         merged.Jar = request.InstanceId;
 
-        // 写入前先备份实例版本 JSON：依赖没补齐时要把实例还原成升级前的样子，
-        // 否则会留下一个指向半装加载器的版本配置。
+        // 先备份版本 JSON，依赖没补齐时要还原，否则留下指向半装加载器的配置
         var versionJsonPath = VersionRepository.VersionJsonPath(request.GameRoot, request.InstanceId);
         var backupJson = File.Exists(versionJsonPath)
             ? await File.ReadAllTextAsync(versionJsonPath, ct).ConfigureAwait(false)
@@ -334,7 +357,6 @@ public sealed class GameUpdateService
         _log.Info($"实例 {request.InstanceId} 的加载器已原地升级到 {display} {targetVersion}");
     }
 
-    /// <summary>把实例版本 JSON 还原成升级前的内容；升级前没有该文件时删除即可。</summary>
     private void RestoreInstanceVersionJson(string path, string? backupJson)
     {
         try
@@ -360,7 +382,6 @@ public sealed class GameUpdateService
         }
     }
 
-    /// <summary>逐个替换选中的模组文件，返回成功更新的数量。</summary>
     public async Task<int> UpgradeModsAsync(
         string instanceDirectory,
         IReadOnlyList<ResourceUpdateInfo> updates,
@@ -393,5 +414,35 @@ public sealed class GameUpdateService
         }
 
         return succeeded;
+    }
+
+    public async Task<IReadOnlyList<MissingDependencyInfo>> InstallMissingDependenciesAsync(
+        string instanceDirectory,
+        IReadOnlyList<MissingDependencyInfo> dependencies,
+        IProgress<InstallProgress>? progress,
+        CancellationToken ct = default)
+    {
+        var failed = new List<MissingDependencyInfo>();
+
+        foreach (var dependency in dependencies)
+        {
+            var result = await _resourceDownloads.DownloadAsync(
+                new ResourceDownloadRequest
+                {
+                    Kind = ResourceKind.Mod,
+                    File = dependency.File,
+                    InstanceDirectory = instanceDirectory,
+                },
+                progress,
+                ct).ConfigureAwait(false);
+
+            if (!result.Success)
+            {
+                failed.Add(dependency);
+                _log.Warn($"安装前置模组 {dependency.Name} 失败：{result.Error}");
+            }
+        }
+
+        return failed;
     }
 }

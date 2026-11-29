@@ -2,13 +2,8 @@ using System.Windows.Input;
 
 namespace MCLauncher.App.ViewModels.Mvvm;
 
-/// <summary>
-/// 异步命令的统一异常出口。没有单独传入 onError 的命令都走这里，
-/// 由 App 启动时接到日志上，既不会让 async void 把进程带崩，也不会静默吞掉。
-/// </summary>
 public static class AsyncCommandErrors
 {
-    /// <summary>全局处理器；App 启动时设置为写日志。</summary>
     public static Action<Exception>? Handler { get; set; }
 
     internal static void Report(Exception exception)
@@ -24,7 +19,6 @@ public static class AsyncCommandErrors
     }
 }
 
-/// <summary>同步命令。</summary>
 public sealed class RelayCommand : ICommand
 {
     private readonly Action<object?> _execute;
@@ -50,7 +44,6 @@ public sealed class RelayCommand : ICommand
     public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
 }
 
-/// <summary>异步命令：执行期间自动禁用，异常交给回调处理而不是让界面崩掉。</summary>
 public sealed class AsyncRelayCommand : ICommand
 {
     private readonly Func<object?, Task> _execute;
@@ -103,7 +96,6 @@ public sealed class AsyncRelayCommand : ICommand
         }
         catch (OperationCanceledException)
         {
-            // 用户主动取消，不算错误。
         }
         catch (Exception ex)
         {

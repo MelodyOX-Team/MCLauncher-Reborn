@@ -6,7 +6,7 @@
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="720">
     <Grid>
-        <!-- 左上角账号块：左侧皮肤头像（正版取官方皮肤，离线用默认皮肤），右侧账号名与类型；点击去账号页 -->
+
         <Button Style="{StaticResource AccountBlockButton}"
                 HorizontalAlignment="Left" VerticalAlignment="Top"
                 Margin="16,14,0,0"
@@ -29,8 +29,6 @@
             </StackPanel>
         </Button>
 
-        <!-- 启动公告：贴在账号块下方，窄卡片样式，不占整行 -->
-        <!-- 启动输出出现时收起公告，避免默认窗口尺寸下两块内容互相遮挡 -->
         <Border Width="300"
                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,76,0,0"
                 Background="#99000000" CornerRadius="6" Padding="10,9">
@@ -65,7 +63,6 @@
             </StackPanel>
         </Border>
 
-        <!-- 启动输出：点击启动后才出现，垂直居中（公告此时已收起，不会重叠） -->
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                     Margin="0,0,0,120" Width="560" MaxHeight="330"
                     Visibility="{Binding HasLaunchOutput, Converter={StaticResource BoolToVis}}">
@@ -74,7 +71,7 @@
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="#CC000000"/>
                         <Style.Triggers>
-                            <!-- 启动失败：面板整体变红，几秒后随面板一起收起 -->
+
                             <DataTrigger Binding="{Binding IsLaunchFailed}" Value="True">
                                 <Setter Property="Background" Value="#CC5A1212"/>
                             </DataTrigger>
@@ -98,7 +95,7 @@
                              VerticalScrollBarVisibility="Auto"
                              HorizontalScrollBarVisibility="Auto"
                              TextChanged="OnLaunchOutputChanged"/>
-                    <!-- 健康游戏忠告：游戏启动期间常驻显示 -->
+
                     <TextBlock Margin="2,6,2,0" FontSize="11" Foreground="#B3FFFFFF"
                                TextWrapping="Wrap" LineHeight="15">
                         <Run Text="《健康游戏忠告》" FontWeight="SemiBold" Foreground="#FFFFFF"/>
@@ -125,7 +122,6 @@
                           ItemTemplate="{StaticResource DownloadFileRowDarkTemplate}"/>
         </StackPanel>
 
-        <!-- 更新游戏：先检查本体文件 / 加载器 / 已安装模组，勾选后一键升级 -->
         <Grid Background="#66000000" Panel.ZIndex="30"
               Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="460" MaxHeight="560" Background="White" CornerRadius="8" Padding="18,16"
@@ -139,9 +135,10 @@
                     <TextBlock Text="{Binding UpdateStatus}" Margin="0,12,0,0"
                                FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap"/>
 
-                    <!-- 检查结果：可升级项默认全部勾选 -->
-                    <StackPanel Margin="0,10,0,0"
-                                Visibility="{Binding HasUpdateCheckResult, Converter={StaticResource BoolToVis}}">
+                    <ScrollViewer Margin="0,10,0,0" MaxHeight="320"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding HasUpdateCheckResult, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
                         <Border Background="#F6F7F9" CornerRadius="6" Padding="10,8">
                             <StackPanel>
                                 <CheckBox Content="游戏本体文件" FontSize="12" FontWeight="SemiBold"
@@ -194,7 +191,41 @@
                                 </ScrollViewer>
                             </StackPanel>
                         </Border>
-                    </StackPanel>
+
+                        <Border Background="#F6F7F9" CornerRadius="6" Padding="10,8" Margin="0,6,0,0">
+                            <StackPanel>
+                                <CheckBox Content="缺失的前置模组" FontSize="12" FontWeight="SemiBold"
+                                          Foreground="#1A1A1A"
+                                          IsChecked="{Binding IncludeMissingDependencies, Mode=TwoWay}"
+                                          IsEnabled="{Binding HasMissingDependencies}"/>
+                                <TextBlock Text="{Binding MissingDependenciesText}" Margin="22,3,0,0"
+                                           FontSize="11.5" Foreground="#6A6A6A" TextWrapping="Wrap"/>
+
+                                <ScrollViewer MaxHeight="150" Margin="0,4,0,0"
+                                              VerticalScrollBarVisibility="Auto"
+                                              Visibility="{Binding HasMissingDependencies, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl ItemsSource="{Binding MissingDependencies}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          Margin="0,2,0,0">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Name}" FontSize="11.5"
+                                                                   Foreground="#1A1A1A"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding DetailText}" FontSize="10.5"
+                                                                   Foreground="#7A7A7A"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <ProgressBar Height="6" Margin="0,12,0,0" Minimum="0" Maximum="1"
                                  Value="{Binding UpdateProgress, Mode=OneWay}"
@@ -234,7 +265,7 @@
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource SkinButton}">
                                     <Style.Triggers>
-                                        <!-- 检查/升级进行中不允许关闭弹窗 -->
+
                                         <DataTrigger Binding="{Binding IsUpdating}" Value="True">
                                             <Setter Property="IsEnabled" Value="False"/>
                                         </DataTrigger>
@@ -250,7 +281,6 @@
             </Border>
         </Grid>
 
-        <!-- 原版右下角控件区：列宽 145/16/92、行高 31/10/31/16/30、右/下边距 37/33 -->
         <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,37,33">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="145"/>
@@ -276,7 +306,7 @@
                     Command="{Binding CompleteCommand}"
                     Content="更新游戏"
                     FontSize="13"
-                    ToolTip="检查本体文件、加载器与模组并可一键升级"/>
+                    ToolTip="检查本体文件、加载器、模组与缺失前置并可一键升级"/>
 
             <Button Grid.Row="2" Grid.Column="2"
                     Style="{StaticResource SkinButton}"

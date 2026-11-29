@@ -12,7 +12,6 @@ using MCLauncher.Core.Services.Auth;
 
 namespace MCLauncher.App.ViewModels;
 
-/// <summary>账号列表的一行：头像、游戏 ID、Xbox 用户名、账号类型。</summary>
 public sealed class AccountItem : ViewModelBase
 {
     private bool _isSelected;
@@ -32,31 +31,24 @@ public sealed class AccountItem : ViewModelBase
         }
     }
 
-    /// <summary>当前账号列的勾选标记。</summary>
     public string CurrentMark => _isSelected ? "√" : string.Empty;
 
-    /// <summary>头像：离线/外置先按 UUID 选默认皮肤，取到真实皮肤后替换。</summary>
     public ImageSource? Avatar
     {
         get => _avatar;
         set => SetProperty(ref _avatar, value);
     }
 
-    /// <summary>Minecraft 游戏内玩家名。</summary>
     public string GameId => Account.Name;
 
-    /// <summary>Xbox 玩家代号；只有微软账号有。</summary>
     public string XboxName => Account.IsMicrosoft
         ? string.IsNullOrWhiteSpace(Account.XboxName) ? "未获取" : Account.XboxName!
         : "无";
 
-    /// <summary>账号已被判定失效：整行置灰，只能删除或重新登录。</summary>
     public bool IsDisabled => Account.IsDisabled;
 
-    /// <summary>离线账号没有可校验的令牌，不显示行内检查按钮。</summary>
     public bool CanCheck => Account.Kind != AccountKind.Offline;
 
-    /// <summary>失效原因，鼠标悬停时提示。</summary>
     public string DisabledReasonText => Account.DisabledReason ?? "账号已失效，请重新登录";
 
     public string AccountTypeText => Account.Kind switch
@@ -66,11 +58,9 @@ public sealed class AccountItem : ViewModelBase
         _ => "离线模式",
     };
 
-    /// <summary>只有微软账户能改动 Mojang 档案里的皮肤与披风。</summary>
     public bool IsMicrosoft => Account.IsMicrosoft;
 }
 
-/// <summary>换肤弹窗里的一件披风。</summary>
 public sealed class CapeItem
 {
     public required MinecraftCape Cape { get; init; }
@@ -84,17 +74,14 @@ public sealed class CapeItem
     public ImageSource? Thumbnail { get; init; }
 }
 
-/// <summary>左栏「添加账户」里的外置登录服务器条目。</summary>
 public sealed class AuthServerItem
 {
     public required AuthServerEntry Entry { get; init; }
 
-    /// <summary>下拉框末尾的「自定义」占位项，选中后由调用方展开地址输入。</summary>
     public bool IsCustom { get; init; }
 
     public string Name => Entry.Name;
 
-    /// <summary>去掉协议与路径后的主机名，作为副标题。</summary>
     public string Host
     {
         get
@@ -106,7 +93,6 @@ public sealed class AuthServerItem
     public override string ToString() => Name;
 }
 
-/// <summary>账号页：离线 / 微软正版 / 外置登录三种账号的统一管理。</summary>
 public sealed class AccountsViewModel : ViewModelBase
 {
     private readonly LauncherStack _stack;
@@ -126,10 +112,10 @@ public sealed class AccountsViewModel : ViewModelBase
     private string? _deviceCodeText;
     private string? _deviceCodeLink;
 
-    /// <summary>自动复制验证码后停留多久再打开浏览器（让用户看清提示）。</summary>
+    // 留给用户看清「验证码已复制」提示。
     private static readonly TimeSpan DeviceCodePageOpenDelay = TimeSpan.FromSeconds(3);
 
-    /// <summary>倒计时期间屏蔽登录阶段文案，避免「等待授权」立刻盖掉自动复制提示。</summary>
+    // 倒计时期间别让登录阶段文案盖掉复制提示。
     private bool _msProgressMuted;
 
     private bool _isOfflineDialogOpen;
@@ -244,7 +230,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>正在检查账号可用性；期间禁用检查按钮，避免重复请求。</summary>
     public bool IsCheckingAccounts
     {
         get => _isCheckingAccounts;
@@ -261,9 +246,6 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public bool CanCheckAccounts => !IsCheckingAccounts;
 
-    // ---------------------------------------------------------------- 对话框状态
-
-    /// <summary>任意添加账号/认证服务器/换肤对话框打开时为 true，用于显示遮罩。</summary>
     public bool IsDialogOpen =>
         _isOfflineDialogOpen || _isExternalDialogOpen || _isMicrosoftDialogOpen || _isServerDialogOpen ||
         _isSkinDialogOpen;
@@ -304,9 +286,6 @@ public sealed class AccountsViewModel : ViewModelBase
         private set => SetProperty(ref _offlineError, value);
     }
 
-    // ---------------------------------------------------------------- 选中账号与换肤
-
-    /// <summary>表格里选中的账号行；「个性化」按钮的可用性跟着它变。</summary>
     public AccountItem? SelectedAccountItem
     {
         get => _selectedAccountItem;
@@ -320,20 +299,14 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 「个性化」作用于手动选中的账号行；没有手动选行时作用于当前账号。
-    /// 只有微软账户且未失效时才可用。
-    /// </summary>
     public bool CanPersonalize =>
         PersonalizeTarget is { Account.IsMicrosoft: true, Account.IsDisabled: false };
 
-    /// <summary>个性化目标：优先手动选中的行，其次当前账号。</summary>
     private AccountItem? PersonalizeTarget =>
         SelectedAccountItem
         ?? Accounts.FirstOrDefault(item =>
             string.Equals(item.Account.Uuid, _stack.Accounts.Selected?.Uuid, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>失效账号不能设为当前，只能删除或重新登录。</summary>
     public bool CanSetCurrent => SelectedAccountItem is { Account.IsDisabled: false };
 
     public bool IsSkinBusy
@@ -362,7 +335,6 @@ public sealed class AccountsViewModel : ViewModelBase
         private set => SetProperty(ref _personalizeAccountText, value);
     }
 
-    /// <summary>可选的皮肤模型（Mojang 只认 CLASSIC / SLIM）。</summary>
     public IReadOnlyList<string> SkinModels { get; } = new[] { SkinModelClassic, SkinModelSlim };
 
     public string SelectedSkinModel
@@ -384,10 +356,8 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public ImageSource? CapePreview => _capePreview;
 
-    /// <summary>当前披风纹理，3D 预览直接贴在模型背后。</summary>
     public BitmapSource? CapeTexture => _capeTexture;
 
-    /// <summary>没有皮肤纹理时显示占位提示。</summary>
     public bool ShowSkinPlaceholder => _skinTexture is null;
 
     public bool ShowCapePlaceholder => _capePreview is null;
@@ -474,9 +444,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 微软登录状态
-
-    /// <summary>设备码登录时展示给用户的短码；未在登录流程中时为空。</summary>
     public string DeviceCodeText
     {
         get => _deviceCodeText ?? string.Empty;
@@ -488,7 +455,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>浏览器打开的微软验证页地址。</summary>
     public string DeviceCodeLink
     {
         get => _deviceCodeLink ?? string.Empty;
@@ -501,7 +467,6 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public bool HasDeviceCode => _deviceCodeText is not null;
 
-    /// <summary>是否已配置微软客户端 ID（未配置时界面给出引导，而不是报错）。</summary>
     public bool HasMsClientId => _stack.Config.ResolveMsClientId() is not null;
 
     public string MsClientIdHint => HasMsClientId
@@ -513,8 +478,6 @@ public sealed class AccountsViewModel : ViewModelBase
     public string SelectedAccountText => _stack.Accounts.Selected is { } account
         ? $"当前账号：{account}"
         : "当前没有可用账号（请先添加一个账号）";
-
-    // ---------------------------------------------------------------- 命令
 
     public ICommand AddOfflineCommand { get; }
 
@@ -528,7 +491,6 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public ICommand OpenDeviceCodePageCommand { get; }
 
-    /// <summary>复制短码（浏览器没自动打开时，用户可以手贴或用它手动输入）。</summary>
     public ICommand CopyDeviceCodeCommand { get; }
 
     public ICommand CancelLoginCommand { get; }
@@ -561,16 +523,11 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public ICommand ApplyNoCapeCommand { get; }
 
-    /// <summary>检查所有外置/微软账号是否可用（离线账号不检查）。</summary>
     public ICommand CheckAllCommand { get; }
 
-    /// <summary>检查单行账号是否可用。</summary>
     public ICommand CheckAccountCommand { get; }
 
-    /// <summary>销毁本地账号凭据并释放 TPM/DPAPI 本机密钥（不可恢复）。</summary>
     public ICommand PurgeCommand { get; }
-
-    // ---------------------------------------------------------------- 列表刷新
 
     public void Refresh()
     {
@@ -580,24 +537,32 @@ public sealed class AccountsViewModel : ViewModelBase
         Accounts.Clear();
         foreach (var account in _stack.Accounts.Accounts)
         {
+            var hasCachedAvatar = TryGetCachedAvatar(account, out var avatar);
             var item = new AccountItem
             {
                 Account = account,
                 IsSelected = account.Uuid == selectedUuid,
-                Avatar = AvatarService.DefaultHeadFor(account.Uuid),
+                Avatar = avatar,
             };
 
             Accounts.Add(item);
+
+            if (hasCachedAvatar)
+            {
+                continue;
+            }
 
             if (account.IsMicrosoft || account.IsExternal)
             {
                 _ = LoadAvatarAsync(item, account);
             }
+            else
+            {
+                _ = LoadOfflineAvatarAsync(item, account);
+            }
         }
 
-        // 重建列表会把 ListView 的选中项清空：优先恢复手动选中的行；
-        // 没有选过行时（例如首次进入账号页）默认选中当前账号，
-        // 这样「个性化」不必先点一下当前账号。
+        // 重建列表会清掉 ListView 的选中项，先恢复手动选中的那行。
         var rowUuid = selectedRowUuid ?? selectedUuid;
         SelectedAccountItem =
             (rowUuid is null
@@ -624,9 +589,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 账号可用性检查
-
-    /// <summary>检查所有外置登录与微软账号；离线账号不检查。失效账号会被置灰。</summary>
     private async Task CheckAllAsync()
     {
         if (IsCheckingAccounts)
@@ -687,7 +649,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>检查单个账号；微软账号顺带补上缺失的 Xbox 用户名。</summary>
     private async Task CheckAccountAsync(AccountItem? item)
     {
         if (item is null || IsCheckingAccounts)
@@ -721,7 +682,26 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>微软/外置账号：后台取真实皮肤头像，失败就保留 UUID 对应的默认皮肤。</summary>
+    private bool TryGetCachedAvatar(Account account, out ImageSource avatar)
+    {
+        ImageSource? cached;
+        if (account.IsExternal && !string.IsNullOrWhiteSpace(account.AuthServer))
+        {
+            cached = _avatars.TryGetCachedExternalHead(account.AuthServer!, account.Uuid);
+        }
+        else if (account.IsMicrosoft)
+        {
+            cached = _avatars.TryGetCachedHead(account.Uuid);
+        }
+        else
+        {
+            cached = _avatars.TryGetCachedPremiumHead(account.Name);
+        }
+
+        avatar = cached ?? AvatarService.DefaultHeadFor(account.Uuid);
+        return cached is not null;
+    }
+
     private async Task LoadAvatarAsync(AccountItem item, Account account)
     {
         try
@@ -743,10 +723,26 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>双击账号行时设为当前账号（与「设为当前」按钮同一逻辑）。</summary>
-    public void SetCurrent(AccountItem? item) => Select(item);
+    private async Task LoadOfflineAvatarAsync(AccountItem item, Account account)
+    {
+        try
+        {
+            var image = await _avatars
+                .TryLoadPremiumHeadByNameAsync(account.Name, CancellationToken.None)
+                .ConfigureAwait(false);
 
-    // ---------------------------------------------------------------- 添加/删除账号
+            if (image is not null)
+            {
+                UiThread.Post(() => item.Avatar = image);
+            }
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn($"加载离线账号的正版头像失败（{account.Name}）", ex);
+        }
+    }
+
+    public void SetCurrent(AccountItem? item) => Select(item);
 
     private void OpenOfflineDialog()
     {
@@ -794,7 +790,6 @@ public sealed class AccountsViewModel : ViewModelBase
             var metadata = await _stack.AuthlibAuth.FetchMetadataAsync(url).ConfigureAwait(false);
             UiThread.Post(() =>
             {
-                // 先发的请求可能后到，回包时校验代号，避免覆盖后一个服务器的入口。
                 if (request != _serverLinksRequest)
                 {
                     return;
@@ -808,7 +803,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            // 主页/注册入口只是便利链接，取不到不影响登录。
             _stack.Log.Warn("获取认证服务器元数据失败", ex);
         }
     }
@@ -873,10 +867,7 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// 销毁本地账号凭据：删除 accounts.json（含 DPAPI 私钥）并从 TPM 中删除持久化密钥。
-    /// 不可恢复，先弹窗确认。
-    /// </summary>
+    // 不可恢复：accounts.json 和 TPM 里的密钥都会删掉
     private void PurgeAccounts()
     {
         var message = "确定销毁本地账号凭据并释放本机密钥？\n\n"
@@ -916,13 +907,15 @@ public sealed class AccountsViewModel : ViewModelBase
         _stack.Accounts.Select(item.Account);
         _stack.Config.Save();
         StatusText = $"已切换账号：{item.Account}";
-        Refresh();
+
+        foreach (var row in Accounts)
+        {
+            row.IsSelected = string.Equals(row.Account.Uuid, item.Account.Uuid, StringComparison.OrdinalIgnoreCase);
+        }
+
         _stack.RaiseChanged();
     }
 
-    // ---------------------------------------------------------------- 外置登录
-
-    /// <summary>外置登录（密码由 PasswordBox 在代码后置里传入，不放进绑定）。</summary>
     public async Task LoginExternalAsync(string password)
     {
         if (SelectedAuthServer is null)
@@ -974,8 +967,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    // ---------------------------------------------------------------- 个性化：皮肤与披风
-
     private void OpenPersonalize()
     {
         var item = PersonalizeTarget;
@@ -999,7 +990,6 @@ public sealed class AccountsViewModel : ViewModelBase
         _ = LoadProfileAsync();
     }
 
-    /// <summary>重新读取档案；失败时把原因留在弹窗底部。</summary>
     private async Task LoadProfileAsync()
     {
         if (_skinAccount is null || IsSkinBusy)
@@ -1101,7 +1091,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>选好本地 PNG 后由代码后置调用（OpenFileDialog 不在 MVVM 里）。</summary>
     public async Task ApplySkinFileAsync(string path)
     {
         if (_skinAccount is null || IsSkinBusy)
@@ -1127,7 +1116,6 @@ public sealed class AccountsViewModel : ViewModelBase
             return;
         }
 
-        // 用户手动改过模型就按用户选择上传，否则按纹理自动识别。
         if (!_skinModelTouched)
         {
             SelectedSkinModel = texture.PixelHeight >= 64 && SkinPreviewRenderer.DetectSlim(texture)
@@ -1194,7 +1182,6 @@ public sealed class AccountsViewModel : ViewModelBase
         }
     }
 
-    /// <summary>应用披风；参数为空表示隐藏当前披风。</summary>
     private async Task ApplyCapeAsync(CapeItem? item)
     {
         if (_skinAccount is null || IsSkinBusy)
@@ -1242,15 +1229,8 @@ public sealed class AccountsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowCapePlaceholder));
     }
 
-    // ---------------------------------------------------------------- 认证服务器管理
-
-    /// <summary>选中认证服务器（初始化设置登记自定义地址后直接用它登录）。</summary>
     public void SelectAuthServer(AuthServerItem server) => SelectedAuthServer = server;
 
-    /// <summary>
-    /// 校验并登记一个认证服务器；相同地址已存在时更新名称。
-    /// 账号页与初始化设置共用，登记后账号页也能继续使用。
-    /// </summary>
     public async Task<AuthServerItem> RegisterServerAsync(string name, string url)
     {
         var trimmed = url.Trim();
@@ -1352,12 +1332,6 @@ public sealed class AccountsViewModel : ViewModelBase
         StatusText = $"已移除认证服务器：{server.Name}";
     }
 
-    // ---------------------------------------------------------------- 微软登录
-
-    /// <summary>
-    /// 微软正版登录：申请设备码后打开微软验证页（<c>www.microsoft.com/link</c>），
-    /// 验证码可一键复制、粘贴到页面里确认授权。
-    /// </summary>
     private async Task LoginMicrosoftAsync()
     {
         IsBusy = true;
@@ -1431,10 +1405,6 @@ public sealed class AccountsViewModel : ViewModelBase
             : "复制失败，请手动选中验证码复制。";
     }
 
-    /// <summary>
-    /// 拿到设备码后先把验证码自动复制并提示，停留 3 秒让用户看到，
-    /// 再打开微软验证页，避免浏览器抢走焦点后用户不知道验证码已复制好。
-    /// </summary>
     private async void CopyAndOpenDeviceCodePageAsync(string code)
     {
         _msProgressMuted = true;
@@ -1454,7 +1424,6 @@ public sealed class AccountsViewModel : ViewModelBase
                 return;
             }
 
-            // 登录已取消或已结束（验证码被清空）时不再打开浏览器。
             if (token.IsCancellationRequested || !HasDeviceCode || DeviceCodeText != code)
             {
                 return;
@@ -1465,7 +1434,7 @@ public sealed class AccountsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            // async void 抛出的异常会直接进 Dispatcher，未处理时会带崩进程，这里兜底记录。
+            // async void 漏出来的异常会直接带崩进程。
             _stack.Log.Warn("准备打开微软登录页失败", ex);
         }
         finally
@@ -1496,8 +1465,7 @@ public sealed class AccountsViewModel : ViewModelBase
             return;
         }
 
-        // 微软登录页优先用无痕窗口打开：避免浏览器里已登录的微软账号干扰设备码授权，
-        // 也能防止验证页留在浏览记录里。浏览器不支持无痕时自动退回普通打开。
+        // 用无痕窗口，免得不相关的已登录账号干扰设备码授权；浏览器不支持时退回普通打开。
         try
         {
             BrowserUtil.OpenIncognito(

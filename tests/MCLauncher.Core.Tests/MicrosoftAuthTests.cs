@@ -16,7 +16,6 @@ public sealed class MicrosoftAuthTests
         log = new TestLog();
         var temp = new TempDirectory();
         var store = new JsonConfigStore(temp.Path, log);
-        // 单元测试不依赖开发者本机 LocalSecrets 里的真实凭据。
         config = new ConfigService(store, log, includeBuiltInSecrets: false);
         config.Load();
 
@@ -71,10 +70,7 @@ public sealed class MicrosoftAuthTests
         Assert.Contains("稍后", new MsAuthException(MsAuthFailure.RateLimited, "").ToUserMessage());
     }
 
-    /// <summary>
-    /// 设备码流程的关键中间态：令牌端点在用户还没授权时返回 HTTP 400 + authorization_pending，
-    /// 这**不是失败**，必须继续轮询。这里用一个按顺序应答的假处理器把整条链走通。
-    /// </summary>
+    // 未授权时令牌端点回 400 + authorization_pending，这不是失败，要继续轮询
     [Fact]
     public async Task 设备码流程在授权前会持续轮询并最终登录成功()
     {
@@ -86,27 +82,18 @@ public sealed class MicrosoftAuthTests
         config.Settings.MsClientId = "client-123";
 
         var handler = new SequencedHttpHandler(
-            // 1. 申请设备码
             (HttpStatusCode.OK, """
             {"device_code":"dev-code","user_code":"ABCD-EFGH",
              "verification_uri":"https://www.microsoft.com/link","expires_in":60,"interval":1,
              "message":"请在浏览器中输入代码"}
             """),
-            // 2. 第一次轮询：用户还没授权
             (HttpStatusCode.BadRequest, """{"error":"authorization_pending"}"""),
-            // 3. 第二次轮询：拿到 MSA 令牌
             (HttpStatusCode.OK, """{"access_token":"msa-token","refresh_token":"refresh-1","expires_in":3600}"""),
-            // 4. Xbox Live
             (HttpStatusCode.OK, """{"Token":"xbl-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"""),
-            // 5. XSTS（Minecraft 依赖方）
             (HttpStatusCode.OK, """{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}"""),
-            // 6. XSTS（Xbox Live 依赖方，用来取玩家代号 gtg）
             (HttpStatusCode.OK, """{"Token":"xsts-token","DisplayClaims":{"xui":[{"uhs":"user-hash","gtg":"SteveGamer"}]}}"""),
-            // 7. Minecraft 登录
             (HttpStatusCode.OK, """{"access_token":"mc-token","expires_in":86400}"""),
-            // 8. 游戏所有权
             (HttpStatusCode.OK, """{"items":[{"name":"product_minecraft"}]}"""),
-            // 9. 玩家档案
             (HttpStatusCode.OK, """{"id":"5627dd98e6be3c21b8a8e92344183641","name":"Steve"}"""));
 
         using var downloader = new HttpDownloader(log, handler);
@@ -120,7 +107,6 @@ public sealed class MicrosoftAuthTests
             null,
             cts.Token);
 
-        // 短码必须被展示出来；链接只用服务端给的验证页，不能附带 otc 参数
         Assert.NotNull(shown);
         Assert.Equal("ABCD-EFGH", shown!.UserCode);
         Assert.Equal("https://www.microsoft.com/link", shown.VerificationUri);
@@ -131,22 +117,17 @@ public sealed class MicrosoftAuthTests
         Assert.Equal("Steve", account.Name);
         Assert.Equal("5627dd98e6be3c21b8a8e92344183641", account.Uuid);
         Assert.Equal("user-hash", account.Xuid);
-        // 玩家代号来自第二次 XSTS（http://xboxlive.com 依赖方）
         Assert.Equal("SteveGamer", account.XboxName);
         Assert.Equal("refresh-1", account.RefreshToken);
 
-        // 第二次轮询必须带上 device_code 授权类型
         var pollBody = handler.Bodies.FirstOrDefault(b => b.Contains("device_code", StringComparison.Ordinal));
         Assert.NotNull(pollBody);
         Assert.Contains("urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code", pollBody);
 
-        // 玩家代号必须通过 http://xboxlive.com 依赖方的 XSTS 请求获取
         Assert.Contains(handler.Bodies, b => b.Contains("http://xboxlive.com", StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// RFC 8628 允许服务端直接给出带验证码的完整地址；给了就必须用它，不能自己再拼。
-    /// </summary>
+    // RFC 8628 的完整验证地址要直接用，不能自己再拼
     [Fact]
     public async Task 服务端给出完整验证地址时优先使用()
     {
@@ -183,10 +164,7 @@ public sealed class MicrosoftAuthTests
 
     private const string MsaTokenJson = """{"access_token":"msa","refresh_token":"rt","expires_in":3600,"scope":"XboxLive.signin offline_access"}""";
 
-    /// <summary>
-    /// 如果微软只授予了别的 scope（表现为授权页没勾 Xbox 权限），报错必须直接点出来，
-    /// 而不是让用户去怀疑"客户端 ID 没进白名单"这种不存在的前提。
-    /// </summary>
+    // 只拿到别的 scope 时要直接点明缺 XboxLive.signin，别让人去怀疑客户端 ID
     [Fact]
     public async Task 未授予XboxLive签名权限时直接点明原因()
     {
@@ -205,11 +183,7 @@ public sealed class MicrosoftAuthTests
         }
     }
 
-    /// <summary>
-    /// 真实踩到的坑：Mojang 对没进允许清单的新应用注册回 403 +
-    /// "Invalid app registration, see https://aka.ms/AppRegInfo"。
-    /// 这条必须被单独识别 —— 它既不是账号问题也不是配置写错，而是要提交白名单审核。
-    /// </summary>
+    // Mojang 对未进允许清单的应用回 403 Invalid app registration，需要单独识别
     [Fact]
     public async Task Mojang拒绝未获许可的应用注册时给出白名单审核指引()
     {
@@ -234,7 +208,6 @@ public sealed class MicrosoftAuthTests
             var message = ex.ToUserMessage();
             Assert.Contains("mce-reviewappid", message);
             Assert.Contains("允许清单", message);
-            // 必须明确告诉用户：既有启动器免申请不代表新应用免申请
             Assert.Contains("历史保留", message);
         }
     }
@@ -252,10 +225,7 @@ public sealed class MicrosoftAuthTests
         return (new MicrosoftAuthService(downloader, config, log), downloader, log);
     }
 
-    /// <summary>
-    /// Xbox Live 这一步同样会回 XErr —— 以前我把它当通用 HTTP 失败处理，
-    /// 结果"没有 Xbox 档案"被糊成"微软拒绝了这次请求"，完全没法排查。这里锁死映射。
-    /// </summary>
+    // XErr 曾被当通用 HTTP 失败，把"没有 Xbox 档案"糊成"微软拒绝请求"
     [Fact]
     public async Task XboxLive的XErr被映射成具体原因()
     {
@@ -276,7 +246,6 @@ public sealed class MicrosoftAuthTests
         }
     }
 
-    /// <summary>无法归类的 401/403 必须把"哪个接口 + 服务端原话"带出来，否则无从排查。</summary>
     [Fact]
     public async Task 通用401的报错带上接口与服务端原话()
     {
@@ -313,7 +282,6 @@ public sealed class MicrosoftAuthTests
                 Bodies.Add(await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
             }
 
-            // 最后一条会被反复复用，方便模拟"一直 pending"这类场景。
             var response = _responses.Count > 1 ? _responses.Dequeue() : _responses.Peek();
 
             return new HttpResponseMessage(response.Status)

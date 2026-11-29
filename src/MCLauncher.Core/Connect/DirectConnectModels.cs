@@ -1,6 +1,5 @@
 namespace MCLauncher.Core.Connect;
 
-/// <summary>直连地址的类型：局域网、公网 IPv4、公网 IPv6。</summary>
 public enum DirectEndpointKind
 {
     Lan,
@@ -8,7 +7,6 @@ public enum DirectEndpointKind
     Ipv6,
 }
 
-/// <summary>IPv4 地址范围。</summary>
 public enum Ipv4Scope
 {
     Public,
@@ -17,10 +15,8 @@ public enum Ipv4Scope
     Reserved,
 }
 
-/// <summary>邀请里的一个候选地址。</summary>
 public sealed record DirectEndpoint(string Host, int Port, DirectEndpointKind Kind)
 {
-    /// <summary>可直接展示与复制的地址（IPv6 自动加方括号）。</summary>
     public string Address => DirectProtocol.FormatAddress(Host, Port);
 
     public string KindText => Kind switch
@@ -31,7 +27,6 @@ public sealed record DirectEndpoint(string Host, int Port, DirectEndpointKind Ki
     };
 }
 
-/// <summary>好友直连邀请（24 小时有效，仅含字面量 IP 与端口）。</summary>
 public sealed class DirectInvitation
 {
     public string Format { get; init; } = DirectProtocol.InvitationFormat;
@@ -65,7 +60,6 @@ public sealed class DirectInvitation
     };
 }
 
-/// <summary>本机的一个可用地址。</summary>
 public sealed class DirectAddressInfo
 {
     public required string InterfaceName { get; init; }
@@ -77,7 +71,6 @@ public sealed class DirectAddressInfo
     public string Text => $"{InterfaceName}：{Address}（{new DirectEndpoint(Address, 0, Kind).KindText}）";
 }
 
-/// <summary>UPnP 网关诊断。</summary>
 public sealed class UpnpGatewayInfo
 {
     public required string ControlHost { get; init; }
@@ -86,11 +79,9 @@ public sealed class UpnpGatewayInfo
 
     public required string Diagnosis { get; init; }
 
-    /// <summary>WAN 地址是公网 IPv4 时才能尝试映射。</summary>
     public bool CanMap { get; init; }
 }
 
-/// <summary>网络扫描结果。</summary>
 public sealed class DirectNetworkInfo
 {
     public IReadOnlyList<DirectAddressInfo> Addresses { get; init; } = Array.Empty<DirectAddressInfo>();
@@ -100,14 +91,13 @@ public sealed class DirectNetworkInfo
     public IReadOnlyList<string> Messages { get; init; } = Array.Empty<string>();
 }
 
-/// <summary>开房请求。实例信息只用于生成邀请。</summary>
 public sealed class DirectHostRequest
 {
     public required string InstanceId { get; init; }
 
     public required string InstanceName { get; init; }
 
-    /// <summary>读取 <c>logs/latest.log</c> 用；隔离实例与共享目录不同。</summary>
+    // 读 logs/latest.log 用，隔离实例和共享目录的路径不一样。
     public required string InstanceDirectory { get; init; }
 
     public required string MinecraftVersion { get; init; }
@@ -116,16 +106,14 @@ public sealed class DirectHostRequest
 
     public string? LoaderVersion { get; init; }
 
-    /// <summary>游戏内「对局域网开放」的端口；为空时从日志里自动检测。</summary>
+    // 不填就从 latest.log 里认「对局域网开放」的端口。
     public int? Port { get; init; }
 
     public bool UseUpnp { get; init; } = true;
 
-    /// <summary>手动填写的公网 IPv4（路由器已手动映射时用）。</summary>
     public string? PublicAddress { get; init; }
 }
 
-/// <summary>房间状态快照。</summary>
 public sealed class DirectHostState
 {
     public bool Active { get; init; }
@@ -136,7 +124,6 @@ public sealed class DirectHostState
 
     public int LocalPort { get; init; }
 
-    /// <summary>对外监听端口（转发器随机端口）。</summary>
     public int ExposedPort { get; init; }
 
     public int Connections { get; init; }
@@ -146,7 +133,6 @@ public sealed class DirectHostState
     public DateTimeOffset? StartedAt { get; init; }
 }
 
-/// <summary>解析邀请的结果。</summary>
 public sealed class DirectJoinResult
 {
     public required DirectInvitation Invitation { get; init; }

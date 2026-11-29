@@ -6,20 +6,16 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
-/// <summary>一次资源下载请求。</summary>
 public sealed class ResourceDownloadRequest
 {
     public required ResourceKind Kind { get; init; }
 
     public required ResourceFile File { get; init; }
 
-    /// <summary>实例目录（资源会落到对应的 mods / resourcepacks / shaderpacks / saves 下）。</summary>
     public required string InstanceDirectory { get; init; }
 
-    /// <summary>更新时传入原文件路径；为空表示新增下载。</summary>
     public string? ReplacePath { get; init; }
 
-    /// <summary>自定义文件名（安装到实例时可由用户改名）；为空时使用文件原名。</summary>
     public string? TargetFileName { get; init; }
 }
 
@@ -36,10 +32,6 @@ public sealed class ResourceDownloadResult
     public static ResourceDownloadResult Fail(string error) => new() { Error = error };
 }
 
-/// <summary>
-/// 把 CurseForge 文件下载到实例目录。
-/// 文件类资源直接落到对应目录；世界压缩包先解压到临时目录再移动成 saves/&lt;存档&gt;。
-/// </summary>
 public sealed class ResourceDownloadService
 {
     private readonly HttpDownloader _downloader;
@@ -71,7 +63,6 @@ public sealed class ResourceDownloadService
             : await DownloadFileAsync(request, directory, progress, ct).ConfigureAwait(false);
     }
 
-    /// <summary>把文件原样下载到用户选择的目录（不安装进实例）。</summary>
     public async Task<ResourceDownloadResult> DownloadToFolderAsync(
         ResourceFile file,
         string directory,
@@ -113,7 +104,6 @@ public sealed class ResourceDownloadService
         }
         catch (OperationCanceledException)
         {
-            // 取消后临时文件没有留存价值，避免下次续传拼出错误内容。
             TryDeleteFile(target);
             TryDeleteFile(target + ".part");
             throw;
@@ -196,7 +186,6 @@ public sealed class ResourceDownloadService
 
             if (!result.Success)
             {
-                // 临时文件与 .part 在失败后都没有价值，留着只会越积越多。
                 if (!PathUtil.IsSamePath(temp, target))
                 {
                     TryDeleteFile(temp);
@@ -217,7 +206,7 @@ public sealed class ResourceDownloadService
         }
         catch (OperationCanceledException)
         {
-            // 取消时同样清掉半成品，避免下次续传把旧数据拼进来。
+            // 取消时清掉半成品，免得续传把旧数据拼进来
             TryDeleteFile(temp);
             TryDeleteFile(temp + ".part");
             throw;
@@ -352,7 +341,6 @@ public sealed class ResourceDownloadService
 
                 try
                 {
-                    // 临时目录通常在系统盘，存档目录可能在别的盘，Directory.Move 跨卷会直接抛 IOException。
                     MoveDirectory(worldRoot, target);
                 }
                 finally
@@ -380,13 +368,11 @@ public sealed class ResourceDownloadService
         }
         finally
         {
-            // 取消时 HttpDownloader 只留下 tempZip.part，两个都要清掉。
             TryDeleteFile(tempZip);
             TryDeleteFile(tempZip + ".part");
         }
     }
 
-    /// <summary>把批量下载进度转成界面统一的安装进度（单文件下载也走同一模型）。</summary>
     private static InstallProgress ToInstallProgress(string stage, DownloadBatchProgress progress) => new()
     {
         Stage = stage,
@@ -399,9 +385,6 @@ public sealed class ResourceDownloadService
         BytesPerSecond = progress.BytesPerSecond,
     };
 
-    /// <summary>
-    /// 在解压目录里找真正的存档根：优先根目录的 level.dat，其次一层子目录里的 level.dat。
-    /// </summary>
     private static string? FindWorldRoot(string directory)
     {
         if (File.Exists(Path.Combine(directory, "level.dat")))
@@ -428,12 +411,10 @@ public sealed class ResourceDownloadService
         return null;
     }
 
-    // 进程内占位：同一个目标路径同一时刻只允许一个下载任务使用，
-    // 否则两个任务会同时写同一个 .part，互相覆盖出损坏文件。
+    // 同一路径同一时刻只许一个任务写，否则两个任务会互相覆盖 .part
     private static readonly object TargetGate = new();
     private static readonly HashSet<string> ReservedTargets = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>占用一个目标路径；该路径已被其他任务占用时返回 false。</summary>
     private static bool TryReserve(string target)
     {
         lock (TargetGate)
@@ -450,10 +431,6 @@ public sealed class ResourceDownloadService
         }
     }
 
-    /// <summary>
-    /// 在进程内为一次下载占用唯一目标路径。同名路径正在下载时返回 null（重复请求直接失败），
-    /// 磁盘上已有同名文件时沿用递增编号的规则。
-    /// </summary>
     private static string? TryReserveUniqueTarget(string directory, string fileName)
     {
         var baseTarget = Path.Combine(directory, fileName);
@@ -490,7 +467,7 @@ public sealed class ResourceDownloadService
         }
     }
 
-    /// <summary>移动目录；不在同一个卷时 Directory.Move 会失败，退化成复制后删除。</summary>
+    // 跨卷时 Directory.Move 会抛，退化成复制再删
     private static void MoveDirectory(string source, string target)
     {
         var sourceRoot = Path.GetPathRoot(Path.GetFullPath(source)) ?? string.Empty;
@@ -508,12 +485,12 @@ public sealed class ResourceDownloadService
         }
         catch
         {
-            // 复制到一半失败时清掉目标目录，避免留下一个半残的存档。
+            // 复制一半失败就清掉目标，别留下半残的存档
             TryDeleteDirectory(target);
             throw;
         }
 
-        // 复制已经成功，源目录删不掉不应反过来判定安装失败（外层还会再清理一次临时目录）。
+        // 源目录删不掉不算安装失败，外层还会再清一次
         TryDeleteDirectory(source);
     }
 

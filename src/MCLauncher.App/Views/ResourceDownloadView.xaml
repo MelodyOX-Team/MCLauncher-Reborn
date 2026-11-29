@@ -27,7 +27,6 @@
             </Setter>
         </Style>
 
-        <!-- 扁平行按钮：版本行、分组标题、前置项目行共用 -->
         <Style x:Key="VersionRowButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -62,7 +61,6 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
-        <!-- 详情页里的版本行 -->
         <DataTemplate x:Key="VersionRowTemplate">
             <Button Style="{StaticResource VersionRowButton}"
                     AutomationProperties.AutomationId="VersionRow"
@@ -96,7 +94,6 @@
             </Button>
         </DataTemplate>
 
-        <!-- 前置项目行 -->
         <DataTemplate x:Key="DependencyRowTemplate">
             <Button Style="{StaticResource VersionRowButton}"
                     Command="{Binding DataContext.OpenDependencyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -142,7 +139,6 @@
             </Button>
         </DataTemplate>
 
-        <!-- 项目分类标签 -->
         <DataTemplate x:Key="CategoryPillTemplate">
             <Border Style="{StaticResource TagPill}">
                 <TextBlock Text="{Binding}" FontSize="10" Foreground="#3F628E"/>
@@ -151,14 +147,63 @@
     </UserControl.Resources>
 
     <Grid Background="#66000000">
-        <!-- ==================== 检索列表 ==================== -->
-        <Border Width="660" MaxHeight="430" Background="White" CornerRadius="8" Padding="16,12"
+
+        <Border MaxHeight="430" Background="White" CornerRadius="8" Padding="16,12"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 BorderBrush="#D8D8D8" BorderThickness="1"
                 MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}"
                 Visibility="{Binding IsSearchMode, Converter={StaticResource BoolToVis}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Width" Value="660"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsFilterPanelVisible}" Value="True">
+                            <Setter Property="Width" Value="880"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <DockPanel>
-                <!-- 标题 -->
+
+                <Border DockPanel.Dock="Left" Width="184" Margin="0,0,12,0"
+                        Background="#F7F8FA" CornerRadius="6" Padding="10,8"
+                        Visibility="{Binding IsFilterPanelVisible, Converter={StaticResource BoolToVis}}">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="筛选" FontSize="12" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                            <Button HorizontalAlignment="Right" Content="清空" FontSize="11"
+                                    Foreground="#3F628E" Background="Transparent" BorderThickness="0"
+                                    Cursor="Hand" Padding="2,0"
+                                    Command="{Binding ClearFiltersCommand}"/>
+                        </Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding FilterSections}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Text="{Binding Header}" FontSize="11"
+                                                       FontWeight="SemiBold" Foreground="#5A5A5A"
+                                                       Margin="2,0,0,4"/>
+                                            <ItemsControl ItemsSource="{Binding Options}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Label}"
+                                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  ToolTip="{Binding Label}"
+                                                                  FontSize="11.5" Margin="0,2,0,2"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+
                 <Grid DockPanel.Dock="Top">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"/>
@@ -167,12 +212,18 @@
                         <TextBlock Text="{Binding PageText}" FontSize="11" Foreground="#7A7A7A"
                                    Margin="10,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <Button HorizontalAlignment="Right" Style="{StaticResource SkinButton}"
-                            Command="{Binding CloseCommand}" Content="关闭"
-                            Width="66" Height="26" FontSize="12"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource SkinButton}" Content="{Binding FilterButtonText}"
+                                Command="{Binding ToggleFilterPanelCommand}"
+                                Width="72" Height="26" FontSize="12" Margin="0,0,6,0"
+                                ToolTip="按分类、环境、功能等详细筛选"
+                                Visibility="{Binding IsFilterAvailable, Converter={StaticResource BoolToVis}}"/>
+                        <Button Style="{StaticResource SkinButton}"
+                                Command="{Binding CloseCommand}" Content="关闭"
+                                Width="66" Height="26" FontSize="12"/>
+                    </StackPanel>
                 </Grid>
 
-                <!-- 筛选 -->
                 <Grid DockPanel.Dock="Top" Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -211,7 +262,6 @@
                             Width="66" Height="26" FontSize="12" Margin="8,0,0,0"/>
                 </Grid>
 
-                <!-- 底部：进度 / 翻页 / 状态 -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                     <ProgressBar Height="5" Minimum="0" Maximum="1" Margin="0,0,0,6"
                                  Value="{Binding DownloadProgress, Mode=OneWay}"
@@ -239,7 +289,6 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- 结果列表 -->
                 <Border Margin="0,10,0,0" BorderBrush="#E2E6EC" BorderThickness="1" Background="White">
                     <ListBox ItemsSource="{Binding Results}"
                              Background="Transparent" BorderThickness="0"
@@ -326,13 +375,12 @@
             </DockPanel>
         </Border>
 
-        <!-- ==================== 项目详情 ==================== -->
         <Border Width="660" MaxHeight="430" Background="White" CornerRadius="8" Padding="16,12"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 BorderBrush="#D8D8D8" BorderThickness="1"
                 Visibility="{Binding IsDetailMode, Converter={StaticResource BoolToVis}}">
             <DockPanel>
-                <!-- 顶栏 -->
+
                 <Grid DockPanel.Dock="Top">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource SkinButton}" Content="← 返回" Width="72" Height="26"
@@ -346,7 +394,6 @@
                             Width="66" Height="26" FontSize="12"/>
                 </Grid>
 
-                <!-- 项目信息卡 -->
                 <Border DockPanel.Dock="Top" Background="#F7F8FA" CornerRadius="6"
                         Padding="10,8" Margin="0,10,0,0">
                     <Grid>
@@ -400,16 +447,14 @@
                     </Grid>
                 </Border>
 
-                <!-- 底部状态 -->
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding DetailStatusText}" FontSize="11"
                            Foreground="#5A5A5A" Margin="0,8,0,0"
                            TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailStatusText}"/>
 
-                <!-- 版本列表 -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0"
                               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
-                        <!-- 推荐版本 -->
+
                         <StackPanel Visibility="{Binding HasRecommended, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding RecommendedHeader}" FontSize="11" FontWeight="SemiBold"
                                        Foreground="#5A5A5A" Margin="2,0,0,3"/>
@@ -419,7 +464,6 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- 按 Minecraft 版本分组 -->
                         <ItemsControl ItemsSource="{Binding VersionGroups}" Margin="0,8,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -453,7 +497,6 @@
             </DockPanel>
         </Border>
 
-        <!-- ==================== 版本下载 / 前置提示 ==================== -->
         <Grid Background="#66000000"
               Visibility="{Binding IsVersionDialogOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="520" MaxHeight="420" Background="White" CornerRadius="8" Padding="16,14"
@@ -484,7 +527,6 @@
                                    Visibility="{Binding IsModpackMode, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
 
-                    <!-- 底部：进度、状态与操作 -->
                     <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                         <ProgressBar Height="5" Minimum="0" Maximum="1" Margin="0,0,0,6"
                                      Value="{Binding DownloadProgress, Mode=OneWay}"
@@ -510,7 +552,6 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- 前置内容 -->
                     <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="220" Margin="0,10,0,0"
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
@@ -544,7 +585,6 @@
             </Border>
         </Grid>
 
-        <!-- ==================== 文件名 ==================== -->
         <Grid Background="#66000000"
               Visibility="{Binding IsFileNameDialogOpen, Converter={StaticResource BoolToVis}}">
             <Border Width="380" Background="White" CornerRadius="8" Padding="18,16"
@@ -567,6 +607,66 @@
                                 Command="{Binding CancelFileNameCommand}"/>
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid Background="#66000000"
+              Visibility="{Binding IsDependencyPromptOpen, Converter={StaticResource BoolToVis}}">
+            <Border Width="520" MaxHeight="420" Background="White" CornerRadius="8" Padding="16,14"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    BorderBrush="#D8D8D8" BorderThickness="1">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="缺少前置模组" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding DependencyPromptText}" FontSize="11.5"
+                                   Foreground="#5A5A5A" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                        <ProgressBar Height="5" Minimum="0" Maximum="1" Margin="0,0,0,6"
+                                     Value="{Binding DependencyProgress, Mode=OneWay}"
+                                     Visibility="{Binding IsDependencyInstalling, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="{Binding DependencyStatus}" FontSize="11" Foreground="#5A5A5A"
+                                   TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Visibility="{Binding HasDependencyStatus, Converter={StaticResource BoolToVis}}"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Style="{StaticResource SkinButton}" Content="安装所选"
+                                    Width="92" Height="28" FontSize="12"
+                                    Command="{Binding InstallMissingDependenciesCommand}"/>
+                            <Button Content="暂不安装" Width="86" Height="28" FontSize="12"
+                                    Margin="8,0,0,0"
+                                    Command="{Binding SkipDependencyPromptCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SkinButton}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDependencyInstalling}" Value="True">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="230" Margin="0,10,0,0"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding MissingDependencies}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,3,0,3">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding DetailText}" FontSize="10.5"
+                                                       Foreground="#7A7A7A" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
         </Grid>
     </Grid>

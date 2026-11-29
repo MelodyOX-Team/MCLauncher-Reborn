@@ -5,12 +5,8 @@ using System.Windows.Media.Imaging;
 
 namespace MCLauncher.App;
 
-/// <summary>
-/// 皮肤纹理的解码、模型判定与披风缩略图裁剪；角色本体由 3D 预览控件绘制。
-/// </summary>
 public static class SkinPreviewRenderer
 {
-    /// <summary>把 PNG 字节解码成可跨线程使用的纹理。</summary>
     public static BitmapSource? LoadTexture(byte[] data)
     {
         try
@@ -34,11 +30,9 @@ public static class SkinPreviewRenderer
         }
     }
 
-    /// <summary>皮肤必须是 64×64 或旧版 64×32。</summary>
     public static bool IsValidSkinSize(BitmapSource texture) =>
         texture.PixelWidth == 64 && texture.PixelHeight is 64 or 32;
 
-    /// <summary>标准判定：64×64 皮肤 (54,20) 透明即为纤细模型。</summary>
     public static bool DetectSlim(BitmapSource texture)
     {
         if (texture.PixelWidth < 64 || texture.PixelHeight < 64)
@@ -52,7 +46,6 @@ public static class SkinPreviewRenderer
         return pixel[3] == 0;
     }
 
-    /// <summary>披风背面：纹理里的 (1,1) 10×16 区域。</summary>
     public static BitmapSource? DrawCape(BitmapSource texture, int width, int height)
     {
         if (texture.PixelWidth < 12 || texture.PixelHeight < 18 || width <= 0 || height <= 0)

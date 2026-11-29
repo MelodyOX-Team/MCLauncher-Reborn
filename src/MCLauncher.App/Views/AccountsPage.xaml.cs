@@ -12,7 +12,6 @@ public partial class AccountsPage : UserControl
         InitializeComponent();
     }
 
-    /// <summary>双击整行把该账号设为当前账号。</summary>
     private void OnAccountRowDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is ListViewItem { DataContext: AccountItem item } &&
@@ -20,12 +19,11 @@ public partial class AccountsPage : UserControl
         {
             e.Handled = true;
 
-            // 设当前账号会重建列表，等这次双击事件结束后再执行。
+            // 设当前账号会重建列表，等这次双击事件结束再执行。
             Dispatcher.BeginInvoke(() => viewModel.SetCurrent(item));
         }
     }
 
-    /// <summary>换肤：文件选择框放在代码后置，选完交给 ViewModel 上传。</summary>
     private async void OnChangeSkinClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not AccountsViewModel viewModel)
@@ -46,7 +44,7 @@ public partial class AccountsPage : UserControl
         }
     }
 
-    /// <summary>外置登录：密码从 PasswordBox 直接取，不经过数据绑定。</summary>
+    // PasswordBox 不能绑定，密码直接取。
     private async void OnExternalLoginClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not AccountsViewModel viewModel)
