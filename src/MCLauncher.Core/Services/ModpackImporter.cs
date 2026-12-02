@@ -86,6 +86,8 @@ public sealed class ModpackImportResult
 
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 
+    public IReadOnlyList<DownloadFailure> Failures { get; init; } = Array.Empty<DownloadFailure>();
+
     public string? RequiredGameVersion { get; init; }
 
     public string? RequiredLoader { get; init; }
@@ -237,6 +239,7 @@ public sealed partial class ModpackImporter
                     ?? throw new InvalidDataException("modrinth.index.json 解析失败");
 
         var warnings = new List<string>();
+        var failures = new List<DownloadFailure>();
         var downloaded = 0;
         var skipped = 0;
         var failed = 0;
@@ -269,9 +272,11 @@ public sealed partial class ModpackImporter
             failed += result.Failed;
             success &= result.Success;
             warnings.AddRange(result.Warnings);
+            failures.AddRange(result.Failures);
         }
 
-        var overwritten = ExtractOverrides(request, "overrides") + ExtractOverrides(request, "client-overrides");
+        var overwritten = ExtractOverrides(request, "overrides", progress)
+                          + ExtractOverrides(request, "client-overrides", progress);
 
         return new ModpackImportResult
         {
@@ -282,6 +287,7 @@ public sealed partial class ModpackImporter
             Failed = failed,
             Error = failed > 0 ? $"{failed} 个整合包文件下载失败" : null,
             Warnings = warnings,
+            Failures = failures,
             RequiredGameVersion = index.Dependencies?.GetValueOrDefault("minecraft"),
             RequiredLoader = BuildLoaderText(index.Dependencies),
         };
@@ -303,6 +309,7 @@ public sealed partial class ModpackImporter
                    ?? throw new InvalidDataException("packmeta 解析失败");
 
         var warnings = new List<string>();
+        var failures = new List<DownloadFailure>();
         var downloaded = 0;
         var skipped = 0;
         var failed = 0;
@@ -355,9 +362,11 @@ public sealed partial class ModpackImporter
             failed += result.Failed;
             success &= result.Success;
             warnings.AddRange(result.Warnings);
+            failures.AddRange(result.Failures);
         }
 
-        var overwritten = ExtractOverrides(request, "overrides") + ExtractOverrides(request, "minecraft");
+        var overwritten = ExtractOverrides(request, "overrides", progress)
+                          + ExtractOverrides(request, "minecraft", progress);
 
         return new ModpackImportResult
         {
@@ -368,6 +377,7 @@ public sealed partial class ModpackImporter
             Failed = failed,
             Error = failed > 0 ? $"{failed} 个整合包文件下载失败" : null,
             Warnings = warnings,
+            Failures = failures,
             RequiredGameVersion = meta.LaunchInfo?.Version,
             RequiredLoader = meta.LaunchInfo?.LoaderType is { Length: > 0 } loader
                 ? $"{loader} {meta.LaunchInfo.LoaderVersion}"
@@ -419,9 +429,9 @@ public sealed partial class ModpackImporter
         }
 
         // MultiMC 把内容放在 minecraft/ 或 .minecraft/ 下
-        var overwritten = ExtractOverrides(request, "minecraft")
-                          + ExtractOverrides(request, ".minecraft")
-                          + ExtractOverrides(request, "overrides");
+        var overwritten = ExtractOverrides(request, "minecraft", progress)
+                          + ExtractOverrides(request, ".minecraft", progress)
+                          + ExtractOverrides(request, "overrides", progress);
 
         progress?.Report(new InstallProgress { Stage = "铺开覆盖文件", Completed = 1, Total = 1 });
 
@@ -465,6 +475,7 @@ public sealed partial class ModpackImporter
         var files = manifest.Files ?? new List<CurseForgeFile>();
         var planSlots = new (string Path, string Url, string? Sha1, long Size)?[files.Count];
         var warnings = new List<string>();
+        var failures = new List<DownloadFailure>();
 
         // 同一项目的多个文件共用一次 classId 查询
         var classIdCache = new ConcurrentDictionary<int, int>();
@@ -493,10 +504,15 @@ public sealed partial class ModpackImporter
 
                 if (resolved is null)
                 {
+                    var message = $"无法解析 CurseForge 文件（projectID={file.ProjectId}, fileID={file.FileId}）";
+
                     lock (warnings)
                     {
-                        warnings.Add(
-                            $"无法解析 CurseForge 文件（projectID={file.ProjectId}, fileID={file.FileId}）");
+                        warnings.Add(message);
+                        failures.Add(new DownloadFailure(
+                            $"projectID={file.ProjectId} fileID={file.FileId}",
+                            string.Empty,
+                            message));
                     }
                 }
                 else
@@ -522,8 +538,9 @@ public sealed partial class ModpackImporter
             ? await DownloadPlannedFilesAsync(request, plan, progress, ct).ConfigureAwait(false)
             : new ModpackImportResult { Success = true };
 
-        var overwritten = ExtractOverrides(request, manifest.Overrides ?? "overrides");
+        var overwritten = ExtractOverrides(request, manifest.Overrides ?? "overrides", progress);
         warnings.AddRange(result.Warnings);
+        failures.AddRange(result.Failures);
 
         return new ModpackImportResult
         {
@@ -534,6 +551,7 @@ public sealed partial class ModpackImporter
             Failed = result.Failed,
             Error = result.Failed > 0 ? $"{result.Failed} 个整合包文件下载失败" : null,
             Warnings = warnings,
+            Failures = failures,
             RequiredGameVersion = manifest.Minecraft?.Version,
             RequiredLoader = manifest.Minecraft?.ModLoaders?.FirstOrDefault()?.Id,
         };
@@ -710,16 +728,27 @@ public sealed partial class ModpackImporter
                 ? $"{result.Failed} 个整合包文件下载失败：" + string.Join("；", result.Failures.Take(3).Select(f => f.Name))
                 : null,
             Warnings = warnings,
+            Failures = result.Failures,
         };
     }
 
-    private int ExtractOverrides(ModpackImportRequest request, string prefix)
+    // 覆盖文件动辄上万条，必须只打开一次 zip 并按前缀单次遍历；
+    // 逐个文件重新打开压缩包再线性查找是 O(n²)，大的整合包会像卡死一样。
+    private int ExtractOverrides(
+        ModpackImportRequest request,
+        string prefix,
+        IProgress<InstallProgress>? progress = null)
     {
         var normalized = prefix.Replace('\\', '/').TrimEnd('/') + "/";
-        var entries = ArchiveUtil.ListEntries(request.ArchivePath)
-            .Select(e => e.Replace('\\', '/').TrimStart('/'))
-            .Where(e => e.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
-            .Where(e => !e.EndsWith('/'))
+
+        using var archive = ZipFile.OpenRead(request.ArchivePath);
+
+        var entries = archive.Entries
+            .Where(entry => !string.IsNullOrEmpty(entry.Name) && !entry.FullName.EndsWith('/'))
+            .Select(entry => (
+                Entry: entry,
+                Name: entry.FullName.Replace('\\', '/').TrimStart('/')))
+            .Where(item => item.Name.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         if (entries.Count == 0)
@@ -727,10 +756,17 @@ public sealed partial class ModpackImporter
             return 0;
         }
 
+        var total = entries.Count;
         var count = 0;
-        foreach (var entry in entries)
+
+        foreach (var (entry, name) in entries)
         {
-            var relative = entry[normalized.Length..];
+            var relative = name[normalized.Length..];
+            if (relative.Length == 0)
+            {
+                continue;
+            }
+
             var target = Path.Combine(request.InstanceDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
 
             if (!PathUtil.IsParentOf(request.InstanceDirectory, target))
@@ -738,11 +774,28 @@ public sealed partial class ModpackImporter
                 continue;
             }
 
-            if (ArchiveUtil.ExtractEntryTo(request.ArchivePath, entry, target, overwrite: true))
+            PathUtil.EnsureParentDirectory(target);
+            entry.ExtractToFile(target, overwrite: true);
+
+            count++;
+
+            if (count % 200 == 0)
             {
-                count++;
+                progress?.Report(new InstallProgress
+                {
+                    Stage = "解压覆盖文件",
+                    Completed = count,
+                    Total = total,
+                });
             }
         }
+
+        progress?.Report(new InstallProgress
+        {
+            Stage = "解压覆盖文件",
+            Completed = total,
+            Total = total,
+        });
 
         return count;
     }

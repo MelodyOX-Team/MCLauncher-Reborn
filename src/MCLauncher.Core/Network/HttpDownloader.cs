@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using MCLauncher.Core.Abstractions;
 using MCLauncher.Core.Utils;
+using Microsoft.Win32.SafeHandles;
 
 namespace MCLauncher.Core.Network;
 
@@ -21,6 +22,9 @@ public sealed class HttpDownloader : IDisposable
     private static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MirrorMinInterval = TimeSpan.FromMilliseconds(100);
+
+    // 分片太小会把文件切得过碎，单个文件最多按 1 MiB 一段拆连接
+    private const long MinSegmentSize = 1024 * 1024;
 
     // 别在 UA 里带站点链接：BMCLAPI 的 WAF 会把带链接的 UA 当爬虫回 403。
     public const string UserAgent = "MCLauncher-Reborn/6.0";
@@ -285,7 +289,8 @@ public sealed class HttpDownloader : IDisposable
         string targetPath,
         FileChecker checker,
         IProgress<DownloadProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int maxConnections = 1)
     {
         if (checker.Check(targetPath))
         {
@@ -299,6 +304,38 @@ public sealed class HttpDownloader : IDisposable
 
         foreach (var candidate in candidates)
         {
+            // 有空闲连接时先尝试把同一个文件切成多段并行下载
+            if (maxConnections > 1)
+            {
+                attempts++;
+                try
+                {
+                    if (await TryDownloadSegmentedAsync(
+                            candidate, targetPath, checker, maxConnections, progress, ct)
+                        .ConfigureAwait(false))
+                    {
+                        _log.Trace(
+                            $"分片下载成功（{candidate.SourceName}，{maxConnections} 连接）：{targetPath}");
+                        return new DownloadOutcome(true, false, attempts, candidate.SourceName, null);
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (RangeUnsupportedException)
+                {
+                    _log.Info(
+                        $"{candidate.SourceName} 不支持分片下载，改用单连接：{Path.GetFileName(targetPath)}");
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    _log.Warn(
+                        $"分片下载失败（{candidate.SourceName}，文件 {Path.GetFileName(targetPath)}）：{ex.Message}");
+                }
+            }
+
             using var gate = await EnterHostAsync(candidate.Url, ct).ConfigureAwait(false);
 
             for (var attempt = 1; attempt <= MaxAttemptsPerCandidate; attempt++)
@@ -337,6 +374,248 @@ public sealed class HttpDownloader : IDisposable
         }
 
         return DownloadOutcome.Failed(attempts, lastError?.Message ?? "无可用候选源");
+    }
+
+    // 探测服务器是否支持 Range，并拿到远端文件总长度。
+    private async Task<long?> ProbeRangeAsync(
+        DownloadCandidate candidate,
+        FileChecker checker,
+        CancellationToken ct)
+    {
+        using var gate = await EnterHostAsync(candidate.Url, ct).ConfigureAwait(false);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Url);
+        request.Headers.Range = new RangeHeaderValue(0, 0);
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(HeaderTimeout);
+
+        using var response = await _http
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+            .ConfigureAwait(false);
+
+        // 回 200 说明服务器忽略了 Range，分片下载没法做。
+        if (response.StatusCode != HttpStatusCode.PartialContent)
+        {
+            return null;
+        }
+
+        InspectBmclapiHashHint(response, checker);
+        return response.Content.Headers.ContentRange?.Length;
+    }
+
+    // 把文件切成 maxConnections 段，每段一个连接并行写同一个 .part。
+    // 返回 false 表示这个源/文件不适合分片，交给单连接流程处理。
+    private async Task<bool> TryDownloadSegmentedAsync(
+        DownloadCandidate candidate,
+        string targetPath,
+        FileChecker checker,
+        int maxConnections,
+        IProgress<DownloadProgress>? progress,
+        CancellationToken ct)
+    {
+        // 已知文件太小时分片只会增加请求数
+        if (checker.Size >= 0 && checker.Size < MinSegmentSize * 2)
+        {
+            return false;
+        }
+
+        var total = await ProbeRangeAsync(candidate, checker, ct).ConfigureAwait(false);
+        if (total is not > 0)
+        {
+            return false;
+        }
+
+        if (checker.Size >= 0 && checker.Size != total.Value)
+        {
+            return false;
+        }
+
+        var segmentCount = (int)Math.Min(
+            maxConnections,
+            Math.Max(1L, (total.Value + MinSegmentSize - 1) / MinSegmentSize));
+
+        if (segmentCount < 2)
+        {
+            return false;
+        }
+
+        var partPath = targetPath + ".part";
+        PathUtil.EnsureParentDirectory(targetPath);
+
+        // 分片下载不支持沿用旧的单流分片，直接重建
+        TryDelete(partPath);
+
+        try
+        {
+            using (var handle = File.OpenHandle(
+                       partPath, FileMode.Create, FileAccess.Write, FileShare.Read, FileOptions.Asynchronous))
+            {
+                RandomAccess.SetLength(handle, total.Value);
+
+                var reporter = new SegmentProgressReporter(progress, total.Value);
+                var tasks = new Task[segmentCount];
+                var baseLength = total.Value / segmentCount;
+                var remainder = total.Value % segmentCount;
+                long start = 0;
+
+                for (var index = 0; index < segmentCount; index++)
+                {
+                    var length = baseLength + (index < remainder ? 1 : 0);
+                    var segmentStart = start;
+                    var segmentEnd = start + length - 1;
+                    start += length;
+
+                    tasks[index] = DownloadSegmentAsync(candidate, handle, segmentStart, segmentEnd, reporter, ct);
+                }
+
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+                reporter.Finish();
+            }
+
+            var actualLength = new FileInfo(partPath).Length;
+            if (actualLength != total.Value)
+            {
+                throw new InvalidDataException($"下载不完整：期望 {total.Value} 字节，实际 {actualLength} 字节");
+            }
+
+            if (!checker.Check(partPath))
+            {
+                throw new InvalidDataException($"校验不通过：期望 {checker}，实际 {GetLengthText(partPath)}");
+            }
+
+            File.Move(partPath, targetPath, overwrite: true);
+            progress?.Report(new DownloadProgress(total.Value, total.Value));
+            return true;
+        }
+        catch
+        {
+            TryDelete(partPath);
+            throw;
+        }
+    }
+
+    private async Task DownloadSegmentAsync(
+        DownloadCandidate candidate,
+        SafeFileHandle handle,
+        long start,
+        long end,
+        SegmentProgressReporter reporter,
+        CancellationToken ct)
+    {
+        // 每个分片单独占一个主机连接名额
+        using var gate = await EnterHostAsync(candidate.Url, ct).ConfigureAwait(false);
+
+        var offset = start;
+        Exception? lastError = null;
+
+        for (var attempt = 1; attempt <= MaxAttemptsPerCandidate; attempt++)
+        {
+            try
+            {
+                offset = await DownloadSegmentAttemptAsync(candidate, handle, offset, end, reporter, ct)
+                    .ConfigureAwait(false);
+
+                if (offset == end + 1)
+                {
+                    return;
+                }
+
+                throw new InvalidDataException($"分片下载不完整：期望到 {end}，实际停在 {offset - 1}");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (RangeUnsupportedException)
+            {
+                throw;
+            }
+            catch (HttpRequestException ex) when (IsPermanentClientError(ex))
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                if (attempt < MaxAttemptsPerCandidate)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(300 * attempt), ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        throw lastError ?? new HttpRequestException("分片下载失败");
+    }
+
+    private async Task<long> DownloadSegmentAttemptAsync(
+        DownloadCandidate candidate,
+        SafeFileHandle handle,
+        long offset,
+        long end,
+        SegmentProgressReporter reporter,
+        CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Url);
+        request.Headers.Range = new RangeHeaderValue(offset, end);
+
+        HttpResponseMessage response;
+        using (var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            headerCts.CancelAfter(HeaderTimeout);
+            response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, headerCts.Token)
+                .ConfigureAwait(false);
+        }
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                throw new RangeUnsupportedException();
+            }
+
+            if (response.StatusCode != HttpStatusCode.PartialContent)
+            {
+                throw new HttpRequestException(
+                    $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+            }
+
+            var range = response.Content.Headers.ContentRange;
+            if (range?.From is { } actualStart && actualStart != offset)
+            {
+                throw new InvalidDataException($"分片起点不一致：期望 {offset}，响应 {actualStart}");
+            }
+
+            var position = offset;
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+
+            try
+            {
+                while (position <= end)
+                {
+                    var want = (int)Math.Min(BufferSize, end - position + 1);
+                    var read = await ReadWithTimeoutAsync(stream, buffer.AsMemory(0, want), ct)
+                        .ConfigureAwait(false);
+                    if (read <= 0)
+                    {
+                        break;
+                    }
+
+                    await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), position, ct)
+                        .ConfigureAwait(false);
+                    position += read;
+                    reporter.Add(read);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+
+            return position;
+        }
     }
 
     private async Task DownloadFromCandidateAsync(
@@ -466,7 +745,8 @@ public sealed class HttpDownloader : IDisposable
 
             while (true)
             {
-                var read = await ReadWithTimeoutAsync(source, buffer, ct).ConfigureAwait(false);
+                var read = await ReadWithTimeoutAsync(source, buffer.AsMemory(0, BufferSize), ct)
+                    .ConfigureAwait(false);
                 if (read <= 0)
                 {
                     break;
@@ -493,14 +773,17 @@ public sealed class HttpDownloader : IDisposable
         }
     }
 
-    private static async ValueTask<int> ReadWithTimeoutAsync(Stream stream, byte[] buffer, CancellationToken ct)
+    private static async ValueTask<int> ReadWithTimeoutAsync(
+        Stream stream,
+        Memory<byte> buffer,
+        CancellationToken ct)
     {
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         readCts.CancelAfter(ReadTimeout);
 
         try
         {
-            return await stream.ReadAsync(buffer.AsMemory(0, BufferSize), readCts.Token).ConfigureAwait(false);
+            return await stream.ReadAsync(buffer, readCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -605,6 +888,59 @@ public sealed class HttpDownloader : IDisposable
 
         _disposed = true;
         _http.Dispose();
+    }
+
+    // 多个分片并发写入时汇总进度，节流规则和单连接保持一致。
+    private sealed class SegmentProgressReporter
+    {
+        private readonly IProgress<DownloadProgress>? _progress;
+        private readonly long _total;
+        private readonly object _gate = new();
+        private long _received;
+        private long _reported;
+        private long _lastTicks;
+
+        public SegmentProgressReporter(IProgress<DownloadProgress>? progress, long total)
+        {
+            _progress = progress;
+            _total = total;
+            _lastTicks = Stopwatch.GetTimestamp();
+        }
+
+        public void Add(int bytes)
+        {
+            var received = Interlocked.Add(ref _received, bytes);
+            if (_progress is null)
+            {
+                return;
+            }
+
+            var now = Stopwatch.GetTimestamp();
+            lock (_gate)
+            {
+                if (received - _reported < ProgressByteStep
+                    && Stopwatch.GetElapsedTime(_lastTicks, now) < ProgressInterval)
+                {
+                    return;
+                }
+
+                _reported = received;
+                _lastTicks = now;
+
+                // 在锁内上报，避免并发分片把较小的进度值后报出去
+                _progress.Report(new DownloadProgress(received, _total));
+            }
+        }
+
+        public void Finish() => _progress?.Report(new DownloadProgress(_total, _total));
+    }
+
+    private sealed class RangeUnsupportedException : Exception
+    {
+        public RangeUnsupportedException()
+            : base("服务器忽略了 Range 请求，无法分片下载")
+        {
+        }
     }
 
     private sealed class HostGate

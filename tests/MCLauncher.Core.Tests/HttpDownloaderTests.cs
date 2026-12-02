@@ -251,6 +251,63 @@ public sealed class HttpDownloaderTests
     }
 
     [Fact]
+    public async Task 空闲连接会把同一个文件切成多段下载()
+    {
+        using var temp = new TempDirectory();
+        var content = new string('x', 3 * 1024 * 1024);
+        var handler = new FakeHttpHandler(content);
+        using var downloader = new HttpDownloader(new TestLog(), handler);
+
+        var target = temp.File("segmented.bin");
+        var checker = FileChecker.Of(HashUtil.Sha1OfString(content), Encoding.UTF8.GetByteCount(content));
+
+        var outcome = await downloader.DownloadAsync(
+            Candidates(Url), target, checker, maxConnections: 4);
+
+        Assert.True(outcome.Success, outcome.Error);
+        Assert.Equal(content, File.ReadAllText(target));
+        Assert.False(File.Exists(target + ".part"));
+
+        // 1 次探测 + 3 个分片请求
+        Assert.True(
+            handler.RangeHeaders.Count(header => header is not null) >= 4,
+            "应该发出探测和多个分片 Range 请求");
+        Assert.Contains(handler.RangeHeaders, header => header == "bytes=0-0");
+    }
+
+    [Fact]
+    public async Task 文件数少于线程数时优先把空闲线程分给最大的文件()
+    {
+        using var temp = new TempDirectory();
+        var handler = new FakeHttpHandler(Content, failFirstRequests: 10000);
+        var log = new TestLog();
+        using var downloader = new HttpDownloader(log, handler);
+        var batch = new DownloadBatch(downloader, log);
+
+        var requests = new[]
+        {
+            new DownloadRequest
+            {
+                Name = "small.bin",
+                Candidates = Candidates(Url),
+                TargetPath = temp.File("small.bin"),
+                Checker = FileChecker.OfSize(10),
+            },
+            new DownloadRequest
+            {
+                Name = "large.bin",
+                Candidates = Candidates(Url),
+                TargetPath = temp.File("large.bin"),
+                Checker = FileChecker.OfSize(100 * 1024 * 1024),
+            },
+        };
+
+        await batch.RunAsync(requests, maxParallel: 4);
+
+        Assert.True(log.Contains("large.bin×3"), "最大的文件应分到更多连接");
+    }
+
+    [Fact]
     public async Task 批量下载中可选文件失败不算整批失败()
     {
         using var temp = new TempDirectory();

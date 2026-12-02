@@ -257,7 +257,42 @@ public sealed class VersionsViewModel : ViewModelBase
 
     // 整合包并行安装：原版 / 加载器 / 整合包内容各自维护独立进度。
     private bool _isParallelModpackInstall;
+    private bool _acceptModpackProgress;
+    private readonly ObservableCollection<string> _modpackFailures = new();
+    private ModpackInstallState? _pendingModpackState;
     private bool _suppressStackChanged;
+
+    // 安装中途失败时保留现场，用来「重试失败项」而不是重新建一个实例。
+    private sealed class ModpackInstallState
+    {
+        public required string ArchivePath { get; init; }
+
+        public required string InstanceId { get; init; }
+
+        public required string InstanceDirectory { get; init; }
+
+        public required GameVersionJson BaseVersion { get; init; }
+
+        public required InstallOptions Options { get; init; }
+
+        public required ModLoaderKind? LoaderKind { get; init; }
+
+        public required string? LoaderVersion { get; init; }
+
+        public required string LoaderLabel { get; init; }
+
+        public GameVersionJson? LoaderProfile { get; set; }
+
+        public bool GameDone { get; set; }
+
+        public bool LoaderDone { get; set; }
+
+        public bool ImportDone { get; set; }
+
+        public bool InstanceCreated { get; set; }
+
+        public ModpackImportResult? Import { get; set; }
+    }
 
     public VersionsViewModel(
         LauncherStack stack,
@@ -717,9 +752,20 @@ public sealed class VersionsViewModel : ViewModelBase
             if (SetProperty(ref _isModpackInstalling, value))
             {
                 _installModpackCommand.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(IsModpackInstanceNameReadOnly));
             }
         }
     }
+
+    public ObservableCollection<string> ModpackFailures => _modpackFailures;
+
+    public bool HasModpackFailures => _modpackFailures.Count > 0;
+
+    public bool IsModpackInstanceNameReadOnly => IsModpackInstalling || _pendingModpackState is not null;
+
+    public string ModpackPrimaryText => _pendingModpackState is null ? "安装" : "重试失败项";
+
+    public string ModpackCancelText => HasModpackFailures ? "忽略" : "取消";
 
     public double ModpackProgress
     {
@@ -1770,6 +1816,12 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private async Task InstallModpackAsync()
     {
+        if (_pendingModpackState is { } pending)
+        {
+            await RetryModpackAsync(pending);
+            return;
+        }
+
         var info = _modpackInfo;
         var archivePath = _modpackPath;
 
@@ -1785,9 +1837,13 @@ public sealed class VersionsViewModel : ViewModelBase
         }
 
         IsModpackInstalling = true;
+        _acceptModpackProgress = true;
         ModpackProgress = 0;
         _modpackRows.Clear();
+        SetModpackFailures(Array.Empty<string>());
         ModpackStatus = "准备安装…";
+
+        string? instanceId = null;
 
         try
         {
@@ -1798,195 +1854,412 @@ public sealed class VersionsViewModel : ViewModelBase
             }
 
             var fallback = string.IsNullOrWhiteSpace(ModpackInstanceName) ? ModpackTitle : ModpackInstanceName.Trim();
-            var instanceId = _stack.Instances.CreateUniqueInstanceId(_stack.GameRoot, ModpackInstanceName, fallback);
+            instanceId = _stack.Instances.CreateUniqueInstanceId(_stack.GameRoot, ModpackInstanceName, fallback);
             var options = _stack.BuildInstallOptions();
             var instanceDirectory = VersionRepository.VersionDirectory(_stack.GameRoot, instanceId);
 
             var baseVersion = await _stack.GetBaseVersionJsonAsync(info.GameVersion!);
 
-            GameVersionJson? loaderProfile = null;
-            string? loaderText = null;
-            ModpackImportResult? import = null;
+            var state = new ModpackInstallState
+            {
+                ArchivePath = archivePath,
+                InstanceId = instanceId,
+                InstanceDirectory = instanceDirectory,
+                BaseVersion = baseVersion,
+                Options = options,
+                LoaderKind = loader?.Kind,
+                LoaderVersion = loader?.Version,
+                LoaderLabel = loader is null
+                    ? "模组加载器"
+                    : $"{ModLoaderService.DisplayName(loader.Value.Kind)} {loader.Value.Version}".Trim(),
+            };
 
-            // 三路并行：原版、加载器、整合包内容互不等待；三路都完成后再合并版本 JSON。
+            // 三路并行：原版、加载器、整合包内容互不等待；单路失败只记录，不再取消其他两路。
             ResetParallelProgress(loader is not null);
             ModpackStatus = "并行安装：原版、加载器与整合包内容同时开始…";
 
-            using var cts = new CancellationTokenSource();
-            Exception? firstError = null;
+            var failures = await RunModpackPipelineAsync(state, firstAttempt: true, CancellationToken.None);
+            _acceptModpackProgress = false;
 
-            async Task RunGuardedAsync(Func<Task> action)
+            if (state.InstanceCreated)
             {
-                try
-                {
-                    await action().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // 任意一路失败就取消另外两路，别白等大文件下载。
-                    Interlocked.CompareExchange(ref firstError, ex, null);
-                    cts.Cancel();
-                    throw;
-                }
+                FinalizeModpackInstance(state);
             }
 
-            try
+            if (failures.Count == 0)
             {
-                // 1) 原版先铺客户端 jar、依赖库和资源，Forge 处理器后面可以直接复用。
-                var vanillaTask = RunGuardedAsync(async () =>
-                {
-                    var report = await _stack.Installer.InstallInstanceAsync(
-                        _stack.GameRoot, instanceId, baseVersion, null, options,
-                        new Progress<InstallProgress>(ReportInstallPhase), cts.Token).ConfigureAwait(false);
+                var import = state.Import;
+                ModpackProgress = 1;
+                ModpackStatus = $"已安装整合包实例 {state.InstanceId}："
+                                + $"下载 {import?.Downloaded ?? 0} 个，覆盖 {import?.Overwritten ?? 0} 个。";
 
-                    if (!report.Success)
-                    {
-                        throw new InvalidOperationException($"原版文件安装失败：{report.Failed} 个文件未能下载");
-                    }
-                });
-
-                // 2) Fabric / Quilt 只取 profile JSON；Forge / NeoForge 要下载安装器并跑处理器。
-                //    处理器用 .mclauncher 里的临时客户端 jar，免得和原版安装同时写同一个文件。
-                var loaderTask = RunGuardedAsync(async () =>
-                {
-                    if (loader is not { } parsed)
-                    {
-                        return;
-                    }
-
-                    var loaderVersion = parsed.Version;
-                    if (string.IsNullOrWhiteSpace(loaderVersion))
-                    {
-                        var versions = await _stack.ModLoaders
-                            .ListLoaderVersionsAsync(parsed.Kind, info.GameVersion!, cts.Token)
-                            .ConfigureAwait(false);
-
-                        loaderVersion = (versions.FirstOrDefault(option => option.IsRecommended)
-                                         ?? versions.FirstOrDefault())?.Version
-                                        ?? throw new InvalidOperationException(
-                                            $"{ModLoaderService.DisplayName(parsed.Kind)} 没有支持 {info.GameVersion} 的版本");
-                    }
-
-                    loaderText = $"{ModLoaderService.DisplayName(parsed.Kind)} {loaderVersion}";
-
-                    loaderProfile = parsed.Kind is ModLoaderKind.Fabric or ModLoaderKind.Quilt
-                        ? await _stack.ModLoaders.GetFabricLikeProfileAsync(
-                            parsed.Kind, info.GameVersion!, loaderVersion, cts.Token).ConfigureAwait(false)
-                        : await _stack.ModLoaders.GetForgeLikeVersionAsync(
-                            parsed.Kind,
-                            _stack.GameRoot,
-                            info.GameVersion!,
-                            loaderVersion,
-                            baseVersion,
-                            clientJarPath: null,
-                            options: options,
-                            progress: new Progress<InstallProgress>(ReportLoaderPhase),
-                            ct: cts.Token).ConfigureAwait(false);
-                });
-
-                var importRequest = new ModpackImportRequest
-                {
-                    ArchivePath = archivePath,
-                    GameRoot = _stack.GameRoot,
-                    InstanceDirectory = instanceDirectory,
-                    DownloadFiles = true,
-                    CurseForgeApiKey = _stack.Config.ResolveCurseForgeApiKey(),
-                };
-
-                // Progress 必须在 UI 线程创建，否则回调落回后台线程直接改绑定属性。
-                var importProgress = new Progress<InstallProgress>(ReportImportPhase);
-
-                var importTask = RunGuardedAsync(async () =>
-                {
-                    import = await Task.Run(
-                            () => _stack.Modpacks.ImportAsync(importRequest, importProgress, cts.Token),
-                            cts.Token)
-                        .ConfigureAwait(false);
-
-                    if (!import.Success)
-                    {
-                        throw new InvalidOperationException(
-                            (import.Error ?? "整合包文件导入失败")
-                            + (import.Failed > 0 ? $"（{import.Failed} 个文件）" : string.Empty));
-                    }
-                });
-
-                try
-                {
-                    await Task.WhenAll(vanillaTask, loaderTask, importTask);
-                }
-                catch when (firstError is not null)
-                {
-                    // WhenAll 会包成 AggregateException，抛原始错误，界面文案才具体。
-                    throw firstError;
-                }
-
-                _isParallelModpackInstall = false;
-                ModpackStatus = loaderProfile is null
-                    ? "正在合并原版文件…"
-                    : $"正在合并原版与 {loaderText}…";
-
-                // 三路已各自校验过，合并阶段只补缺失文件，不再重算几十万个文件的哈希。
-                var finalOptions = new InstallOptions
-                {
-                    DownloadAssets = options.DownloadAssets,
-                    ExtractNatives = options.ExtractNatives,
-                    CreateLauncherProfiles = options.CreateLauncherProfiles,
-                    MaxParallel = options.MaxParallel,
-                    VerifyExisting = false,
-                };
-
-                var finalReport = await _stack.Installer.InstallInstanceAsync(
-                    _stack.GameRoot, instanceId, baseVersion, loaderProfile, finalOptions,
-                    new Progress<InstallProgress>(ReportModpackProgress), cts.Token);
-
-                if (!finalReport.Success)
-                {
-                    throw new InvalidOperationException($"安装失败：{finalReport.Failed} 个文件未能下载");
-                }
+                var warnings = import?.Warnings ?? Array.Empty<string>();
+                CloseDialogs();
+                StatusText = warnings.Count == 0
+                    ? ModpackStatus
+                    : ModpackStatus + $" 有 {warnings.Count} 条提示：" + string.Join("；", warnings.Take(3));
             }
-            catch
+            else
             {
-                DeleteInstanceQuietly(instanceId);
-                throw;
+                _pendingModpackState = state;
+                SetModpackFailures(failures);
+                ModpackStatus = $"安装完成，但有 {failures.Count} 个资源下载失败。可以重试失败项，或忽略后直接使用。";
+                RaiseModpackRetryUi();
             }
-
-            if (import is null)
-            {
-                DeleteInstanceQuietly(instanceId);
-                throw new InvalidOperationException("整合包文件导入没有返回结果");
-            }
-
-            _stack.Instances.SetIsolation(_stack.GameRoot, instanceId, true);
-
-            _stack.Config.Settings.SelectedInstanceId = instanceId;
-            _stack.Config.Save();
-
-            ModpackProgress = 1;
-            ModpackStatus = $"已安装整合包实例 {instanceId}："
-                            + $"下载 {import.Downloaded} 个，覆盖 {import.Overwritten} 个。";
-
-            var warnings = import.Warnings;
-            CloseDialogs();
-            RefreshInstances(instanceId);
-            NotifyChanged();
-
-            StatusText = warnings.Count == 0
-                ? ModpackStatus
-                : ModpackStatus + $" 有 {warnings.Count} 条提示：" + string.Join("；", warnings.Take(3));
         }
         catch (Exception ex)
         {
             _stack.Log.Error("安装整合包失败", ex);
             ModpackStatus = "安装失败：" + ex.Message;
+
+            if (instanceId is not null)
+            {
+                DeleteInstanceQuietly(instanceId);
+            }
         }
         finally
         {
+            _acceptModpackProgress = false;
             _isParallelModpackInstall = false;
             ModpackSpeedText = string.Empty;
             _modpackRows.Clear();
             IsModpackInstalling = false;
         }
+    }
+
+    private async Task RetryModpackAsync(ModpackInstallState state)
+    {
+        IsModpackInstalling = true;
+        _acceptModpackProgress = true;
+        ModpackProgress = 0;
+        ModpackSpeedText = string.Empty;
+        _modpackRows.Clear();
+        ModpackStatus = "准备重试失败的资源…";
+
+        try
+        {
+            ResetParallelProgress(state.LoaderKind is not null);
+            GamePhase.IsVisible = !state.GameDone;
+            LoaderPhase.IsVisible = state.LoaderKind is not null && !state.LoaderDone;
+            ImportPhase.IsVisible = !state.ImportDone;
+
+            var failures = await RunModpackPipelineAsync(state, firstAttempt: false, CancellationToken.None);
+            _acceptModpackProgress = false;
+
+            if (state.InstanceCreated)
+            {
+                FinalizeModpackInstance(state);
+            }
+
+            if (failures.Count == 0)
+            {
+                _pendingModpackState = null;
+                SetModpackFailures(Array.Empty<string>());
+                ModpackProgress = 1;
+                ModpackStatus = $"重试完成，整合包实例 {state.InstanceId} 已可用。";
+
+                var warnings = state.Import?.Warnings ?? Array.Empty<string>();
+                CloseDialogs();
+                StatusText = warnings.Count == 0
+                    ? ModpackStatus
+                    : ModpackStatus + $" 有 {warnings.Count} 条提示：" + string.Join("；", warnings.Take(3));
+            }
+            else
+            {
+                _pendingModpackState = state;
+                SetModpackFailures(failures);
+                ModpackStatus = $"仍有 {failures.Count} 个资源下载失败。可以再次重试，或忽略后直接使用。";
+                RaiseModpackRetryUi();
+            }
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Error("重试整合包安装失败", ex);
+            ModpackStatus = "重试失败：" + ex.Message;
+
+            if (_pendingModpackState is null)
+            {
+                _pendingModpackState = state;
+                RaiseModpackRetryUi();
+            }
+        }
+        finally
+        {
+            _acceptModpackProgress = false;
+            _isParallelModpackInstall = false;
+            ModpackSpeedText = string.Empty;
+            _modpackRows.Clear();
+            IsModpackInstalling = false;
+        }
+    }
+
+    private async Task<List<string>> RunModpackPipelineAsync(
+        ModpackInstallState state,
+        bool firstAttempt,
+        CancellationToken ct)
+    {
+        var failures = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var gate = new object();
+
+        void AddFailure(string message)
+        {
+            lock (gate)
+            {
+                if (seen.Add(message))
+                {
+                    failures.Add(message);
+                }
+            }
+        }
+
+        void AddReportFailures(InstallReport report, string label)
+        {
+            if (report.Failures.Count == 0)
+            {
+                if (report.Failed > 0)
+                {
+                    AddFailure($"{label}：{report.Failed} 个文件下载失败");
+                }
+
+                return;
+            }
+
+            foreach (var failure in report.Failures)
+            {
+                AddFailure($"{label} {failure.Name}：{failure.Error}");
+            }
+        }
+
+        async Task RunPhaseAsync(Func<Task> action, Action<Exception> onError)
+        {
+            try
+            {
+                await action();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                onError(ex);
+            }
+        }
+
+        var tasks = new List<Task>(3);
+        var gameVersion = state.BaseVersion.Id ?? string.Empty;
+
+        // 1) 原版：铺客户端 jar、依赖库和资源。失败只记录，后续仍然继续合并或导入。
+        if (!state.GameDone)
+        {
+            tasks.Add(RunPhaseAsync(async () =>
+            {
+                var report = await _stack.Installer.InstallInstanceAsync(
+                    _stack.GameRoot,
+                    state.InstanceId,
+                    state.BaseVersion,
+                    firstAttempt ? null : state.LoaderProfile,
+                    state.Options,
+                    new Progress<InstallProgress>(ReportInstallPhase),
+                    ct);
+
+                state.InstanceCreated = true;
+
+                if (report.Success)
+                {
+                    state.GameDone = true;
+                }
+                else
+                {
+                    AddReportFailures(report, "游戏文件");
+                }
+            }, ex =>
+            {
+                _stack.Log.Warn("整合包原版文件安装失败", ex);
+                AddFailure("原版游戏文件：" + ex.Message);
+            }));
+        }
+
+        // 2) 加载器：Fabric / Quilt 只取 profile；Forge / NeoForge 要下载安装器并跑处理器。
+        if (state.LoaderKind is { } loaderKind && !state.LoaderDone)
+        {
+            tasks.Add(RunPhaseAsync(async () =>
+            {
+                var loaderVersion = state.LoaderVersion;
+
+                if (string.IsNullOrWhiteSpace(loaderVersion))
+                {
+                    var versions = await _stack.ModLoaders
+                        .ListLoaderVersionsAsync(loaderKind, gameVersion, ct);
+
+                    loaderVersion = (versions.FirstOrDefault(option => option.IsRecommended)
+                                     ?? versions.FirstOrDefault())?.Version
+                                    ?? throw new InvalidOperationException(
+                                        $"{ModLoaderService.DisplayName(loaderKind)} 没有支持 {gameVersion} 的版本");
+                }
+
+                state.LoaderProfile = loaderKind is ModLoaderKind.Fabric or ModLoaderKind.Quilt
+                    ? await _stack.ModLoaders.GetFabricLikeProfileAsync(
+                        loaderKind, gameVersion, loaderVersion, ct)
+                    : await _stack.ModLoaders.GetForgeLikeVersionAsync(
+                        loaderKind,
+                        _stack.GameRoot,
+                        gameVersion,
+                        loaderVersion,
+                        state.BaseVersion,
+                        clientJarPath: null,
+                        options: state.Options,
+                        progress: new Progress<InstallProgress>(ReportLoaderPhase),
+                        ct: ct);
+
+                state.LoaderDone = true;
+            }, ex =>
+            {
+                _stack.Log.Warn("整合包加载器安装失败", ex);
+                AddFailure(state.LoaderLabel + "：" + ex.Message);
+            }));
+        }
+
+        // 3) 整合包内容：下载失败的条目逐条记录，压缩包本身损坏等结构性错误仍然终止。
+        if (!state.ImportDone)
+        {
+            // Progress 必须在 UI 线程创建，否则回调落回后台线程直接改绑定属性。
+            var importProgress = new Progress<InstallProgress>(ReportImportPhase);
+
+            tasks.Add(Task.Run(async () =>
+            {
+                var importRequest = new ModpackImportRequest
+                {
+                    ArchivePath = state.ArchivePath,
+                    GameRoot = _stack.GameRoot,
+                    InstanceDirectory = state.InstanceDirectory,
+                    DownloadFiles = true,
+                    CurseForgeApiKey = _stack.Config.ResolveCurseForgeApiKey(),
+                };
+
+                var result = await _stack.Modpacks.ImportAsync(
+                    importRequest,
+                    importProgress,
+                    ct);
+
+                state.Import = result;
+
+                if (result.Failures.Count > 0)
+                {
+                    foreach (var failure in result.Failures)
+                    {
+                        AddFailure($"整合包文件 {failure.Name}：{failure.Error}");
+                    }
+
+                    return;
+                }
+
+                if (result.Failed > 0)
+                {
+                    AddFailure($"整合包文件：{result.Failed} 个文件下载失败");
+                    return;
+                }
+
+                if (!result.Success)
+                {
+                    throw new InvalidOperationException(result.Error ?? "整合包文件导入失败");
+                }
+
+                state.ImportDone = true;
+            }, ct));
+        }
+
+        await Task.WhenAll(tasks);
+
+        _isParallelModpackInstall = false;
+        ModpackStatus = state.LoaderProfile is null
+            ? "正在合并原版文件…"
+            : $"正在合并原版与 {state.LoaderLabel}…";
+
+        // 三路已各自校验过，合并阶段只补缺失文件，不再重算几十万个文件的哈希。
+        var finalOptions = new InstallOptions
+        {
+            DownloadAssets = state.Options.DownloadAssets,
+            ExtractNatives = state.Options.ExtractNatives,
+            CreateLauncherProfiles = state.Options.CreateLauncherProfiles,
+            MaxParallel = state.Options.MaxParallel,
+            VerifyExisting = false,
+        };
+
+        try
+        {
+            var finalReport = await _stack.Installer.InstallInstanceAsync(
+                _stack.GameRoot,
+                state.InstanceId,
+                state.BaseVersion,
+                state.LoaderProfile,
+                finalOptions,
+                new Progress<InstallProgress>(ReportModpackProgress),
+                ct);
+
+            state.InstanceCreated = true;
+
+            if (finalReport.Success)
+            {
+                state.GameDone = true;
+
+                if (state.LoaderProfile is not null)
+                {
+                    state.LoaderDone = true;
+                }
+            }
+            else
+            {
+                AddReportFailures(finalReport, "游戏文件");
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Error("整合包合并安装失败", ex);
+            AddFailure("游戏文件：" + ex.Message);
+        }
+
+        return failures;
+    }
+
+    private void FinalizeModpackInstance(ModpackInstallState state)
+    {
+        if (!state.InstanceCreated)
+        {
+            return;
+        }
+
+        _stack.Instances.SetIsolation(_stack.GameRoot, state.InstanceId, true);
+        _stack.Config.Settings.SelectedInstanceId = state.InstanceId;
+        _stack.Config.Save();
+        RefreshInstances(state.InstanceId);
+        NotifyChanged();
+    }
+
+    private void SetModpackFailures(IReadOnlyList<string> failures)
+    {
+        _modpackFailures.Clear();
+
+        foreach (var failure in failures)
+        {
+            _modpackFailures.Add(failure);
+        }
+
+        RaiseModpackRetryUi();
+        _installModpackCommand.RaiseCanExecuteChanged();
+    }
+
+    private void RaiseModpackRetryUi()
+    {
+        OnPropertyChanged(nameof(HasModpackFailures));
+        OnPropertyChanged(nameof(ModpackPrimaryText));
+        OnPropertyChanged(nameof(ModpackCancelText));
+        OnPropertyChanged(nameof(IsModpackInstanceNameReadOnly));
     }
 
     private void DeleteInstanceQuietly(string instanceId)
@@ -2003,6 +2276,12 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private void ReportModpackProgress(InstallProgress progress)
     {
+        // 安装结束后可能还有排队的进度回调，别让它覆盖最终结果文案。
+        if (!_acceptModpackProgress)
+        {
+            return;
+        }
+
         ModpackProgress = progress.Fraction;
         ModpackSpeedText = InstallFileItem.FormatSpeed(progress.BytesPerSecond);
         _modpackRows.Update(progress.ActiveFiles);
@@ -2090,6 +2369,15 @@ public sealed class VersionsViewModel : ViewModelBase
     {
         _modpackDownloadCts?.Cancel();
         _modpackDownloadCts = null;
+
+        // 有失败项时点「忽略」：保留已经装好的实例，只关闭对话框。
+        if (_pendingModpackState is { } pending && HasModpackFailures)
+        {
+            StatusText = $"已忽略 {_modpackFailures.Count} 个下载失败的资源，实例 {pending.InstanceId} 仍可使用。";
+        }
+
+        _pendingModpackState = null;
+        SetModpackFailures(Array.Empty<string>());
 
         IsInstallDialogOpen = false;
         IsModpackDialogOpen = false;

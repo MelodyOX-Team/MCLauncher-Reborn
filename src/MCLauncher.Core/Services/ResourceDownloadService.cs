@@ -37,12 +37,18 @@ public sealed class ResourceDownloadService
     private readonly HttpDownloader _downloader;
     private readonly DownloadSourceResolver _resolver;
     private readonly ILogger _log;
+    private readonly Func<int> _downloadThreads;
 
-    public ResourceDownloadService(HttpDownloader downloader, DownloadSourceResolver resolver, ILogger log)
+    public ResourceDownloadService(
+        HttpDownloader downloader,
+        DownloadSourceResolver resolver,
+        ILogger log,
+        Func<int>? downloadThreads = null)
     {
         _downloader = downloader;
         _resolver = resolver;
         _log = log;
+        _downloadThreads = downloadThreads ?? (() => 1);
     }
 
     public async Task<ResourceDownloadResult> DownloadAsync(
@@ -246,7 +252,9 @@ public sealed class ResourceDownloadService
         DownloadBatchResult batchResult;
         try
         {
-            batchResult = await batch.RunAsync(requests, 1, progressAdapter, ct).ConfigureAwait(false);
+            batchResult = await batch
+                .RunAsync(requests, Math.Max(1, _downloadThreads()), progressAdapter, ct)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -310,7 +318,7 @@ public sealed class ResourceDownloadService
                     progress.Report(ToInstallProgress("下载 " + request.File.FileName, value)));
 
             var batchResult = await batch
-                .RunAsync(requests, 1, progressAdapter, ct)
+                .RunAsync(requests, Math.Max(1, _downloadThreads()), progressAdapter, ct)
                 .ConfigureAwait(false);
 
             if (!batchResult.Success)

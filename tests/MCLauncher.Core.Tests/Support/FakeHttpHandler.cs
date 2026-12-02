@@ -26,7 +26,10 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
         _contentRangeStart = contentRangeStart;
     }
 
-    public int RequestCount { get; private set; }
+    private readonly object _gate = new();
+    private int _requestCount;
+
+    public int RequestCount => Volatile.Read(ref _requestCount);
 
     public List<string?> RangeHeaders { get; } = new();
 
@@ -34,10 +37,13 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        RequestCount++;
-        RangeHeaders.Add(request.Headers.Range?.ToString());
+        var requestCount = Interlocked.Increment(ref _requestCount);
+        lock (_gate)
+        {
+            RangeHeaders.Add(request.Headers.Range?.ToString());
+        }
 
-        if (RequestCount <= _failFirstRequests)
+        if (requestCount <= _failFirstRequests)
         {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
             {
@@ -57,7 +63,7 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
             });
         }
 
-        if (from is { } rangeStart && rangeStart > 0 && _supportsRange)
+        if (from is { } rangeStart && rangeStart >= 0 && _supportsRange)
         {
             var slice = _content[(int)rangeStart..];
             var reportedStart = _contentRangeStart ?? rangeStart;

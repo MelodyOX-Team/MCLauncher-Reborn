@@ -579,7 +579,7 @@ public sealed partial class ModLoaderService
         CancellationToken ct)
     {
         var kind = request.Kind;
-        var installerUrl = BuildInstallerUrl(kind, request.GameVersion, request.LoaderVersion);
+        var installerUrls = BuildInstallerUrls(kind, request.GameVersion, request.LoaderVersion);
 
         progress?.Report(new InstallProgress
         {
@@ -589,7 +589,7 @@ public sealed partial class ModLoaderService
         });
 
         var installerPath = await _forgeInstaller
-            .DownloadInstallerAsync(request.GameRoot, kind, request.LoaderVersion, installerUrl, ct)
+            .DownloadInstallerAsync(request.GameRoot, kind, request.LoaderVersion, installerUrls, ct)
             .ConfigureAwait(false);
 
         var baseVersion = _repository.Resolve(request.GameRoot, request.GameVersion);
@@ -630,7 +630,7 @@ public sealed partial class ModLoaderService
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "只支持 Forge / NeoForge");
         }
 
-        var installerUrl = BuildInstallerUrl(kind, gameVersion, loaderVersion);
+        var installerUrls = BuildInstallerUrls(kind, gameVersion, loaderVersion);
 
         progress?.Report(new InstallProgress
         {
@@ -640,7 +640,7 @@ public sealed partial class ModLoaderService
         });
 
         var installerPath = await _forgeInstaller
-            .DownloadInstallerAsync(gameRoot, kind, loaderVersion, installerUrl, ct)
+            .DownloadInstallerAsync(gameRoot, kind, loaderVersion, installerUrls, ct)
             .ConfigureAwait(false);
 
         return await _forgeInstaller
@@ -650,12 +650,40 @@ public sealed partial class ModLoaderService
             .ConfigureAwait(false);
     }
 
-    private static string BuildInstallerUrl(ModLoaderKind kind, string gameVersion, string loaderVersion) =>
-        kind == ModLoaderKind.Forge
-            ? $"{ForgeMavenBase}/{Uri.EscapeDataString($"{gameVersion}-{loaderVersion}")}/"
-              + $"forge-{Uri.EscapeDataString($"{gameVersion}-{loaderVersion}")}-installer.jar"
-            : $"{NeoForgeBase}/{Uri.EscapeDataString(loaderVersion)}/"
-              + $"neoforge-{Uri.EscapeDataString(loaderVersion)}-installer.jar";
+    private static IReadOnlyList<string> BuildInstallerUrls(
+        ModLoaderKind kind,
+        string gameVersion,
+        string loaderVersion)
+    {
+        if (kind == ModLoaderKind.NeoForge)
+        {
+            return new[]
+            {
+                $"{NeoForgeBase}/{Uri.EscapeDataString(loaderVersion)}/"
+                + $"neoforge-{Uri.EscapeDataString(loaderVersion)}-installer.jar",
+            };
+        }
+
+        var standardVersion = $"{gameVersion}-{loaderVersion}";
+        var standardUrl = $"{ForgeMavenBase}/{Uri.EscapeDataString(standardVersion)}/"
+                          + $"forge-{Uri.EscapeDataString(standardVersion)}-installer.jar";
+
+        // 1.9.4 及更早的 Forge maven 版本号可能重复一遍游戏版本，
+        // 例如 1.7.10-10.13.4.1614-1.7.10；两种地址都保留，下载时依次尝试。
+        if (McVersionUtil.IsAtMost(gameVersion, 1, 9, 4))
+        {
+            var legacyVersion = $"{gameVersion}-{loaderVersion}-{gameVersion}";
+            var legacyUrl = $"{ForgeMavenBase}/{Uri.EscapeDataString(legacyVersion)}/"
+                            + $"forge-{Uri.EscapeDataString(legacyVersion)}-installer.jar";
+
+            // 1.8.9 及更早的版本基本都带后缀，优先试带后缀的地址
+            return McVersionUtil.IsAtMost(gameVersion, 1, 8, 9)
+                ? new[] { legacyUrl, standardUrl }
+                : new[] { standardUrl, legacyUrl };
+        }
+
+        return new[] { standardUrl };
+    }
 
     public static int RequiredJavaMajor(string gameVersion)
     {

@@ -46,6 +46,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     private string _instanceDirectory = string.Empty;
     private string? _gameVersion;
     private string? _loaderName;
+    private IReadOnlyList<string>? _allGameVersions;
+    private bool _gameVersionOptionsLoading;
 
     private bool _isOpen;
     private bool _isBusy;
@@ -591,6 +593,85 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         return ResourceVersionCatalog.IsGameVersionName(text) ? text : null;
     }
 
+    // 版本筛选下拉框：全部 + 当前实例版本 + 清单里的所有正式版。
+    private void RebuildGameVersionOptions(string? preferred)
+    {
+        var previousSuppress = _suppressFilterReload;
+        _suppressFilterReload = true;
+
+        try
+        {
+            var selected = preferred ?? SelectedGameVersion ?? AllVersions;
+
+            GameVersionOptions.Clear();
+            GameVersionOptions.Add(AllVersions);
+
+            // 实例版本可能不是正式版（如快照），先单独放进去避免选不到
+            if (_gameVersion is not null && !GameVersionOptions.Contains(_gameVersion))
+            {
+                GameVersionOptions.Add(_gameVersion);
+            }
+
+            if (_allGameVersions is not null)
+            {
+                foreach (var version in _allGameVersions)
+                {
+                    if (!GameVersionOptions.Contains(version))
+                    {
+                        GameVersionOptions.Add(version);
+                    }
+                }
+            }
+
+            if (!GameVersionOptions.Contains(selected))
+            {
+                selected = _gameVersion ?? AllVersions;
+            }
+
+            SelectedGameVersion = selected;
+        }
+        finally
+        {
+            _suppressFilterReload = previousSuppress;
+        }
+    }
+
+    // 启动时已经预热过版本清单，这里通常直接命中缓存，不会额外卡顿。
+    private async Task EnsureGameVersionsAsync()
+    {
+        if (_allGameVersions is not null || _gameVersionOptionsLoading)
+        {
+            return;
+        }
+
+        _gameVersionOptionsLoading = true;
+
+        try
+        {
+            var manifest = await _stack.Manifests.GetAsync().ConfigureAwait(true);
+
+            _allGameVersions = manifest.Versions
+                .Where(entry => entry.IsRelease)
+                .Select(entry => entry.Id)
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (IsOpen)
+            {
+                RebuildGameVersionOptions(null);
+            }
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn("获取游戏版本列表失败，版本筛选暂时只显示「全部」和当前实例版本", ex);
+        }
+        finally
+        {
+            _gameVersionOptionsLoading = false;
+        }
+    }
+
     public void Show(
         ResourceKind kind,
         string instanceId,
@@ -641,17 +722,10 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
         ResetDetail();
 
-        GameVersionOptions.Clear();
-        GameVersionOptions.Add(AllVersions);
-        if (_gameVersion is not null)
-        {
-            GameVersionOptions.Add(_gameVersion);
-        }
-
         _suppressFilterReload = true;
         try
         {
-            SelectedGameVersion = _gameVersion ?? AllVersions;
+            RebuildGameVersionOptions(_gameVersion ?? AllVersions);
             BuildSources(kind);
         }
         finally
@@ -661,6 +735,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
         IsFilterPanelOpen = true;
         _ = LoadPageAsync(0);
+        _ = EnsureGameVersionsAsync();
     }
 
     public void Close()

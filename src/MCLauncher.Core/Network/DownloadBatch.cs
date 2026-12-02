@@ -70,6 +70,7 @@ public sealed class DownloadBatch
 
         var total = requests.Count;
         var totalBytes = requests.Sum(r => r.Checker.Size > 0 ? r.Checker.Size : 0);
+        var connections = PlanConnections(requests, Math.Max(1, maxParallel));
 
         var completed = 0;
         var skipped = 0;
@@ -89,11 +90,24 @@ public sealed class DownloadBatch
 
         _log.Info($"开始批量下载：共 {total} 个文件，并发 {maxParallel}");
 
+        var multiConnection = requests
+            .Select((request, index) => (request.Name, Connections: connections[index]))
+            .Where(item => item.Connections > 1)
+            .ToList();
+
+        if (multiConnection.Count > 0)
+        {
+            _log.Info("空闲线程分配给大文件："
+                      + string.Join("，", multiConnection.Select(item => $"{item.Name}×{item.Connections}")));
+        }
+
         await Parallel.ForEachAsync(
-            requests,
+            Enumerable.Range(0, requests.Count),
             new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxParallel), CancellationToken = ct },
-            async (request, token) =>
+            async (index, token) =>
             {
+                var request = requests[index];
+                var fileConnections = connections[index];
                 long localReported = 0;
                 var slot = Interlocked.Increment(ref activeSequence);
                 var entry = new ActiveFile(request.Name, request.Checker.Size);
@@ -126,7 +140,13 @@ public sealed class DownloadBatch
                 try
                 {
                     outcome = await _downloader
-                        .DownloadAsync(request.Candidates, request.TargetPath, request.Checker, fileProgress, token)
+                        .DownloadAsync(
+                            request.Candidates,
+                            request.TargetPath,
+                            request.Checker,
+                            fileProgress,
+                            token,
+                            fileConnections)
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -196,6 +216,59 @@ public sealed class DownloadBatch
         }
 
         return result;
+    }
+
+    // 文件数够用时一个文件占一条连接；文件数不足时把空闲连接按文件大小分给最大的文件，
+    // 让一个大文件用多条连接并行下载（分片写入由 HttpDownloader 处理）。
+    private static int[] PlanConnections(IReadOnlyList<DownloadRequest> requests, int maxConnections)
+    {
+        var connections = new int[requests.Count];
+        if (requests.Count == 0)
+        {
+            return connections;
+        }
+
+        Array.Fill(connections, 1);
+
+        var spare = maxConnections - requests.Count;
+        if (spare <= 0)
+        {
+            return connections;
+        }
+
+        var sizes = requests.Select(request => Math.Max(0, request.Checker.Size)).ToArray();
+        if (sizes.All(size => size == 0))
+        {
+            // 都不知道大小就平均分
+            for (var index = 0; index < spare; index++)
+            {
+                connections[index % connections.Length]++;
+            }
+
+            return connections;
+        }
+
+        // 每次把下一条连接给「单个连接要扛的数据量」最大的文件，
+        // 最终连接数大致和文件大小成正比，大文件优先拿到空闲线程。
+        for (var index = 0; index < spare; index++)
+        {
+            var target = 0;
+            var best = double.MinValue;
+
+            for (var file = 0; file < connections.Length; file++)
+            {
+                var score = (double)sizes[file] / connections[file];
+                if (score > best)
+                {
+                    best = score;
+                    target = file;
+                }
+            }
+
+            connections[target]++;
+        }
+
+        return connections;
     }
 
     private static IReadOnlyList<DownloadFileProgress> SnapshotActive(

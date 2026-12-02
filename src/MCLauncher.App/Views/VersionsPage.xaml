@@ -689,7 +689,7 @@
                                 <TextBlock Text="实例名称" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
                                 <TextBox Height="30" FontSize="13" Padding="6,0" VerticalContentAlignment="Center"
                                          Text="{Binding ModpackInstanceName, UpdateSourceTrigger=PropertyChanged}"
-                                         IsReadOnly="{Binding IsModpackInstalling}"/>
+                                         IsReadOnly="{Binding IsModpackInstanceNameReadOnly}"/>
 
                                 <StackPanel Margin="0,10,0,0"
                                             Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}">
@@ -733,6 +733,21 @@
                         <StackPanel Grid.Row="1">
                             <TextBlock Text="{Binding ModpackStatus}" Margin="0,10,0,0"
                                        FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap" MinHeight="16"/>
+                            <StackPanel Margin="0,8,0,0"
+                                        Visibility="{Binding HasModpackFailures, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="下载失败的资源" FontSize="11.5" Foreground="#A15C00"/>
+                                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled" Margin="0,3,0,0">
+                                    <ItemsControl ItemsSource="{Binding ModpackFailures}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontSize="11.5" Foreground="#A15C00"
+                                                           TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </StackPanel>
                             <ItemsControl ItemsSource="{Binding ModpackFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
@@ -743,11 +758,11 @@
                                          Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
                             <TextBlock Text="{Binding ModpackSpeedText}" Style="{StaticResource SpeedText}"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                                <Button Style="{StaticResource SkinButton}" Content="取消"
+                                <Button Style="{StaticResource SkinButton}" Content="{Binding ModpackCancelText}"
                                         Width="76" Height="28" FontSize="13"
                                         Command="{Binding CloseDialogsCommand}"/>
-                                <Button Style="{StaticResource SkinButton}" Content="安装"
-                                        Width="76" Height="28" FontSize="13" Margin="8,0,0,0"
+                                <Button Style="{StaticResource SkinButton}" Content="{Binding ModpackPrimaryText}"
+                                        Width="88" Height="28" FontSize="13" Margin="8,0,0,0"
                                         Command="{Binding ConfirmModpackCommand}"
                                         IsEnabled="{Binding CanConfirmModpack}"/>
                             </StackPanel>

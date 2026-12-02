@@ -171,7 +171,9 @@ public sealed class LauncherStack : IDisposable
         var modrinth = new ModrinthService(downloader, resolver, log);
         var instances = new InstanceService(repository, config, manifests, log);
         var modLoaders = new ModLoaderService(downloader, resolver, repository, installer, forgeInstaller, log);
-        var resourceDownloads = new ResourceDownloadService(downloader, resolver, log);
+        // 单个文件下载时用设置里的线程数，多余连接交给分片并行下载
+        var resourceDownloads = new ResourceDownloadService(
+            downloader, resolver, log, () => config.Settings.EffectiveDownloadThreads);
         var resourceUpdates = new ResourceUpdateService(curseForge, modrinth, log);
         var resourceDependencies = new ResourceDependencyService(resources, modrinth, curseForge, log);
         var gameUpdates = new GameUpdateService(

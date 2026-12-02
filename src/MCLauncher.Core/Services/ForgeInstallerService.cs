@@ -44,7 +44,7 @@ public sealed class ForgeInstallerService
         string gameRoot,
         ModLoaderKind kind,
         string loaderVersion,
-        string installerUrl,
+        IReadOnlyList<string> installerUrls,
         CancellationToken ct = default)
     {
         var tempDirectory = Path.Combine(gameRoot, ".mclauncher", TempDirectoryName);
@@ -66,6 +66,14 @@ public sealed class ForgeInstallerService
             TryDeleteFile(path);
         }
 
+        // 老版本 Forge 的 maven 路径有两种写法，两个地址都作为候选，命中哪个用哪个
+        var candidates = installerUrls
+            .Where(url => !string.IsNullOrWhiteSpace(url))
+            .SelectMany(url => _resolver.Resolve(url, DownloadUrlKind.ModLoaderInstaller))
+            .GroupBy(candidate => candidate.Url, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+
         var batch = new DownloadBatch(_downloader, _log);
         var result = await batch
             .RunAsync(
@@ -74,7 +82,7 @@ public sealed class ForgeInstallerService
                     new DownloadRequest
                     {
                         Name = fileName,
-                        Candidates = _resolver.Resolve(installerUrl, DownloadUrlKind.ModLoaderInstaller),
+                        Candidates = candidates,
                         TargetPath = path,
                         Checker = FileChecker.ExistenceOnly,
                     },
