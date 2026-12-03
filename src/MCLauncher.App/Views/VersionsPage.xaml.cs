@@ -20,6 +20,12 @@ public partial class VersionsPage : UserControl
             return;
         }
 
+        // 只有双击落在列表项上才进管理页，空白区域不响应。
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject) is null)
+        {
+            return;
+        }
+
         if (DataContext is VersionsViewModel { SelectedInstance: { } row })
         {
             row.Owner.ManageCommand.Execute(row);
@@ -35,7 +41,10 @@ public partial class VersionsPage : UserControl
                 return match;
             }
 
-            element = System.Windows.Media.VisualTreeHelper.GetParent(element);
+            // OriginalSource 可能是 Run 这类 ContentElement，不能直接用 VisualTreeHelper。
+            element = element is System.Windows.Media.Visual
+                ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
         }
 
         return null;

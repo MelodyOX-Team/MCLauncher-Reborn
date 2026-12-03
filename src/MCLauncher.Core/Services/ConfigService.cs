@@ -1,9 +1,10 @@
 using MCLauncher.Core.Abstractions;
+using MCLauncher.Core.Models;
 using MCLauncher.Core.Secrets;
 
 namespace MCLauncher.Core.Services;
 
-// 凭据覆盖顺序：配置文件 > 环境变量 > LocalSecrets > null
+// 凭据覆盖顺序：MsClientId 为配置文件 > 环境变量 > LocalSecrets；CurseForge Key 为环境变量 > LocalSecrets。
 public sealed class ConfigService
 {
     private const string SettingsFileName = "settings.json";
@@ -33,7 +34,18 @@ public sealed class ConfigService
         IsFirstRun = !File.Exists(path);
 
         Settings = _store.Load(SettingsFileName, () => new AppSettings());
+        NormalizeSettings();
         _log.Info($"已加载设置：{path}");
+    }
+
+    // 旧配置或手改过的 JSON 可能把集合写成 null，后续 LINQ 会直接 NRE。
+    private void NormalizeSettings()
+    {
+        Settings.GameFolders ??= new List<string>();
+        Settings.DetectedJavas ??= new List<DetectedJava>();
+        Settings.AuthServers ??= new List<AuthServerEntry>();
+        Settings.InstanceOverrides ??= new Dictionary<string, InstanceConfig>();
+        Settings.GameFolders.RemoveAll(string.IsNullOrWhiteSpace);
     }
 
     public bool Save()
@@ -61,11 +73,6 @@ public sealed class ConfigService
 
     public string? ResolveCurseForgeApiKey()
     {
-        if (!string.IsNullOrWhiteSpace(Settings.CurseForgeApiKey))
-        {
-            return Settings.CurseForgeApiKey!.Trim();
-        }
-
         var fromEnv = Environment.GetEnvironmentVariable("MCLR_CURSEFORGE_API_KEY");
         if (!string.IsNullOrWhiteSpace(fromEnv))
         {

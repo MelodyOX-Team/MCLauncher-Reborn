@@ -11,12 +11,28 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class MicrosoftAuthTests
 {
-    private static MicrosoftAuthService CreateService(out TestLog log, out ConfigService config, out HttpDownloader downloader, string? clientId = null)
+    // 账号服务依赖临时配置目录和下载器，统一交给可释放上下文清理，避免临时目录泄漏
+    private sealed class AuthContext : IDisposable
     {
-        log = new TestLog();
+        public required MicrosoftAuthService Service { get; init; }
+
+        public required HttpDownloader Downloader { get; init; }
+
+        public required IDisposable Temp { get; init; }
+
+        public void Dispose()
+        {
+            Downloader.Dispose();
+            Temp.Dispose();
+        }
+    }
+
+    private static AuthContext CreateService(string? clientId = null)
+    {
+        var log = new TestLog();
         var temp = new TempDirectory();
         var store = new JsonConfigStore(temp.Path, log);
-        config = new ConfigService(store, log, includeBuiltInSecrets: false);
+        var config = new ConfigService(store, log, includeBuiltInSecrets: false);
         config.Load();
 
         if (clientId is not null)
@@ -24,38 +40,39 @@ public sealed class MicrosoftAuthTests
             config.Settings.MsClientId = clientId;
         }
 
-        downloader = new HttpDownloader(log, new FakeHttpHandler("{}"));
-        return new MicrosoftAuthService(downloader, config, log);
+        var downloader = new HttpDownloader(log, new FakeHttpHandler("{}"));
+        return new AuthContext
+        {
+            Service = new MicrosoftAuthService(downloader, config, log),
+            Downloader = downloader,
+            Temp = temp,
+        };
     }
 
     [Fact]
     public void 未配置客户端ID时给出引导而不是崩溃()
     {
-        var service = CreateService(out _, out _, out var downloader);
-        using (downloader)
-        {
-            Assert.False(service.IsConfigured);
+        using var ctx = CreateService();
 
-            var exception = Assert.Throws<MsAuthException>(() =>
-                service.LoginWithDeviceCodeAsync(null).GetAwaiter().GetResult());
+        Assert.False(ctx.Service.IsConfigured);
 
-            Assert.Equal(MsAuthFailure.NotConfigured, exception.Failure);
-            Assert.Contains("客户端 ID", exception.ToUserMessage());
-        }
+        var exception = Assert.Throws<MsAuthException>(() =>
+            ctx.Service.LoginWithDeviceCodeAsync(null).GetAwaiter().GetResult());
+
+        Assert.Equal(MsAuthFailure.NotConfigured, exception.Failure);
+        Assert.Contains("客户端 ID", exception.ToUserMessage());
     }
 
     [Fact]
     public void 登录说明只描述设备码流程不要求用户配置()
     {
-        var service = CreateService(out _, out _, out var downloader, clientId: "cid");
-        using (downloader)
-        {
-            var text = service.DescribeSetup();
-            Assert.Contains("浏览器", text);
-            Assert.Contains("一次性验证码", text);
-            Assert.DoesNotContain("Azure", text);
-            Assert.DoesNotContain("客户端 ID", text);
-        }
+        using var ctx = CreateService("cid");
+
+        var text = ctx.Service.DescribeSetup();
+        Assert.Contains("浏览器", text);
+        Assert.Contains("一次性验证码", text);
+        Assert.DoesNotContain("Azure", text);
+        Assert.DoesNotContain("客户端 ID", text);
     }
 
     [Fact]
@@ -75,7 +92,7 @@ public sealed class MicrosoftAuthTests
     public async Task 设备码流程在授权前会持续轮询并最终登录成功()
     {
         var log = new TestLog();
-        var temp = new TempDirectory();
+        using var temp = new TempDirectory();
         var store = new JsonConfigStore(temp.Path, log);
         var config = new ConfigService(store, log);
         config.Load();
@@ -138,23 +155,20 @@ public sealed class MicrosoftAuthTests
          "expires_in":30,"interval":1}
         """;
 
-        var (service, downloader, _) = CreateWithHandler(
+        using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, deviceJson),
             (HttpStatusCode.BadRequest, """{"error":"expired_token"}"""));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
-        using (downloader)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
-        {
-            MsDeviceCodePrompt? shown = null;
+        MsDeviceCodePrompt? shown = null;
 
-            await Assert.ThrowsAsync<MsAuthException>(() => service.LoginWithDeviceCodeAsync(
-                new InlineProgress<MsDeviceCodePrompt>(p => shown = p),
-                null,
-                cts.Token));
+        await Assert.ThrowsAsync<MsAuthException>(() => ctx.Service.LoginWithDeviceCodeAsync(
+            new InlineProgress<MsDeviceCodePrompt>(p => shown = p),
+            null,
+            cts.Token));
 
-            Assert.NotNull(shown);
-            Assert.Equal("https://microsoft.com/devicelogin?code=ABC", shown!.LinkUri);
-        }
+        Assert.NotNull(shown);
+        Assert.Equal("https://microsoft.com/devicelogin?code=ABC", shown!.LinkUri);
     }
 
     private const string DeviceCodeJson = """
@@ -168,19 +182,16 @@ public sealed class MicrosoftAuthTests
     [Fact]
     public async Task 未授予XboxLive签名权限时直接点明原因()
     {
-        var (service, downloader, _) = CreateWithHandler(
+        using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, """{"access_token":"msa","expires_in":3600,"scope":"openid profile offline_access"}"""));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
-        using (downloader)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
-        {
-            var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
-                service.LoginWithDeviceCodeAsync(null, null, cts.Token));
+        var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
+            ctx.Service.LoginWithDeviceCodeAsync(null, null, cts.Token));
 
-            Assert.Contains("XboxLive.signin", ex.Message);
-            Assert.Contains("API 权限", ex.Message);
-        }
+        Assert.Contains("XboxLive.signin", ex.Message);
+        Assert.Contains("API 权限", ex.Message);
     }
 
     // Mojang 对未进允许清单的应用回 403 Invalid app registration，需要单独识别
@@ -189,30 +200,27 @@ public sealed class MicrosoftAuthTests
     {
         const string XboxTokenJson = """{"Token":"xbl","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}""";
 
-        var (service, downloader, _) = CreateWithHandler(
+        using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, MsaTokenJson),
             (HttpStatusCode.OK, XboxTokenJson),
             (HttpStatusCode.OK, XboxTokenJson),
             (HttpStatusCode.Forbidden,
                 """{"path":"/authentication/login_with_xbox","errorMessage":"Invalid app registration, see https://aka.ms/AppRegInfo for more information"}"""));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
-        using (downloader)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
-        {
-            var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
-                service.LoginWithDeviceCodeAsync(null, null, cts.Token));
+        var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
+            ctx.Service.LoginWithDeviceCodeAsync(null, null, cts.Token));
 
-            Assert.Equal(MsAuthFailure.AppNotApproved, ex.Failure);
+        Assert.Equal(MsAuthFailure.AppNotApproved, ex.Failure);
 
-            var message = ex.ToUserMessage();
-            Assert.Contains("mce-reviewappid", message);
-            Assert.Contains("允许清单", message);
-            Assert.Contains("历史保留", message);
-        }
+        var message = ex.ToUserMessage();
+        Assert.Contains("mce-reviewappid", message);
+        Assert.Contains("允许清单", message);
+        Assert.Contains("历史保留", message);
     }
 
-    private static (MicrosoftAuthService Service, HttpDownloader Downloader, TestLog Log) CreateWithHandler(params (HttpStatusCode, string)[] responses)
+    private static AuthContext CreateWithHandler(params (HttpStatusCode, string)[] responses)
     {
         var log = new TestLog();
         var temp = new TempDirectory();
@@ -222,48 +230,47 @@ public sealed class MicrosoftAuthTests
         config.Settings.MsClientId = "client-123";
 
         var downloader = new HttpDownloader(log, new SequencedHttpHandler(responses));
-        return (new MicrosoftAuthService(downloader, config, log), downloader, log);
+        return new AuthContext
+        {
+            Service = new MicrosoftAuthService(downloader, config, log),
+            Downloader = downloader,
+            Temp = temp,
+        };
     }
 
     // XErr 曾被当通用 HTTP 失败，把"没有 Xbox 档案"糊成"微软拒绝请求"
     [Fact]
     public async Task XboxLive的XErr被映射成具体原因()
     {
-        var (service, downloader, _) = CreateWithHandler(
+        using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, MsaTokenJson),
             (HttpStatusCode.Unauthorized, """{"Identity":"0","XErr":2148916233,"Message":"无 Xbox 档案"}"""),
             (HttpStatusCode.Unauthorized, """{"Identity":"0","XErr":2148916233,"Message":"无 Xbox 档案"}"""));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
-        using (downloader)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
-        {
-            var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
-                service.LoginWithDeviceCodeAsync(null, null, cts.Token));
+        var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
+            ctx.Service.LoginWithDeviceCodeAsync(null, null, cts.Token));
 
-            Assert.Equal(MsAuthFailure.NoXboxAccount, ex.Failure);
-            Assert.Contains("xbox.com", ex.ToUserMessage());
-        }
+        Assert.Equal(MsAuthFailure.NoXboxAccount, ex.Failure);
+        Assert.Contains("xbox.com", ex.ToUserMessage());
     }
 
     [Fact]
     public async Task 通用401的报错带上接口与服务端原话()
     {
-        var (service, downloader, _) = CreateWithHandler(
+        using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, MsaTokenJson),
             (HttpStatusCode.Unauthorized, """{"error":"invalid_token","error_description":"ticket rejected"}"""));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
-        using (downloader)
-        using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1)))
-        {
-            var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
-                service.LoginWithDeviceCodeAsync(null, null, cts.Token));
+        var ex = await Assert.ThrowsAsync<MsAuthException>(() =>
+            ctx.Service.LoginWithDeviceCodeAsync(null, null, cts.Token));
 
-            Assert.Contains("user.auth.xboxlive.com", ex.Message);
-            Assert.Contains("invalid_token", ex.Message);
-            Assert.Contains("401", ex.Message);
-        }
+        Assert.Contains("user.auth.xboxlive.com", ex.Message);
+        Assert.Contains("invalid_token", ex.Message);
+        Assert.Contains("401", ex.Message);
     }
 
     private sealed class SequencedHttpHandler : HttpMessageHandler

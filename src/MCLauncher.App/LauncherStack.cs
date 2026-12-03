@@ -380,9 +380,23 @@ public sealed class LauncherStack : IDisposable
         }
 
         var hasLoader = HasLoaderMarker(args, merged.Libraries);
-        if (!hasLoader && !string.IsNullOrWhiteSpace(merged.Id))
+        if (!hasLoader)
         {
-            return merged.Id!.Trim();
+            // 早期自建原版实例只把 id 改成实例名、没有 clientVersion，先把实例名当版本号就会去拉
+            // 不存在的版本（例如 loader/Eternal/...）。优先从客户端 jar 内的 version.json 还原真实版本。
+            if (!string.IsNullOrWhiteSpace(leafId))
+            {
+                var vanilla = Instances.ReadJarGameVersion(GameRoot, leafId);
+                if (!string.IsNullOrWhiteSpace(vanilla))
+                {
+                    return vanilla;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(merged.Id))
+            {
+                return merged.Id!.Trim();
+            }
         }
 
         foreach (var library in merged.Libraries ?? new List<Library>())

@@ -1,4 +1,4 @@
-﻿﻿﻿﻿using System.IO.Compression;
+﻿﻿﻿﻿﻿﻿using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using MCLauncher.Core.Models;

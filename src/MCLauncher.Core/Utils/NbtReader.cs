@@ -268,7 +268,42 @@ public static class NbtReader
         }
 
         var bytes = reader.ReadBytes(length);
-        return System.Text.Encoding.UTF8.GetString(bytes);
+        return ReadModifiedUtf8(bytes);
+    }
+
+    // Java 的 DataInputStream.readUTF 用的是 modified UTF-8：NUL 写成 C0 80，
+    // 增补字符（emoji 等）按代理对拆成两个 3 字节序列。标准 UTF-8 解码会得到乱码。
+    private static string ReadModifiedUtf8(byte[] bytes)
+    {
+        var builder = new System.Text.StringBuilder(bytes.Length);
+        var index = 0;
+
+        while (index < bytes.Length)
+        {
+            var first = bytes[index++] & 0xFF;
+            if (first < 0x80)
+            {
+                builder.Append((char)first);
+            }
+            else if ((first & 0xE0) == 0xC0 && index < bytes.Length)
+            {
+                var second = bytes[index++] & 0x3F;
+                builder.Append((char)(((first & 0x1F) << 6) | second));
+            }
+            else if ((first & 0xF0) == 0xE0 && index + 1 < bytes.Length)
+            {
+                var second = bytes[index++] & 0x3F;
+                var third = bytes[index++] & 0x3F;
+                builder.Append((char)(((first & 0x0F) << 12) | (second << 6) | third));
+            }
+            else
+            {
+                // 非法序列用替换字符兜底，别让整个 NBT 读取失败
+                builder.Append('\uFFFD');
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static void SeekString(BinaryReader reader)

@@ -12,7 +12,8 @@
     <SolidColorBrush x:Key="PanelSubtleTextBrush" Color="#5A5A5A"/>
     <SolidColorBrush x:Key="NavTextBrush" Color="#FFFFFF"/>
 
-    <Style x:Key="SkinButton" TargetType="Button">
+    <!-- TargetType 用 ButtonBase，便于 ToggleButton 复用同一套外观 -->
+    <Style x:Key="SkinButton" TargetType="ButtonBase">
         <Setter Property="Foreground" Value="#1A1A1A"/>
         <Setter Property="BorderBrush" Value="#9C9C9C"/>
         <Setter Property="BorderThickness" Value="1"/>
@@ -29,7 +30,7 @@
         </Setter>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ButtonBase">
                     <Border x:Name="Bd"
                             CornerRadius="3"
                             Background="{TemplateBinding Background}"
@@ -101,7 +102,8 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Cp" Property="TextElement.Foreground" Value="#1E90FF"/>
+                            <!-- 改设 Button 自身的 Foreground，ContentPresenter 的绑定才能收到新值 -->
+                            <Setter Property="Foreground" Value="#1E90FF"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

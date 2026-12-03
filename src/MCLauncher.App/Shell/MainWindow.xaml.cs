@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using MCLauncher.App.ViewModels;
 using MCLauncher.Core.Abstractions;
+using MCLauncher.Core.Logging;
 using MCLauncher.Core.Services;
 
 namespace MCLauncher.App.Shell;
@@ -170,14 +171,30 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 最大化时记录的是最大化尺寸，不能写回配置。
-        if (WindowState == WindowState.Normal)
+        try
         {
-            config.Settings.WindowWidth = (int)Math.Round(ActualWidth);
-            config.Settings.WindowHeight = (int)Math.Round(ActualHeight);
-        }
+            // 最大化时记录的是最大化尺寸，不能写回配置。
+            if (WindowState == WindowState.Normal)
+            {
+                config.Settings.WindowWidth = (int)Math.Round(ActualWidth);
+                config.Settings.WindowHeight = (int)Math.Round(ActualHeight);
+            }
 
-        config.Save();
+            if (config.Save())
+            {
+                // 关窗时已落盘，标记后 OnExit 不再重复保存。
+                App.ConfigSavedOnExit = true;
+            }
+            else
+            {
+                Log.Default.Warn("关闭时保存设置失败");
+            }
+        }
+        catch (Exception ex)
+        {
+            // 保存失败只记录日志，不阻塞关闭。
+            Log.Default.Error("关闭时保存设置失败", ex);
+        }
     }
 
     [DllImport("dwmapi.dll")]

@@ -18,14 +18,20 @@ public sealed class DownloadFileRows
         }
 
         var alive = new HashSet<string>(StringComparer.Ordinal);
+        // 同名文件可能来自不同目录，进度里没有完整路径，用「文件名 + 本次出现序号」作组合键，避免合并成一行。
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var file in files)
         {
-            alive.Add(file.Name);
+            occurrences.TryGetValue(file.Name, out var occurrence);
+            occurrences[file.Name] = occurrence + 1;
+            var key = $"{file.Name}\u0000{occurrence}";
 
-            if (!_rows.TryGetValue(file.Name, out var row))
+            alive.Add(key);
+
+            if (!_rows.TryGetValue(key, out var row))
             {
                 row = new InstallFileItem(file.Name);
-                _rows[file.Name] = row;
+                _rows[key] = row;
                 Items.Add(row);
             }
 

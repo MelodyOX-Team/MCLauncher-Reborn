@@ -68,6 +68,12 @@ public sealed class HomeViewModel : ViewModelBase
     private readonly ObservableCollection<MissingDependencyRow> _missingDependencies = new();
     private GameUpdateCheckRequest? _pendingUpdateRequest;
     private bool _isBusy;
+    private bool _isLaunching;
+
+    // 游戏输出在后台线程产生，先入队，UI 线程一次取走
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _incomingLaunchLines = new();
+    private int _launchLinePostPending;
+
     private string _accountName = "未选择账号";
     private string _accountTypeText = string.Empty;
     private ImageSource? _accountAvatar;
@@ -92,8 +98,9 @@ public sealed class HomeViewModel : ViewModelBase
         RefreshCommand = new RelayCommand(Refresh);
         CloseUpdateDialogCommand = new RelayCommand(CloseUpdateDialog);
 
-        _launchCommand = new AsyncRelayCommand(LaunchAsync, () => !IsBusy);
-        _completeCommand = new AsyncRelayCommand(OpenUpdateDialogAsync, () => !IsBusy && SelectedVersion is not null);
+        _launchCommand = new AsyncRelayCommand(LaunchAsync, () => !IsBusy && !IsLaunching);
+        _completeCommand = new AsyncRelayCommand(
+            OpenUpdateDialogAsync, () => !IsBusy && !IsLaunching && SelectedVersion is not null);
         _upgradeCommand = new AsyncRelayCommand(UpgradeAsync, () => CanUpgrade);
         LaunchCommand = _launchCommand;
         CompleteCommand = _completeCommand;
@@ -110,7 +117,8 @@ public sealed class HomeViewModel : ViewModelBase
             FlushLaunchOutput();
         };
 
-        _stack.LaunchLog.LineAdded += line => UiThread.Post(() => AppendLaunchLine(line));
+        // 游戏每秒可能输出几十行：先入线程安全队列，只投递一次到 UI 线程批量取走。
+        _stack.LaunchLog.LineAdded += EnqueueLaunchLine;
 
         _stack.Changed += (_, _) => UiThread.Post(Refresh);
         Refresh();
@@ -382,6 +390,7 @@ public sealed class HomeViewModel : ViewModelBase
     public bool CanUpgrade =>
         !IsUpdating
         && !IsCheckingUpdate
+        && !IsLaunching
         && ((_hasBodyUpdate && _includeBodyUpdate)
             || (_hasLoaderUpdate && _includeLoaderUpdate)
             || _modUpdates.Any(item => item.IsSelected)
@@ -410,6 +419,23 @@ public sealed class HomeViewModel : ViewModelBase
 
             _launchCommand.RaiseCanExecuteChanged();
             _completeCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    // 从点击启动一直保持到游戏窗口出现（或启动失败），期间禁止更新游戏等会替换文件的操作。
+    public bool IsLaunching
+    {
+        get => _isLaunching;
+        private set
+        {
+            if (!SetProperty(ref _isLaunching, value))
+            {
+                return;
+            }
+
+            _launchCommand.RaiseCanExecuteChanged();
+            _completeCommand.RaiseCanExecuteChanged();
+            _upgradeCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -669,6 +695,9 @@ public sealed class HomeViewModel : ViewModelBase
             CompleteBeforeLaunch = !settings.SkipIntegrityCheck,
             LauncherName = "MCLauncher-Reborn",
             LauncherVersion = "6.0",
+            VersionType = string.IsNullOrWhiteSpace(instance.VersionType)
+                ? settings.VersionType
+                : instance.VersionType,
         };
 
         return (options, javaPath, instanceJavaPath is not null);
@@ -733,11 +762,13 @@ public sealed class HomeViewModel : ViewModelBase
         string? configuredPath,
         bool explicitChoice)
     {
-        var required = _stack.Repository.Resolve(_stack.GameRoot, version.Id).RequiredJavaMajor;
+        // 版本解析和 Java 探测都会做磁盘 IO，探测还会等 java -version 最长 15 秒，不能占 UI 线程。
+        var required = await Task.Run(
+            () => _stack.Repository.Resolve(_stack.GameRoot, version.Id).RequiredJavaMajor);
 
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
-            var configured = _stack.Java.Probe(configuredPath!);
+            var configured = await Task.Run(() => _stack.Java.Probe(configuredPath!));
 
             if (configured is null && explicitChoice)
             {
@@ -843,6 +874,7 @@ public sealed class HomeViewModel : ViewModelBase
         var instanceDirectory = _stack.GetInstanceDirectory(version.Id, _stack.IsIsolated(version.Id));
 
         IsBusy = true;
+        IsLaunching = true;
         Progress = 0;
         LaunchSpeedText = string.Empty;
         _launchRows.Clear();
@@ -924,6 +956,7 @@ public sealed class HomeViewModel : ViewModelBase
                 Isolated = _stack.IsIsolated(version.Id),
                 JavaOverride = java,
                 AuthlibCacheDirectory = _stack.Config.ConfigDirectory,
+                ConfigDirectory = _stack.Config.ConfigDirectory,
             };
 
             process = await _stack.LaunchService.LaunchAsync(
@@ -960,29 +993,38 @@ public sealed class HomeViewModel : ViewModelBase
             _ = WatchExitAsync(process, version, instanceDirectory, launchedAt);
         }
 
-        await HideLaunchPanelAsync(session, process);
+        try
+        {
+            await HideLaunchPanelAsync(session, process);
+        }
+        finally
+        {
+            // 游戏窗口出现/启动失败/被新一次启动接管后才允许更新游戏
+            if (session == _launchSession)
+            {
+                IsLaunching = false;
+            }
+        }
     }
 
     private async Task HideLaunchPanelAsync(int session, GameProcess? process)
     {
-        var appeared = false;
-
+        // 启动失败（process 为空）时保留面板和输出，等用户手动关闭或下次启动再清理；
+        // 3 秒后自动清空会让人来不及看失败原因。
         if (process is null)
         {
-            await Task.Delay(TimeSpan.FromSeconds(3));
+            return;
         }
-        else
-        {
-            appeared = await WaitForGameWindowAsync(process, session);
-            if (session != _launchSession)
-            {
-                return;
-            }
 
-            if (appeared)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(3));
-            }
+        var appeared = await WaitForGameWindowAsync(process, session);
+        if (session != _launchSession)
+        {
+            return;
+        }
+
+        if (appeared)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
         }
 
         if (session != _launchSession)
@@ -1339,6 +1381,27 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
+    private void EnqueueLaunchLine(string line)
+    {
+        _incomingLaunchLines.Enqueue(line);
+
+        // 队列里已有待处理行时不再重复投递，避免每行都切一次 UI 线程
+        if (Interlocked.Exchange(ref _launchLinePostPending, 1) == 0)
+        {
+            UiThread.Post(DrainLaunchLines);
+        }
+    }
+
+    private void DrainLaunchLines()
+    {
+        Interlocked.Exchange(ref _launchLinePostPending, 0);
+
+        while (_incomingLaunchLines.TryDequeue(out var line))
+        {
+            AppendLaunchLine(line);
+        }
+    }
+
     private void AppendLaunchLine(string? line)
     {
         if (_suppressLaunchOutput || string.IsNullOrEmpty(line))
@@ -1376,6 +1439,13 @@ public sealed class HomeViewModel : ViewModelBase
         _launchFlushTimer.Stop();
         _pendingLaunchOutput.Clear();
         _launchBuilder.Clear();
+
+        // 上一次启动遗留的输出不能混进新会话
+        while (_incomingLaunchLines.TryDequeue(out _))
+        {
+        }
+
+        Interlocked.Exchange(ref _launchLinePostPending, 0);
         LaunchOutput = string.Empty;
     }
 

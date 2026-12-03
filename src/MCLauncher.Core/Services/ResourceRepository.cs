@@ -377,13 +377,27 @@ public sealed class ResourceRepository
         return resource;
     }
 
+    // 每次列表刷新都递归统计存档体积会明显卡顿；目录修改时间没变就复用上次结果。
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, long Size)>
+        SizeCache = new(StringComparer.OrdinalIgnoreCase);
+
     private static long EstimateSize(string directory)
     {
         try
         {
-            return new DirectoryInfo(directory)
+            var info = new DirectoryInfo(directory);
+            var stamp = info.LastWriteTimeUtc;
+            if (SizeCache.TryGetValue(directory, out var cached) && cached.Stamp == stamp)
+            {
+                return cached.Size;
+            }
+
+            var size = info
                 .EnumerateFiles("*", SearchOption.AllDirectories)
                 .Sum(f => f.Length);
+
+            SizeCache[directory] = (stamp, size);
+            return size;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

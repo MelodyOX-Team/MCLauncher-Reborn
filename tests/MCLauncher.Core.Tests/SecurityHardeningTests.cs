@@ -9,15 +9,9 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class SecurityHardeningTests
 {
-    [Fact]
+    [WindowsFact]
     public void 账号令牌落盘会加密且可还原()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            // DPAPI 仅 Windows 可用；xunit 2.9.3 无 Assert.Skip，只能直接返回
-            return;
-        }
-
         var account = new Account
         {
             Kind = AccountKind.Microsoft,

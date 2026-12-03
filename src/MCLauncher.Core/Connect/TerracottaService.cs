@@ -342,8 +342,15 @@ public sealed class TerracottaService : IDisposable
             Publish(ready);
             return ready;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // 用户主动取消也要停掉进程和本地 HTTP，否则端口和进程会残留
+            await StopAsync().ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // HttpClient 超时抛的是 TaskCanceledException（ct 未取消），必须走这里清理
             await StopAsync().ConfigureAwait(false);
             Publish(new TerracottaState
             {
@@ -490,8 +497,10 @@ public sealed class TerracottaService : IDisposable
             {
                 body = await GetAsync(http, "/state", ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            catch (Exception ex) when (!ct.IsCancellationRequested
+                                       && ex is HttpRequestException or IOException or TaskCanceledException)
             {
+                // 本地 HTTP 超过 8 秒会抛 TaskCanceledException，按单次失败重试，不能整体中断
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 continue;
             }
@@ -517,7 +526,8 @@ public sealed class TerracottaService : IDisposable
                     {
                         await GetAsync(http, "/state/ide", ct).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is HttpRequestException or IOException)
+                    catch (Exception ex) when (!ct.IsCancellationRequested
+                                               && ex is HttpRequestException or IOException or TaskCanceledException)
                     {
                     }
 

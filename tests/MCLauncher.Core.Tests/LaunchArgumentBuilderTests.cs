@@ -77,7 +77,9 @@ public sealed class LaunchArgumentBuilderTests
         LaunchOptions options,
         Account account,
         string gameDirectory,
-        string? workingDirectory = null)
+        string? workingDirectory = null,
+        string? versionTypePatchDirectory = null,
+        IReadOnlyList<string>? classpathOverride = null)
     {
         var version = Parse(versionJson);
         return new LaunchContext
@@ -94,6 +96,8 @@ public sealed class LaunchArgumentBuilderTests
             LibrariesDirectory = Path.Combine(gameDirectory, "libraries"),
             ClientJarPath = Path.Combine(gameDirectory, "versions", version.Id!, version.Id! + ".jar"),
             AssetsIndexName = version.Assets,
+            VersionTypePatchDirectory = versionTypePatchDirectory,
+            ClasspathOverride = classpathOverride,
         };
     }
 
@@ -196,6 +200,41 @@ public sealed class LaunchArgumentBuilderTests
     {
         var command = Build(ModernJson, new LaunchOptions());
         Assert.DoesNotContain(command.Classpath, "只在本平台用");
+    }
+
+    [Fact]
+    public void 版本名补丁目录排在classpath最前面()
+    {
+        var patch = @"C:\mclcfg\version-type-patch\abc";
+        var context = CreateContext(
+            ModernJson, new LaunchOptions(), Account.CreateOffline("Player"), @"C:\mc",
+            versionTypePatchDirectory: patch);
+
+        var command = new LaunchArgumentBuilder(new TestLog()).Build(context);
+        var entries = command.Classpath.Split(Path.PathSeparator);
+
+        Assert.Equal(3, entries.Length);
+        Assert.Equal(patch, entries[0]);
+        Assert.EndsWith("gson-2.10.1.jar", entries[1], StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("1.20.4.jar", entries[2], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void 类路径被覆盖时补丁目录仍然最前()
+    {
+        var patch = @"C:\mclcfg\version-type-patch\abc";
+        var context = CreateContext(
+            ModernJson, new LaunchOptions(), Account.CreateOffline("Player"), @"C:\mc",
+            versionTypePatchDirectory: patch,
+            classpathOverride: new[] { @"C:\mc\a.jar", @"C:\mc\b.jar" });
+
+        var command = new LaunchArgumentBuilder(new TestLog()).Build(context);
+        var entries = command.Classpath.Split(Path.PathSeparator);
+
+        Assert.Equal(3, entries.Length);
+        Assert.Equal(patch, entries[0]);
+        Assert.Equal(@"C:\mc\a.jar", entries[1]);
+        Assert.Equal(@"C:\mc\b.jar", entries[2]);
     }
 
     [Fact]

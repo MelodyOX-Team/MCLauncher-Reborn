@@ -199,4 +199,59 @@ public sealed class InstanceServiceTests
         Assert.Null(instances.ReadJarGameVersion(temp.Path, "Eternal"));
         Assert.Null(instances.ReadJarGameVersion(temp.Path, "不存在"));
     }
+
+    [Fact]
+    public async Task DeleteAsync删除实例并清掉覆盖项()
+    {
+        using var temp = new TempDirectory();
+        var instances = Create(temp, out var repository);
+
+        repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>(
+            """{"id":"26.3","mainClass":"net.minecraft.client.main.Main"}""")!);
+
+        var config = instances.Load(temp.Path, "26.3");
+        config.MaxMemoryMb = 4096;
+        instances.Save(temp.Path, "26.3", config);
+
+        Assert.True(await instances.DeleteAsync(temp.Path, "26.3"));
+
+        Assert.False(repository.IsInstalled(temp.Path, "26.3"));
+        Assert.Null(instances.Load(temp.Path, "26.3").MaxMemoryMb);
+    }
+
+    [Fact]
+    public async Task 删除实例失败时不会提前清除覆盖项()
+    {
+        using var temp = new TempDirectory();
+        var instances = Create(temp, out var repository);
+
+        repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>(
+            """{"id":"26.3","mainClass":"net.minecraft.client.main.Main"}""")!);
+
+        var config = instances.Load(temp.Path, "26.3");
+        config.MaxMemoryMb = 4096;
+        instances.Save(temp.Path, "26.3", config);
+
+        // 独占打开实例目录内的文件，让递归删除在 Windows 上抛错
+        var lockedFile = Path.Combine(
+            VersionRepository.VersionDirectory(temp.Path, "26.3"),
+            "locked.jar");
+        File.WriteAllText(lockedFile, "lock");
+        using var holder = new FileStream(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        Exception? error = null;
+        try
+        {
+            await instances.DeleteAsync(temp.Path, "26.3");
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+
+        Assert.NotNull(error);
+
+        // 删除失败时覆盖项必须保留，否则重新打开实例会丢失内存等配置
+        Assert.Equal(4096, instances.Load(temp.Path, "26.3").MaxMemoryMb);
+    }
 }

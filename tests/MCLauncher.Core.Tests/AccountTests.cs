@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Tests.Support;
@@ -268,6 +271,90 @@ public sealed class AccountTests
 
             Assert.Equal("单通道账号", Assert.Single(new AccountService(config, log).Accounts).Name);
         });
+    }
+
+    // 旧版在 TPM 模式额外写过一份 DPAPI 备份；按旧格式造一份文件，验证能读取、会迁移并清掉旧字段
+    [WindowsFact]
+    public void 旧版带DPAPI备份旁路的账号文件会被读取并按新格式重写()
+    {
+        WithConfig((config, log, dir) =>
+        {
+            var account = Account.CreateOffline("旧版备份账号");
+            var vault = CreateLegacyVault(account);
+
+            Directory.CreateDirectory(config.ConfigDirectory);
+            var path = Path.Combine(config.ConfigDirectory, AccountStore.FileName);
+            File.WriteAllText(path, JsonUtil.Serialize(vault));
+
+            config.Settings.SelectedAccountUuid = account.Uuid;
+            config.Save();
+
+            var service = new AccountService(config, log);
+
+            // 主通道（tpm2）不可用时应回落到 DPAPI 备份通道，账号仍能读出来
+            Assert.Equal("旧版备份账号", Assert.Single(service.Accounts).Name);
+            Assert.Equal(account.Uuid, service.Selected?.Uuid);
+            Assert.True(log.Contains("DPAPI 备份旁路"), "应记录旧版备份通道迁移日志");
+
+            // 迁移后立即按单通道格式重写，旧字段消失
+            var rewritten = File.ReadAllText(path);
+            Assert.DoesNotContain("machineKeyFallback", rewritten);
+            Assert.DoesNotContain("outerFallback", rewritten);
+            Assert.Contains("\"protector\"", rewritten);
+
+            // 重写后的文件仍能正常读取
+            Assert.Equal("旧版备份账号", Assert.Single(new AccountService(config, log).Accounts).Name);
+        });
+    }
+
+    private static readonly Assembly CoreAssembly = typeof(AccountStore).Assembly;
+
+    // 按旧版格式构造 vault：主通道给不可用的 TPM 数据，备用通道是真实的 DPAPI 封装
+    private static object CreateLegacyVault(Account account)
+    {
+        var dataKey = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var accountsJson = JsonUtil.Serialize(new List<Account> { account });
+            var payload = (byte[])InvokeInternal(
+                "MCLauncher.Core.Security.AesGcmBox",
+                "Wrap",
+                dataKey,
+                Encoding.UTF8.GetBytes(accountsJson))!;
+
+            var inner = (byte[])InvokeInternal("MCLauncher.Core.Security.LauncherKey", "Wrap", dataKey)!;
+
+            // 旧版备用通道固定用 DPAPI 保护，不能跟随当前环境优先选 TPM
+            var sealedBlob = InvokeInternal("MCLauncher.Core.Security.MachineKey", "WrapWithDpapi", inner);
+            var blobType = sealedBlob.GetType();
+            var keyBlob = (string)blobType.GetProperty("KeyBlob")!.GetValue(sealedBlob)!;
+            var wrapped = (byte[])blobType.GetProperty("Wrapped")!.GetValue(sealedBlob)!;
+
+            return new
+            {
+                readme = AccountStore.ReadmeText,
+                version = 1,
+                protector = "tpm2",
+                machineKey = "不可用的旧 TPM 密钥",
+                outer = Convert.ToBase64String(new byte[] { 1, 2, 3 }),
+                payload = Convert.ToBase64String(payload),
+                machineKeyFallback = keyBlob,
+                outerFallback = Convert.ToBase64String(wrapped),
+            };
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(dataKey);
+        }
+    }
+
+    // 这些安全类型是 internal，测试不引用生产代码内部实现，只在测试里借反射复用其封装逻辑
+    private static object InvokeInternal(string typeName, string methodName, params object?[] args)
+    {
+        var type = CoreAssembly.GetType(typeName, throwOnError: true)!;
+        var method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException(typeName, methodName);
+        return method.Invoke(null, args)!;
     }
 
     private static void WithConfig(Action<ConfigService, TestLog, string> body)

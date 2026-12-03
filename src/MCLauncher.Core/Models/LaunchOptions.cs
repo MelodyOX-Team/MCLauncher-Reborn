@@ -70,6 +70,9 @@ public sealed class LaunchOptions
 
     public string LauncherVersion { get; init; } = "6.0";
 
+    // 主菜单左下角的版本类型（启动器品牌），为空时由 LaunchArgumentBuilder 使用默认品牌
+    public string? VersionType { get; init; }
+
     public bool CompleteBeforeLaunch { get; init; } = true;
 
     public bool HasCustomResolution => Width > 0 && Height > 0;

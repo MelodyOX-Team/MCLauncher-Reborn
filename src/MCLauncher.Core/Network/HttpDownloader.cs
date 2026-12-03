@@ -35,6 +35,10 @@ public sealed class HttpDownloader : IDisposable
     private readonly object _gateLock = new();
     private bool _disposed;
 
+    // 同一目标文件可能被不同批次同时下载，按规范化路径串行化，避免两个流程同时写坏 .part
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> TargetLocks =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public HttpDownloader(ILogger log, HttpMessageHandler? handler = null)
     {
         _log = log;
@@ -292,6 +296,29 @@ public sealed class HttpDownloader : IDisposable
         CancellationToken ct = default,
         int maxConnections = 1)
     {
+        var key = PathUtil.Normalize(targetPath);
+        var gate = TargetLocks.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            return await DownloadCoreAsync(candidates, targetPath, checker, progress, ct, maxConnections)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<DownloadOutcome> DownloadCoreAsync(
+        IReadOnlyList<DownloadCandidate> candidates,
+        string targetPath,
+        FileChecker checker,
+        IProgress<DownloadProgress>? progress = null,
+        CancellationToken ct = default,
+        int maxConnections = 1)
+    {
         if (checker.Check(targetPath))
         {
             var size = checker.Size >= 0 ? checker.Size : 0;
@@ -365,6 +392,15 @@ public sealed class HttpDownloader : IDisposable
                     _log.Warn(
                         $"下载失败（{candidate.SourceName} 第 {attempt}/{MaxAttemptsPerCandidate} 次，文件 {Path.GetFileName(targetPath)}）",
                         ex);
+
+                    // 校验失败多半是源文件本身不完整/被替换，同一源再下一次没意义，最多重试一次后换源。
+                    var checksumFailure = ex is InvalidDataException
+                                          && ex.Message.StartsWith("校验不通过", StringComparison.Ordinal);
+                    if (checksumFailure && attempt >= 2)
+                    {
+                        break;
+                    }
+
                     if (attempt < MaxAttemptsPerCandidate)
                     {
                         await Task.Delay(TimeSpan.FromMilliseconds(300 * attempt), ct).ConfigureAwait(false);
@@ -443,8 +479,19 @@ public sealed class HttpDownloader : IDisposable
         var partPath = targetPath + ".part";
         PathUtil.EnsureParentDirectory(targetPath);
 
-        // 分片下载不支持沿用旧的单流分片，直接重建
-        TryDelete(partPath);
+        // 上次可能已经完整下载或下了一部分：完整且校验通过就直接复用；
+        // 其余情况交给单连接流程续传，不能无脑删掉重下。
+        if (File.Exists(partPath))
+        {
+            if (new FileInfo(partPath).Length == total.Value && checker.Check(partPath))
+            {
+                File.Move(partPath, targetPath, overwrite: true);
+                progress?.Report(new DownloadProgress(total.Value, total.Value));
+                return true;
+            }
+
+            return false;
+        }
 
         try
         {
@@ -588,6 +635,9 @@ public sealed class HttpDownloader : IDisposable
             }
 
             var position = offset;
+
+            // 记录本次尝试已计入全局进度的字节数，失败重试前回滚，避免进度虚高
+            var written = 0L;
             await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
 
@@ -606,8 +656,15 @@ public sealed class HttpDownloader : IDisposable
                     await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), position, ct)
                         .ConfigureAwait(false);
                     position += read;
+                    written += read;
                     reporter.Add(read);
                 }
+            }
+            catch
+            {
+                // 重试会从上次成功的 offset 重新下载这段数据，先扣掉已上报的进度
+                reporter.Rollback(written);
+                throw;
             }
             finally
             {
@@ -631,6 +688,10 @@ public sealed class HttpDownloader : IDisposable
         var existing = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
 
         using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Url);
+
+        // 禁用压缩：Accept-Encoding 协商后 Content-Length 会变成压缩后长度，截断校验就不可靠了
+        request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
+
         if (existing > 0)
         {
             request.Headers.Range = new RangeHeaderValue(existing, null);
@@ -712,6 +773,14 @@ public sealed class HttpDownloader : IDisposable
             {
                 TryDelete(partPath);
                 throw new InvalidDataException($"下载不完整：期望 {totalBytes} 字节，实际收到 {received} 字节");
+            }
+
+            // chunked 且没有 Content-Length 时无法确认「传完」还是「对端提前断开」，
+            // 没有哈希/长度约束就不能把 ExistenceOnly 判成功。
+            if (totalBytes < 0 && !checker.HasConstraint)
+            {
+                TryDelete(partPath);
+                throw new InvalidDataException("无法确认下载完整性：远端未提供长度，且没有可校验的哈希或长度");
             }
         }
 
@@ -907,7 +976,7 @@ public sealed class HttpDownloader : IDisposable
             _lastTicks = Stopwatch.GetTimestamp();
         }
 
-        public void Add(int bytes)
+        public void Add(long bytes)
         {
             var received = Interlocked.Add(ref _received, bytes);
             if (_progress is null)
@@ -929,6 +998,14 @@ public sealed class HttpDownloader : IDisposable
 
                 // 在锁内上报，避免并发分片把较小的进度值后报出去
                 _progress.Report(new DownloadProgress(received, _total));
+            }
+        }
+
+        public void Rollback(long bytes)
+        {
+            if (bytes > 0)
+            {
+                Interlocked.Add(ref _received, -bytes);
             }
         }
 
@@ -957,30 +1034,26 @@ public sealed class HttpDownloader : IDisposable
 
         public async Task<IDisposable> EnterAsync(CancellationToken ct)
         {
-            await _semaphore.WaitAsync(ct).ConfigureAwait(false);
-
-            try
+            // 先原子抢占限速时隙再排队等连接名额，避免持名额空等把并发卡死
+            while (_minIntervalTicks > 0)
             {
-                while (_minIntervalTicks > 0)
+                var now = DateTime.UtcNow.Ticks;
+                var next = Interlocked.Read(ref _nextAllowedTicks);
+                if (now >= next)
                 {
-                    var now = DateTime.UtcNow.Ticks;
-                    var next = Volatile.Read(ref _nextAllowedTicks);
-                    if (now >= next)
+                    if (Interlocked.CompareExchange(ref _nextAllowedTicks, now + _minIntervalTicks, next) == next)
                     {
-                        Volatile.Write(ref _nextAllowedTicks, now + _minIntervalTicks);
                         break;
                     }
 
-                    var wait = TimeSpan.FromTicks(Math.Min(next - now, TimeSpan.TicksPerMillisecond * 500));
-                    await Task.Delay(wait, ct).ConfigureAwait(false);
+                    continue;
                 }
-            }
-            catch
-            {
-                _semaphore.Release();
-                throw;
+
+                var wait = TimeSpan.FromTicks(Math.Min(next - now, TimeSpan.TicksPerMillisecond * 500));
+                await Task.Delay(wait, ct).ConfigureAwait(false);
             }
 
+            await _semaphore.WaitAsync(ct).ConfigureAwait(false);
             return new Releaser(_semaphore);
         }
 

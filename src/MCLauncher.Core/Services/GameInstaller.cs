@@ -206,6 +206,15 @@ public sealed class GameInstaller
         merged.InheritsFrom = null;
         merged.Jar = instanceId;
 
+        // 实例 id 换成自定义名称后，原版游戏版本会丢失；记到 clientVersion，
+        // 供引擎管理安装加载器、资源筛选等按真实 MC 版本工作。
+        if (string.IsNullOrWhiteSpace(merged.ClientVersion))
+        {
+            merged.ClientVersion = string.IsNullOrWhiteSpace(baseVersion.ClientVersion)
+                ? baseVersion.Id
+                : baseVersion.ClientVersion;
+        }
+
         _log.Info(loaderVersion is null
             ? $"直接安装原版实例 {instanceId}（{baseVersion.Id}）"
             : $"直接安装实例 {instanceId}（{baseVersion.Id} + {loaderVersion.Id}）");
@@ -804,7 +813,25 @@ public sealed class GameInstaller
 
             try
             {
+                // 用 jar 长度 + 修改时间做标记：没变就跳过，旧版本每次启动都重写全部 DLL 会触发杀软扫描。
+                var jarInfo = new FileInfo(plan.JarPath);
+                var stampPath = Path.Combine(
+                    nativesDirectory,
+                    ".native-" + HashUtil.Sha1OfString(plan.JarPath)[..16] + ".stamp");
+                var stamp = $"{jarInfo.Length}:{jarInfo.LastWriteTimeUtc.Ticks}";
+
+                var hasExtractedFiles = Directory.EnumerateFiles(nativesDirectory).Any(file =>
+                    !Path.GetFileName(file).StartsWith(".native-", StringComparison.Ordinal));
+
+                if (hasExtractedFiles
+                    && File.Exists(stampPath)
+                    && string.Equals(File.ReadAllText(stampPath).Trim(), stamp, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 ArchiveUtil.ExtractZip(plan.JarPath, nativesDirectory, plan.Library.ExtractExclusions, overwrite: true);
+                File.WriteAllText(stampPath, stamp);
                 _log.Trace($"已解压 natives：{plan.Library.Name}");
             }
             catch (Exception ex)

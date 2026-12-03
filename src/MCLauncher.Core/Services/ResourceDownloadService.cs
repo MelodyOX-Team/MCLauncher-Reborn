@@ -105,6 +105,12 @@ public sealed class ResourceDownloadService
             {
                 _log.Info($"已下载文件：{target}");
             }
+            else
+            {
+                // 失败时清掉半成品，否则下次同名下载会把残缺 .part 当续传起点
+                TryDeleteFile(target);
+                TryDeleteFile(target + ".part");
+            }
 
             return result;
         }
@@ -149,6 +155,14 @@ public sealed class ResourceDownloadService
             var targetName = disabled ? fileName + ResourceRepository.DisabledSuffix : fileName;
 
             target = Path.Combine(directory, targetName);
+
+            // 新版本文件名可能被另一个无关文件占用；与 TargetFileName 分支一致，先拒绝覆盖。
+            if (!PathUtil.IsSamePath(target, replacePath)
+                && (File.Exists(target) || Directory.Exists(target)))
+            {
+                return ResourceDownloadResult.Fail($"已存在同名文件：{Path.GetFileName(target)}");
+            }
+
             if (!TryReserve(target))
             {
                 return ResourceDownloadResult.Fail("该资源正在更新，请稍后再试。");
@@ -202,9 +216,14 @@ public sealed class ResourceDownloadService
             }
 
             if (request.ReplacePath is { Length: > 0 } replacedPath
-                && !PathUtil.IsSamePath(replacedPath, target))
+                && !PathUtil.IsSamePath(replacedPath, target)
+                && !TryDeleteFile(replacedPath))
             {
-                TryDeleteFile(replacedPath);
+                // 旧文件被游戏或杀软占用时，两个版本会同时留在目录里，游戏会同时加载并可能崩溃。
+                _log.Warn($"旧资源删除失败，新旧文件会同时存在：{replacedPath}");
+                return ResourceDownloadResult.Fail(
+                    $"新文件已下载，但旧文件无法删除（可能被游戏或杀毒软件占用）："
+                    + $"{Path.GetFileName(replacedPath)}。请关闭游戏后手动删除旧文件，否则两个版本会同时加载。");
             }
 
             _log.Info($"已下载 {ResourceRepository.DisplayName(request.Kind)}：{fileName}");
@@ -519,7 +538,7 @@ public sealed class ResourceDownloadService
         }
     }
 
-    private static void TryDeleteFile(string path)
+    private static bool TryDeleteFile(string path)
     {
         try
         {
@@ -527,12 +546,16 @@ public sealed class ResourceDownloadService
             {
                 File.Delete(path);
             }
+
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
+            return false;
         }
     }
 

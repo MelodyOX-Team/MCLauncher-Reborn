@@ -21,6 +21,9 @@ public sealed class GameLaunchRequest
     public JavaInfo? JavaOverride { get; init; }
 
     public string? AuthlibCacheDirectory { get; init; }
+
+    // 启动器配置目录，用于存放新版主菜单的 version.json 补丁
+    public string? ConfigDirectory { get; init; }
 }
 
 public sealed class GameLaunchService
@@ -147,6 +150,13 @@ public sealed class GameLaunchService
             }
         }
 
+        var versionTypePatchDirectory = VersionTypePatchService.TryPrepare(
+            clientJarPath,
+            request.VersionId,
+            request.Options.VersionType,
+            request.ConfigDirectory,
+            _log);
+
         var context = new LaunchContext
         {
             Version = version,
@@ -167,6 +177,7 @@ public sealed class GameLaunchService
             AuthlibInjectorJar = authlibJar,
             AuthlibServer = request.Account.AuthServer,
             AuthlibPrefetchedMetadata = authlibPrefetched,
+            VersionTypePatchDirectory = versionTypePatchDirectory,
         };
 
         if (request.Isolated)
@@ -175,6 +186,7 @@ public sealed class GameLaunchService
         }
 
         ApplyFullscreenOption(context.GameDirectory, request.Options.WindowMode == GameWindowMode.Fullscreen);
+        ApplyDefaultLanguage(context.GameDirectory);
 
         var command = _argumentBuilder.Build(context);
         _log.Info($"使用 Java {java.MajorVersion}（{java.Path}）启动 {request.VersionId}");
@@ -204,6 +216,30 @@ public sealed class GameLaunchService
                                        or NotSupportedException)
         {
             throw new InvalidOperationException($"游戏运行路径不可用：{path}", ex);
+        }
+    }
+
+    // 国产启动器习惯：首次启动直接中文。只在缺少 lang 时补，玩家手动改过语言就不覆盖。
+    private void ApplyDefaultLanguage(string gameDirectory)
+    {
+        try
+        {
+            var path = Path.Combine(gameDirectory, "options.txt");
+            var lines = File.Exists(path)
+                ? File.ReadAllLines(path).ToList()
+                : new List<string>();
+
+            if (lines.Any(line => line.StartsWith("lang:", StringComparison.Ordinal)))
+            {
+                return;
+            }
+
+            lines.Add("lang:zh_cn");
+            File.WriteAllLines(path, lines);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"写入 options.txt 的默认语言失败：{gameDirectory}", ex);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,6 +11,30 @@ public partial class AccountsPage : UserControl
     public AccountsPage()
     {
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+    }
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.OldValue is INotifyPropertyChanged oldViewModel)
+        {
+            oldViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        if (e.NewValue is INotifyPropertyChanged newViewModel)
+        {
+            newViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // 取消、切换登录方式或登录完成后都要清空，避免下次打开看到上次的密码。
+        if (e.PropertyName == nameof(AccountsViewModel.IsExternalDialogOpen)
+            && sender is AccountsViewModel { IsExternalDialogOpen: false })
+        {
+            ExternalPasswordBox.Password = string.Empty;
+        }
     }
 
     private void OnAccountRowDoubleClick(object sender, MouseButtonEventArgs e)

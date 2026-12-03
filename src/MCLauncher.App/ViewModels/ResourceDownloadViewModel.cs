@@ -758,6 +758,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _dependencyInstallCts = null;
 
         MissingDependencies.Clear();
+        IsResolvingDependencies = false;
         IsDependencyPromptOpen = false;
         IsDependencyInstalling = false;
         DependencyProgress = 0;
@@ -1709,9 +1710,12 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         IsFileNameDialogOpen = false;
 
         // 这里会换掉 _detailCts，旧请求的 finally 因引用不匹配会跳过复位，
-        // 不先手动收尾 IsBusy 会永远停在 true。
+        // 不先手动收尾 IsBusy 会永远停在 true；但下载还在跑时不能替它复位。
         CancelDetailRequest();
-        IsBusy = false;
+        if (!IsDownloading)
+        {
+            IsBusy = false;
+        }
 
         if (_detailHistory.Count == 0)
         {
@@ -1894,13 +1898,15 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         finally
         {
-            if (ReferenceEquals(_resolveCts, cts))
+            // 只有当前请求能复位共享状态，被取消/被替换的旧请求别把新请求的忙碌标记清掉
+            var isCurrent = ReferenceEquals(_resolveCts, cts);
+            if (isCurrent)
             {
                 _resolveCts = null;
+                IsResolvingDependencies = false;
             }
 
             cts.Dispose();
-            IsResolvingDependencies = false;
 
             if (IsVersionDialogOpen
                 && DialogVersion is not null
@@ -1980,6 +1986,15 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         IsFileNameDialogOpen = false;
         _resolveCts?.Cancel();
         _resolveCts = null;
+
+        // 旧请求的 finally 会因引用不匹配跳过复位，这里不手动清会永远卡在「解析中」
+        IsResolvingDependencies = false;
+
+        // 取消详情对话框时如果正在下载，要真正停掉下载，不能只关界面
+        if (IsDownloading)
+        {
+            _downloadCts?.Cancel();
+        }
     }
 
     private void InstallToInstance()

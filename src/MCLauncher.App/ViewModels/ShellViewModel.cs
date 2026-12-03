@@ -341,13 +341,25 @@ public sealed class ShellViewModel : ViewModelBase
             try
             {
                 _updater.Apply();
+            }
+            catch (Exception ex)
+            {
+                // 替换失败：允许再次下载重试，并给出明确指引（AsyncRelayCommand 只会记日志，不会弹窗）。
+                _updateReady = false;
+                UpdateMessage = $"替换失败：{ex.Message}，可再次点击重试，或到 Release 页面手动下载";
+                return;
+            }
+
+            try
+            {
                 LauncherUpdater.Restart();
                 Application.Current?.Shutdown();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
-                UpdateMessage = $"替换失败：{ex.Message}，可到 Release 页面手动下载";
-                throw;
+                // 文件已经替换成功，只是自动重启失败；不能再提示「替换失败」。
+                _updateReady = false;
+                UpdateMessage = $"更新已替换，但自动重启失败：{ex.Message}。请手动重启启动器完成更新。";
             }
 
             return;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using MCLauncher.Core.Abstractions;
 using MCLauncher.Core.Models;
@@ -41,6 +42,12 @@ public sealed class AccountHealthService
     private readonly ConfigService _config;
     private readonly ILogger _log;
 
+    // 「检查账号」与「启动游戏」可能同时拿同一份 refresh_token 去刷新；微软的令牌会轮换，
+    // 并发刷新会一个成功一个 invalid_grant，最后写者还可能把新令牌覆盖成旧值。
+    // 这里按账号 UUID 串行化刷新，并在锁内重新读取最新账号。
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _refreshLocks =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public AccountHealthService(
         AccountService accounts,
         MicrosoftAuthService msAuth,
@@ -69,9 +76,9 @@ public sealed class AccountHealthService
 
         try
         {
-            var refreshed = await RefreshAsync(account, ct).ConfigureAwait(false);
+            var refreshed = await WithRefreshLockAsync(
+                account, latest => RefreshAsync(latest, ct), ct).ConfigureAwait(false);
 
-            _accounts.Update(refreshed);
             _accounts.SetDisabled(refreshed, false);
             _config.Save();
 
@@ -125,13 +132,20 @@ public sealed class AccountHealthService
 
         try
         {
-            var prepared = account.IsMicrosoft
-                ? await _msAuth.EnsureFreshAsync(account, TimeSpan.FromMinutes(5), null, ct).ConfigureAwait(false)
-                : await _authlib.EnsureValidAsync(account, ct).ConfigureAwait(false);
+            return await WithRefreshLockAsync(
+                account,
+                latest =>
+                {
+                    if (latest.IsDisabled)
+                    {
+                        throw new AccountUnavailableException(DescribeDisabled(latest));
+                    }
 
-            _accounts.Update(prepared);
-            _config.Save();
-            return prepared;
+                    return latest.IsMicrosoft
+                        ? _msAuth.EnsureFreshAsync(latest, TimeSpan.FromMinutes(5), null, ct)
+                        : _authlib.EnsureValidAsync(latest, ct);
+                },
+                ct).ConfigureAwait(false);
         }
         catch (MsAuthException ex) when (IsPermanent(ex.Failure))
         {
@@ -144,6 +158,33 @@ public sealed class AccountHealthService
             _accounts.SetDisabled(account, true, ex.Message);
             _config.Save();
             throw new AccountUnavailableException(DescribeDisabled(account), ex);
+        }
+    }
+
+    // 锁内重新取最新账号，避免用等锁前的旧令牌覆盖掉别人刚刷新出来的新令牌；
+    // 刷新成功后立即落盘，下一次等待者才能读到新值。
+    private async Task<Account> WithRefreshLockAsync(
+        Account account,
+        Func<Account, Task<Account>> refresh,
+        CancellationToken ct)
+    {
+        var gate = _refreshLocks.GetOrAdd(account.Uuid, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+
+        try
+        {
+            var latest = _accounts.Accounts.FirstOrDefault(a =>
+                             string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase))
+                         ?? account;
+
+            var refreshed = await refresh(latest).ConfigureAwait(false);
+            _accounts.Update(refreshed);
+            _config.Save();
+            return refreshed;
+        }
+        finally
+        {
+            gate.Release();
         }
     }
 

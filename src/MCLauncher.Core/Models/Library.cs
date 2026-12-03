@@ -129,10 +129,19 @@ public sealed class Library
     public IReadOnlyList<string> ExtractExclusions =>
         Extract?.Exclude is { Count: > 0 } exclusions ? exclusions : new[] { "META-INF/" };
 
-    public string DedupKey() =>
-        string.IsNullOrWhiteSpace(Name)
-            ? $"{Guid.NewGuid():N}"
-            : $"{Name}#{(IsNativeLibrary ? "n" : "a")}";
+    public string DedupKey()
+    {
+        var kind = IsNativeLibrary ? "n" : "a";
+        if (!string.IsNullOrWhiteSpace(Name))
+        {
+            return $"{Name}#{kind}";
+        }
+
+        // 无名库也要有稳定键，否则每次生成新 Guid，重复条目永远无法去重。
+        var artifact = Downloads?.Artifact;
+        var identity = artifact?.Path ?? artifact?.Url ?? Url ?? "(unnamed)";
+        return $"{identity}#{kind}";
+    }
 
     public override string ToString() => Name ?? "(未命名)";
 

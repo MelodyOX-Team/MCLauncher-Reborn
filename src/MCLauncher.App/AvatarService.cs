@@ -25,6 +25,8 @@ public sealed class AvatarService
 
     // 主页和账号页各有一个 AvatarService，缓存放静态里共享，切账号时先用缓存顶上，别先闪默认头像。
     private static readonly ConcurrentDictionary<string, ImageSource> HeadCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTime> HeadMissUntil = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Task<ImageSource?>> HeadLookups = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, ImageSource> PremiumHeads = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, DateTime> PremiumMissUntil = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Task<ImageSource?>> PremiumLookups = new(StringComparer.OrdinalIgnoreCase);
@@ -361,50 +363,77 @@ public sealed class AvatarService
 
         var cachePath = Path.Combine(_cacheDirectory, cacheKey + ".png");
         var cached = TryLoadBitmap(cachePath);
-        if (cached is not null && DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) < CacheLifetime)
+        if (cached is not null && IsFreshFile(cachePath, CacheLifetime))
         {
             HeadCache[cacheKey] = cached;
             return cached;
         }
 
+        // 无纹理/404/网络失败都记负缓存：每次账号列表刷新都重试会造成请求风暴。
+        if (HeadMissUntil.TryGetValue(cacheKey, out var until) && until > DateTime.UtcNow)
+        {
+            return cached;
+        }
+
+        if (IsFreshFile(MissPath(cacheKey), FailureBackoff))
+        {
+            return cached;
+        }
+
+        // 主页和账号页可能同时请求同一账号，共用一个任务，少打几次 Mojang/外置服。
+        var task = HeadLookups.GetOrAdd(cacheKey, _ => LoadHeadCoreAsync(profileUrl, cacheKey));
         try
         {
-            var skinUrl = await ResolveSkinUrlAsync(profileUrl, ct).ConfigureAwait(false);
+            return await task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = task.ContinueWith(
+                _ => HeadLookups.TryRemove(new KeyValuePair<string, Task<ImageSource?>>(cacheKey, task)),
+                TaskScheduler.Default);
+        }
+    }
+
+    private async Task<ImageSource?> LoadHeadCoreAsync(string profileUrl, string cacheKey)
+    {
+        try
+        {
+            // 共享任务不跟随单个调用方取消，避免一方取消让另一方也拿不到头像。
+            var skinUrl = await ResolveSkinUrlAsync(profileUrl, CancellationToken.None).ConfigureAwait(false);
             if (skinUrl is null)
             {
-                return RememberHead(cacheKey, cached);
+                return RememberMiss(cacheKey);
             }
 
-            var skin = await Http.GetByteArrayAsync(skinUrl, ct).ConfigureAwait(false);
+            var skin = await Http.GetByteArrayAsync(skinUrl, CancellationToken.None).ConfigureAwait(false);
             var head = ComposeHead(skin);
             if (head is null)
             {
-                return RememberHead(cacheKey, cached);
+                return RememberMiss(cacheKey);
             }
 
+            var cachePath = Path.Combine(_cacheDirectory, cacheKey + ".png");
             SavePng(head, cachePath);
             HeadCache[cacheKey] = head;
+            HeadMissUntil.TryRemove(cacheKey, out _);
+            TryDeleteFile(MissPath(cacheKey));
             return head;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
         }
         catch (Exception ex)
         {
             _log.Warn($"获取账号头像失败（{cacheKey}）", ex);
-            return RememberHead(cacheKey, cached);
+            return RememberMiss(cacheKey);
         }
     }
 
-    private static ImageSource? RememberHead(string cacheKey, ImageSource? image)
-    {
-        if (image is not null)
-        {
-            HeadCache[cacheKey] = image;
-        }
+    private string MissPath(string cacheKey) =>
+        Path.Combine(_cacheDirectory, "head-miss-" + cacheKey + ".txt");
 
-        return image;
+    private ImageSource? RememberMiss(string cacheKey)
+    {
+        HeadMissUntil[cacheKey] = DateTime.UtcNow + FailureBackoff;
+        SaveMiss(MissPath(cacheKey));
+        return null;
     }
 
     private static HttpClient CreateHttpClient()

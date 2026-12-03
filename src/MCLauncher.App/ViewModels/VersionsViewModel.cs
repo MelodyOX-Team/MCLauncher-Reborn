@@ -255,6 +255,11 @@ public sealed class VersionsViewModel : ViewModelBase
     private readonly DownloadFileRows _modpackRows = new();
     private CancellationTokenSource? _modpackDownloadCts;
 
+    // 安装/确认框各有会话代号：关闭对话框或开始新会话后，旧任务的回写一律丢弃。
+    private CancellationTokenSource? _modpackInstallCts;
+    private int _modpackInstallSession;
+    private int _modpackConfirmVersion;
+
     // 整合包并行安装：原版 / 加载器 / 整合包内容各自维护独立进度。
     private bool _isParallelModpackInstall;
     private bool _acceptModpackProgress;
@@ -311,7 +316,7 @@ public sealed class VersionsViewModel : ViewModelBase
         AddFolderCommand = new RelayCommand(AddGameFolder);
         RemoveFolderCommand = new RelayCommand<GameFolderItem>(RemoveGameFolder);
         SetCurrentCommand = new RelayCommand<InstanceRowItem>(SetCurrent);
-        DeleteCommand = new RelayCommand<InstanceRowItem>(DeleteInstance);
+        DeleteCommand = new AsyncRelayCommand<InstanceRowItem>(DeleteInstanceAsync);
         OpenFolderCommand = new RelayCommand<InstanceRowItem>(OpenInstanceFolder);
         InstanceSettingsCommand = new RelayCommand<InstanceRowItem>(row =>
         {
@@ -893,7 +898,8 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private void RefreshInstances(string? selectId = null)
     {
-        var previousId = selectId ?? SelectedInstance?.Id ?? _stack.Config.Settings.SelectedInstanceId;
+        // 以配置里的当前实例为准；SelectedInstance 可能已被搜索过滤回退成别的行
+        var previousId = selectId ?? _stack.Config.Settings.SelectedInstanceId ?? SelectedInstance?.Id;
         var currentId = _stack.Config.Settings.SelectedInstanceId;
 
         _allInstances.Clear();
@@ -904,7 +910,9 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private void ApplyFilter()
     {
-        ApplyFilterCore(SelectedInstance?.Id ?? _stack.Config.Settings.SelectedInstanceId,
+        // 过滤只影响可见行，不能顺手把「当前实例」改成被过滤后的第一个
+        ApplyFilterCore(
+            _stack.Config.Settings.SelectedInstanceId,
             _stack.Config.Settings.SelectedInstanceId);
     }
 
@@ -947,7 +955,15 @@ public sealed class VersionsViewModel : ViewModelBase
                      ?? Instances.FirstOrDefault(row => row.IsCurrent)
                      ?? Instances[0];
 
-        SelectedInstance = target;
+        // 直接赋值而不是走 SelectedInstance setter：过滤回退不能写回 SelectedInstanceId，
+        // 否则每次输入搜索词都会触发全局刷新并改掉当前实例。
+        _selectedInstance = target;
+        OnPropertyChanged(nameof(SelectedInstance));
+
+        foreach (var row in Instances)
+        {
+            row.IsCurrent = string.Equals(row.Id, currentId, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private void NotifyChanged()
@@ -1067,9 +1083,9 @@ public sealed class VersionsViewModel : ViewModelBase
         }
     }
 
-    private void DeleteInstance(InstanceRowItem? row)
+    private async Task DeleteInstanceAsync(InstanceRowItem? row)
     {
-        if (row is null)
+        if (row is null || IsBusy)
         {
             return;
         }
@@ -1085,9 +1101,22 @@ public sealed class VersionsViewModel : ViewModelBase
             return;
         }
 
+        IsBusy = true;
+        Progress = 0;
+        ProgressSpeedText = string.Empty;
+        StatusText = $"正在删除实例 {row.Display} …";
+
         try
         {
-            if (_stack.Instances.Delete(_stack.GameRoot, row.Id))
+            var progress = new Progress<InstallProgress>(p =>
+            {
+                Progress = p.Total > 0 ? (double)p.Completed / p.Total : 0;
+                StatusText = p.Total > 0
+                    ? $"{p.Stage} {p.Completed}/{p.Total}（{row.Display}）"
+                    : $"{p.Stage}（{row.Display}）";
+            });
+
+            if (await _stack.Instances.DeleteAsync(_stack.GameRoot, row.Id, progress))
             {
                 if (string.Equals(_stack.Config.Settings.SelectedInstanceId, row.Id, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1108,6 +1137,12 @@ public sealed class VersionsViewModel : ViewModelBase
         {
             _stack.Log.Error($"删除实例 {row.Id} 失败", ex);
             StatusText = "删除失败：" + ex.Message;
+        }
+        finally
+        {
+            ProgressSpeedText = string.Empty;
+            Progress = 0;
+            IsBusy = false;
         }
     }
 
@@ -1505,7 +1540,7 @@ public sealed class VersionsViewModel : ViewModelBase
                     // 半成品会当成普通实例出现在列表里，失败就整个删掉；libraries/assets 是共享的。
                     try
                     {
-                        _stack.Instances.Delete(_stack.GameRoot, instanceId);
+                        await _stack.Instances.DeleteAsync(_stack.GameRoot, instanceId);
                     }
                     catch (Exception cleanup)
                     {
@@ -1773,9 +1808,21 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private async Task ShowModpackConfirmAsync(string archivePath)
     {
+        // 新选择的整合包会作废上一轮的失败重试状态，否则主按钮会去重试旧整合包。
+        _pendingModpackState = null;
+        SetModpackFailures(Array.Empty<string>());
+
+        var version = ++_modpackConfirmVersion;
+
         try
         {
             var info = await Task.Run(() => _stack.Modpacks.Inspect(archivePath));
+
+            // 检查期间用户又选了别的整合包或关掉了对话框，这次结果不能再抢界面。
+            if (version != _modpackConfirmVersion)
+            {
+                return;
+            }
 
             _modpackPath = archivePath;
             _modpackInfo = info;
@@ -1805,6 +1852,12 @@ public sealed class VersionsViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Error("读取整合包失败", ex);
+
+            if (version != _modpackConfirmVersion)
+            {
+                return;
+            }
+
             StatusText = "读取整合包失败：" + ex.Message;
 
             if (IsModpackUrlDialogOpen)
@@ -1835,6 +1888,12 @@ public sealed class VersionsViewModel : ViewModelBase
             ModpackStatus = "整合包没有声明游戏版本，无法创建可用实例。";
             return;
         }
+
+        // 关闭对话框会作废本会话并取消安装，旧任务结束后不能再把状态写回界面。
+        var session = ++_modpackInstallSession;
+        _modpackInstallCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _modpackInstallCts = cts;
 
         IsModpackInstalling = true;
         _acceptModpackProgress = true;
@@ -1878,8 +1937,19 @@ public sealed class VersionsViewModel : ViewModelBase
             ResetParallelProgress(loader is not null);
             ModpackStatus = "并行安装：原版、加载器与整合包内容同时开始…";
 
-            var failures = await RunModpackPipelineAsync(state, firstAttempt: true, CancellationToken.None);
+            var failures = await RunModpackPipelineAsync(state, firstAttempt: true, cts.Token);
             _acceptModpackProgress = false;
+
+            if (session != _modpackInstallSession)
+            {
+                // 用户已关闭对话框或开始了新安装：丢弃结果并清理这次没装完的实例。
+                if (instanceId is not null)
+                {
+                    await DeleteInstanceQuietlyAsync(instanceId);
+                }
+
+                return;
+            }
 
             if (state.InstanceCreated)
             {
@@ -1907,28 +1977,53 @@ public sealed class VersionsViewModel : ViewModelBase
                 RaiseModpackRetryUi();
             }
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // 用户关闭对话框：停止后清理这次没装完的实例
+            if (instanceId is not null)
+            {
+                await DeleteInstanceQuietlyAsync(instanceId);
+            }
+        }
         catch (Exception ex)
         {
             _stack.Log.Error("安装整合包失败", ex);
-            ModpackStatus = "安装失败：" + ex.Message;
+
+            if (session == _modpackInstallSession)
+            {
+                ModpackStatus = "安装失败：" + ex.Message;
+            }
 
             if (instanceId is not null)
             {
-                DeleteInstanceQuietly(instanceId);
+                await DeleteInstanceQuietlyAsync(instanceId);
             }
         }
         finally
         {
             _acceptModpackProgress = false;
-            _isParallelModpackInstall = false;
-            ModpackSpeedText = string.Empty;
-            _modpackRows.Clear();
-            IsModpackInstalling = false;
+
+            // 已被新安装接管时不要复位它的状态
+            if (ReferenceEquals(_modpackInstallCts, cts))
+            {
+                _modpackInstallCts = null;
+                _isParallelModpackInstall = false;
+                ModpackSpeedText = string.Empty;
+                _modpackRows.Clear();
+                IsModpackInstalling = false;
+            }
+
+            cts.Dispose();
         }
     }
 
     private async Task RetryModpackAsync(ModpackInstallState state)
     {
+        var session = ++_modpackInstallSession;
+        _modpackInstallCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _modpackInstallCts = cts;
+
         IsModpackInstalling = true;
         _acceptModpackProgress = true;
         ModpackProgress = 0;
@@ -1943,8 +2038,13 @@ public sealed class VersionsViewModel : ViewModelBase
             LoaderPhase.IsVisible = state.LoaderKind is not null && !state.LoaderDone;
             ImportPhase.IsVisible = !state.ImportDone;
 
-            var failures = await RunModpackPipelineAsync(state, firstAttempt: false, CancellationToken.None);
+            var failures = await RunModpackPipelineAsync(state, firstAttempt: false, cts.Token);
             _acceptModpackProgress = false;
+
+            if (session != _modpackInstallSession)
+            {
+                return;
+            }
 
             if (state.InstanceCreated)
             {
@@ -1972,24 +2072,39 @@ public sealed class VersionsViewModel : ViewModelBase
                 RaiseModpackRetryUi();
             }
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // 用户关闭对话框：保留已装好的实例，不再回写状态
+        }
         catch (Exception ex)
         {
             _stack.Log.Error("重试整合包安装失败", ex);
-            ModpackStatus = "重试失败：" + ex.Message;
 
-            if (_pendingModpackState is null)
+            if (session == _modpackInstallSession)
             {
-                _pendingModpackState = state;
-                RaiseModpackRetryUi();
+                ModpackStatus = "重试失败：" + ex.Message;
+
+                if (_pendingModpackState is null)
+                {
+                    _pendingModpackState = state;
+                    RaiseModpackRetryUi();
+                }
             }
         }
         finally
         {
             _acceptModpackProgress = false;
-            _isParallelModpackInstall = false;
-            ModpackSpeedText = string.Empty;
-            _modpackRows.Clear();
-            IsModpackInstalling = false;
+
+            if (ReferenceEquals(_modpackInstallCts, cts))
+            {
+                _modpackInstallCts = null;
+                _isParallelModpackInstall = false;
+                ModpackSpeedText = string.Empty;
+                _modpackRows.Clear();
+                IsModpackInstalling = false;
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -2262,11 +2377,11 @@ public sealed class VersionsViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsModpackInstanceNameReadOnly));
     }
 
-    private void DeleteInstanceQuietly(string instanceId)
+    private async Task DeleteInstanceQuietlyAsync(string instanceId)
     {
         try
         {
-            _stack.Instances.Delete(_stack.GameRoot, instanceId);
+            await _stack.Instances.DeleteAsync(_stack.GameRoot, instanceId);
         }
         catch (Exception cleanup)
         {
@@ -2367,6 +2482,11 @@ public sealed class VersionsViewModel : ViewModelBase
 
     private void CloseDialogs()
     {
+        // 关闭对话框即作废在途的安装/确认会话：旧任务结束后不能再回写界面或关闭新对话框。
+        _modpackInstallSession++;
+        _modpackConfirmVersion++;
+        _modpackInstallCts?.Cancel();
+
         _modpackDownloadCts?.Cancel();
         _modpackDownloadCts = null;
 

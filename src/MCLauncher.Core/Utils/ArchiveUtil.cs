@@ -159,6 +159,9 @@ public static class ArchiveUtil
         return true;
     }
 
+    // 清单类条目正常只有几十 KB；压缩包可以伪造成超大长度做内存炸弹，必须设上限。
+    private const long MaxStructuredEntryBytes = 32L * 1024 * 1024;
+
     public static string? ReadTextEntry(string archivePath, string entryName)
     {
         using var archive = ZipFile.OpenRead(archivePath);
@@ -168,9 +171,30 @@ public static class ArchiveUtil
             return null;
         }
 
+        if (entry.Length > MaxStructuredEntryBytes)
+        {
+            throw new InvalidDataException($"压缩包条目过大（{entry.Length} 字节）：{entryName}");
+        }
+
         using var stream = entry.Open();
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
-        return reader.ReadToEnd();
+        var builder = new System.Text.StringBuilder();
+        var buffer = new char[8192];
+        long total = 0;
+
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > MaxStructuredEntryBytes)
+            {
+                throw new InvalidDataException($"压缩包条目解压后过大：{entryName}");
+            }
+
+            builder.Append(buffer, 0, read);
+        }
+
+        return builder.ToString();
     }
 
     public static byte[]? ReadBytesEntry(string archivePath, string entryName)
@@ -182,9 +206,28 @@ public static class ArchiveUtil
             return null;
         }
 
+        if (entry.Length > MaxStructuredEntryBytes)
+        {
+            throw new InvalidDataException($"压缩包条目过大（{entry.Length} 字节）：{entryName}");
+        }
+
         using var stream = entry.Open();
         using var memory = new MemoryStream();
-        stream.CopyTo(memory);
+        var buffer = new byte[8192];
+        long total = 0;
+
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > MaxStructuredEntryBytes)
+            {
+                throw new InvalidDataException($"压缩包条目解压后过大：{entryName}");
+            }
+
+            memory.Write(buffer, 0, read);
+        }
+
         return memory.ToArray();
     }
 

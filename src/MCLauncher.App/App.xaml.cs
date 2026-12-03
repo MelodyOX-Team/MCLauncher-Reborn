@@ -16,11 +16,17 @@ public partial class App : Application
 
     public static LauncherStack? Stack { get; private set; }
 
+    // 主窗口关闭时已保存过配置，OnExit 不再重复落盘。
+    internal static bool ConfigSavedOnExit { get; set; }
+
     // 批量落盘，退出前要关掉才会把最后一批写完。
     private static FileLogSink? _fileSink;
 
     // 两个实例同时写配置和账号文件会互相覆盖。
     private static Mutex? _instanceMutex;
+
+    // 启动阶段取消源：页面关闭回调可能在 Dispose 之后触发，必须保留引用并做保护。
+    private CancellationTokenSource? _startupCts;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -53,6 +59,8 @@ public partial class App : Application
         SplashWindow? splash = null;
 
         var splashClosed = false;
+
+        CancellationTokenSource? startupCts = null;
 
         try
         {
@@ -151,12 +159,13 @@ public partial class App : Application
             splash = new SplashWindow();
             splash.Show();
 
-            using var startupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            splash.SkipClicked += (_, _) => startupCts.Cancel();
+            startupCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            _startupCts = startupCts;
+            splash.SkipClicked += (_, _) => CancelStartupQuietly(startupCts);
             splash.Closing += (_, _) =>
             {
                 splashClosed = true;
-                startupCts.Cancel();
+                CancelStartupQuietly(startupCts);
             };
 
             var launcherInfo = new LauncherInfoService(stack.Downloader, log);
@@ -215,7 +224,17 @@ public partial class App : Application
         catch (Exception ex)
         {
             log.Error("启动失败", ex);
-            splash?.Close();
+
+            // 关闭启动页会再次触发 Closing→Cancel；这里绝不能让它的异常挡住 Shutdown。
+            try
+            {
+                splash?.Close();
+            }
+            catch (Exception closeEx)
+            {
+                log.Warn("关闭启动页失败", closeEx);
+            }
+
             MessageBox.Show(
                 $"启动器启动失败：{ex.Message}{Environment.NewLine}{Environment.NewLine}详情见日志：{GetLogDirectory()}",
                 "MCLauncher-Reborn",
@@ -223,13 +242,42 @@ public partial class App : Application
                 MessageBoxImage.Error);
             Shutdown(1);
         }
+        finally
+        {
+            if (ReferenceEquals(_startupCts, startupCts))
+            {
+                _startupCts = null;
+            }
+
+            try
+            {
+                startupCts?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private static void CancelStartupQuietly(CancellationTokenSource? cts)
+    {
+        try
+        {
+            cts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        CancelStartupQuietly(_startupCts);
+
         try
         {
-            if (Services.TryResolve<ConfigService>(out var config) && config is not null)
+            if (!ConfigSavedOnExit
+                && Services.TryResolve<ConfigService>(out var config) && config is not null)
             {
                 config.Save();
             }

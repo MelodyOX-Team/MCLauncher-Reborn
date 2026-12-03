@@ -31,6 +31,9 @@ public sealed class InstanceConfig
     [JsonPropertyName("windowMode")]
     public GameWindowMode? WindowMode { get; set; }
 
+    [JsonPropertyName("versionType")]
+    public string? VersionType { get; set; }
+
     [JsonIgnore]
     public bool IsEmpty =>
         Isolated is null
@@ -41,5 +44,6 @@ public sealed class InstanceConfig
         && ExtraGameArgs is null
         && Width is null
         && Height is null
-        && WindowMode is null;
+        && WindowMode is null
+        && VersionType is null;
 }

@@ -37,6 +37,7 @@ public sealed class ConnectViewModel : ViewModelBase
 
     private ConnectMethod _method = ConnectMethod.Choose;
     private InstalledVersionInfo? _selectedInstance;
+    private bool _suppressPortDetect;
 
     private string _lanPortText = string.Empty;
     private bool _useUpnp = true;
@@ -251,7 +252,12 @@ public sealed class ConnectViewModel : ViewModelBase
             OnPropertyChanged(nameof(SelectedInstanceSummary));
             OnPropertyChanged(nameof(FrpLocalPortHint));
             RaiseCommandStates();
-            _ = DetectPortAsync(silent: true);
+
+            // 列表刷新会重建实例对象；Id 没变时不要重新探测端口，否则会覆盖用户手填的端口。
+            if (!_suppressPortDetect)
+            {
+                _ = DetectPortAsync(silent: true);
+            }
         }
     }
 
@@ -790,23 +796,33 @@ public sealed class ConnectViewModel : ViewModelBase
         var previousId = SelectedInstance?.Id ?? _stack.Config.Settings.SelectedInstanceId;
         var all = _stack.GetInstalledVersions();
 
-        Instances.Clear();
-        foreach (var info in all)
+        _suppressPortDetect = true;
+        try
         {
-            Instances.Add(info);
+            Instances.Clear();
+            foreach (var info in all)
+            {
+                Instances.Add(info);
+            }
+
+            SelectedInstance = Instances.Count == 0
+                ? null
+                : Instances.FirstOrDefault(item =>
+                      string.Equals(item.Id, previousId, StringComparison.OrdinalIgnoreCase))
+                  ?? Instances.FirstOrDefault(item =>
+                      string.Equals(item.Id, _stack.Config.Settings.SelectedInstanceId, StringComparison.OrdinalIgnoreCase))
+                  ?? Instances[0];
+        }
+        finally
+        {
+            _suppressPortDetect = false;
         }
 
-        if (Instances.Count == 0)
+        // 只有真正切换了实例才重新探测端口
+        if (!string.Equals(previousId, SelectedInstance?.Id, StringComparison.OrdinalIgnoreCase))
         {
-            SelectedInstance = null;
-            return;
+            _ = DetectPortAsync(silent: true);
         }
-
-        SelectedInstance = Instances.FirstOrDefault(item =>
-                             string.Equals(item.Id, previousId, StringComparison.OrdinalIgnoreCase))
-                         ?? Instances.FirstOrDefault(item =>
-                             string.Equals(item.Id, _stack.Config.Settings.SelectedInstanceId, StringComparison.OrdinalIgnoreCase))
-                         ?? Instances[0];
     }
 
     private async Task RefreshNetworkAsync(bool force)
@@ -1485,6 +1501,13 @@ public sealed class ConnectViewModel : ViewModelBase
     {
         IsTcRunning = state.Phase is TerracottaPhase.Starting or TerracottaPhase.Hosting
             or TerracottaPhase.Joining or TerracottaPhase.Ready;
+
+        // 空闲/停止时房间码与地址已经失效，继续留在界面上会被复制到不存在的房间
+        if (state.Phase == TerracottaPhase.Idle)
+        {
+            TcRoom = string.Empty;
+            TcUrl = string.Empty;
+        }
 
         if (!string.IsNullOrWhiteSpace(state.Room))
         {

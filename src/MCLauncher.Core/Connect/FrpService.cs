@@ -291,13 +291,44 @@ public sealed class FrpService : IDisposable
             }
 
             // 先登记再读输出：进程可能秒退，Exited 早于登记会漏掉清理。
+            bool alive;
             lock (_processLock)
             {
                 _processes[tunnelId] = process;
+
+                // 登记后再确认一次：Exited 可能刚好在登记前跑过，那样字典里会留下永远清不掉的僵尸条目。
+                try
+                {
+                    alive = !process.HasExited;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Exited 回调已经 Dispose 了进程
+                    alive = false;
+                }
+
+                if (!alive)
+                {
+                    _processes.Remove(tunnelId);
+                }
             }
 
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+            if (!alive)
+            {
+                process.Dispose();
+                continue;
+            }
+
+            try
+            {
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // 进程在登记后瞬间退出：Exited 已负责移除和释放
+                continue;
+            }
 
             _log.Info($"已启动樱花穿透 frpc（PID {process.Id}，隧道 #{tunnelId}）");
         }

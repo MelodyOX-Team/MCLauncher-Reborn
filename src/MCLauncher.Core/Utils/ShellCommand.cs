@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace MCLauncher.Core.Utils;
@@ -93,17 +94,41 @@ public static class ShellCommand
         return process.ExitCode;
     }
 
-    // cmd 输出按系统 ANSI 代码页编码，中文 Windows 上是 GBK。
+    // cmd 的输出字节跟随其控制台输出代码页；无控制台（WPF 启动器重定向）时用 OEM 代码页。
+    // 直接按 ANSI 代码页解码在 UTF-8 控制台或西欧系统上会把中文输出解成乱码。
     private static Encoding ResolveConsoleEncoding()
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+        var codePage = TryGetConsoleOutputCodePage() ?? CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
         try
         {
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.ANSICodePage);
+            return Encoding.GetEncoding(codePage);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
             return new UTF8Encoding(false);
         }
     }
+
+    private static int? TryGetConsoleOutputCodePage()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            var codePage = GetConsoleOutputCP();
+            return codePage != 0 ? (int)codePage : null;
+        }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetConsoleOutputCP();
 }

@@ -1,3 +1,4 @@
+using MCLauncher.Core.Abstractions;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Tests.Support;
@@ -103,5 +104,40 @@ public sealed class VersionRepositoryTests
         Assert.True(repository.Delete(temp.Path, "1.20.4"));
         Assert.False(repository.IsInstalled(temp.Path, "1.20.4"));
         Assert.False(repository.Delete(temp.Path, "1.20.4"));
+    }
+
+    [Fact]
+    public async Task 删除版本目录时会上报文件进度()
+    {
+        using var temp = new TempDirectory();
+        var repository = Create(out _);
+
+        repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>("""{"id":"big"}""")!);
+
+        var mods = Path.Combine(VersionRepository.VersionDirectory(temp.Path, "big"), "mods");
+        Directory.CreateDirectory(mods);
+        for (var index = 0; index < 250; index++)
+        {
+            File.WriteAllText(Path.Combine(mods, $"mod{index}.jar"), "x");
+        }
+
+        var reports = new List<InstallProgress>();
+        var progress = new InlineProgress<InstallProgress>(report =>
+        {
+            lock (reports)
+            {
+                reports.Add(report);
+            }
+        });
+
+        Assert.True(await repository.DeleteAsync(temp.Path, "big", progress));
+        Assert.False(Directory.Exists(VersionRepository.VersionDirectory(temp.Path, "big")));
+        Assert.False(await repository.DeleteAsync(temp.Path, "big"));
+
+        lock (reports)
+        {
+            Assert.Contains(reports, report => report.Total >= 250);
+            Assert.Contains(reports, report => report.Total >= 250 && report.Completed == report.Total);
+        }
     }
 }

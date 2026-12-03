@@ -22,7 +22,8 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBox Grid.Column="0" Text="{Binding GameFolder, UpdateSourceTrigger=PropertyChanged}"
+                    <!-- 路径在失焦时提交：PropertyChanged 会让每个字符都写盘并触发全局刷新 -->
+                    <TextBox Grid.Column="0" Text="{Binding GameFolder, UpdateSourceTrigger=LostFocus}"
                              Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
                     <Button Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource SkinButton}"
                             Command="{Binding BrowseGameFolderCommand}"
@@ -192,12 +193,12 @@
                 <TextBlock Text="内存" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="最大" VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
-                    <TextBox Text="{Binding MaxMemoryMb, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Text="{Binding MaxMemoryMb, UpdateSourceTrigger=LostFocus}"
                              Width="90" Margin="8,0,0,0"
                              Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
                     <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
                     <TextBlock Text="初始" VerticalAlignment="Center" Margin="24,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
-                    <TextBox Text="{Binding MinMemoryMb, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Text="{Binding MinMemoryMb, UpdateSourceTrigger=LostFocus}"
                              Width="90" Margin="8,0,0,0"
                              Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
                     <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
@@ -322,7 +323,7 @@
 
                 <TextBlock Text="环境变量" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBox Text="{Binding EnvironmentVariablesText, UpdateSourceTrigger=PropertyChanged}"
-                         Height="76" AcceptsReturn="True" TextWrapping="NoWrap"
+                         Height="76" AcceptsReturn="True" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                          Padding="6,4" FontFamily="Consolas, 宋体" FontSize="12"/>
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
@@ -336,6 +337,7 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -353,10 +355,17 @@
                               ItemsSource="{Binding LauncherVisibilityChoices}"
                               DisplayMemberPath="Label" SelectedValuePath="Value"
                               SelectedValue="{Binding LauncherVisibility, Mode=TwoWay}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="主菜单版本类型" Margin="0,8,0,0"
+                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" Width="220" Height="26" Margin="12,8,0,0"
+                             HorizontalAlignment="Left" FontSize="13"
+                             VerticalContentAlignment="Center" Padding="6,0"
+                             Text="{Binding VersionType, UpdateSourceTrigger=LostFocus}"
+                             ToolTip="显示在游戏主菜单左下角；留空使用默认「忘却的旋律」；26.1 及以上通过覆盖版本名生效"/>
                 </Grid>
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            TextWrapping="Wrap"
-                           Text="「隐藏，游戏结束后重新打开」会在游戏退出后自动恢复启动器；游戏崩溃时也会显示启动器以便查看报告。"/>
+                           Text="「隐藏，游戏结束后重新打开」会在游戏退出后自动恢复启动器；游戏崩溃时也会显示启动器以便查看报告。主菜单版本类型留空时使用默认「忘却的旋律」，填 release 可隐藏品牌标识；单个实例可在实例设置里覆盖。26.1 及以上版本通过覆盖版本名显示，旧版本使用官方 --versionType。"/>
 
                 <TextBlock Text="启动前检查" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <CheckBox Content="跳过完整性与缺失文件检查（启动更快，缺文件时可能直接启动失败）"

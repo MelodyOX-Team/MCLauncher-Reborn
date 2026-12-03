@@ -104,6 +104,94 @@ public sealed class VersionRepository
         return true;
     }
 
+    // 大实例（整合包上万个文件）直接递归删会把 UI 线程卡到无响应，放到后台线程并上报进度。
+    public async Task<bool> DeleteAsync(
+        string gameDirectory,
+        string versionId,
+        IProgress<InstallProgress>? progress = null)
+    {
+        // 空 id 会被 Path.Combine 归一成 versions 根目录，而 IsParentOf 认为相等路径在内部，
+        // 不先校验就会把整个 versions 目录删掉。
+        EnsureValidId(versionId);
+
+        var directory = VersionDirectory(gameDirectory, versionId);
+        if (!PathUtil.IsParentOf(VersionsDirectory(gameDirectory), directory) || !Directory.Exists(directory))
+        {
+            return false;
+        }
+
+        await Task.Run(() => DeleteDirectory(directory, progress)).ConfigureAwait(false);
+        _log.Info($"已删除版本目录：{directory}");
+        return true;
+    }
+
+    private static void DeleteDirectory(string directory, IProgress<InstallProgress>? progress)
+    {
+        progress?.Report(new InstallProgress
+        {
+            Stage = "正在统计实例文件",
+            Completed = 0,
+            Total = 0,
+        });
+
+        var files = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).ToList();
+        var total = files.Count;
+
+        progress?.Report(new InstallProgress
+        {
+            Stage = "正在删除实例文件",
+            Completed = 0,
+            Total = total,
+        });
+
+        var deleted = 0;
+        foreach (var file in files)
+        {
+            try
+            {
+                // 只读文件直接删会失败，先清掉属性
+                File.SetAttributes(file, FileAttributes.Normal);
+                File.Delete(file);
+            }
+            catch (FileNotFoundException)
+            {
+            }
+            catch (DirectoryNotFoundException)
+            {
+            }
+
+            deleted++;
+            if (deleted % 100 == 0 || deleted == total)
+            {
+                progress?.Report(new InstallProgress
+                {
+                    Stage = "正在删除实例文件",
+                    Completed = deleted,
+                    Total = total,
+                });
+            }
+        }
+
+        // 先删子目录，最后删实例根目录
+        var directories = Directory
+            .EnumerateDirectories(directory, "*", SearchOption.AllDirectories)
+            .OrderByDescending(path => path.Length)
+            .ToList();
+
+        foreach (var subdirectory in directories)
+        {
+            try
+            {
+                Directory.Delete(subdirectory, recursive: false);
+            }
+            catch (DirectoryNotFoundException)
+            {
+            }
+        }
+
+        Directory.Delete(directory, recursive: false);
+    }
+
     public void Rename(string gameDirectory, string oldId, string newId)
     {
         EnsureValidId(newId);

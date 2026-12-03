@@ -115,6 +115,7 @@
                         <Border x:Name="Bd" Background="Transparent"
                                 BorderBrush="#F0F0F0" BorderThickness="0,0,0,1">
                             <GridViewRowPresenter Content="{TemplateBinding Content}"
+                                                  Columns="{TemplateBinding GridView.ColumnCollection}"
                                                   VerticalAlignment="Center"
                                                   SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
                         </Border>

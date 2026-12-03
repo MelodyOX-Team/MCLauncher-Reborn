@@ -125,11 +125,17 @@ public sealed class LaunchContext
     public IReadOnlyDictionary<string, bool>? Features { get; init; }
 
     public IReadOnlyList<string>? ClasspathOverride { get; init; }
+
+    // 新版主菜单不再读 versionType，改为在 classpath 最前面放一份改过 name 的 version.json
+    public string? VersionTypePatchDirectory { get; init; }
 }
 
 // classpath 库在前、客户端 jar 在后，加载器才能覆盖原版的同名类
 public sealed class LaunchArgumentBuilder
 {
+    // 主菜单左下角的版本类型，用作启动器品牌（PCL / HMCL 同类做法）
+    public const string BrandVersionType = "忘却的旋律";
+
     private readonly ILogger _log;
 
     public LaunchArgumentBuilder(ILogger log)
@@ -143,9 +149,16 @@ public sealed class LaunchArgumentBuilder
         var options = context.Options;
         var features = context.Features ?? BuildFeatures(options);
 
-        var classpath = context.ClasspathOverride is { Count: > 0 }
-            ? string.Join(Path.PathSeparator, context.ClasspathOverride)
-            : BuildClasspath(context);
+        var classpathEntries = context.ClasspathOverride is { Count: > 0 }
+            ? context.ClasspathOverride.ToList()
+            : BuildClasspathEntries(context);
+
+        if (!string.IsNullOrWhiteSpace(context.VersionTypePatchDirectory))
+        {
+            classpathEntries.Insert(0, context.VersionTypePatchDirectory!);
+        }
+
+        var classpath = string.Join(Path.PathSeparator, classpathEntries);
 
         var variables = BuildVariables(context, classpath);
 
@@ -240,6 +253,13 @@ public sealed class LaunchArgumentBuilder
         ReplaceVariables(jvm, variables);
         ReplaceVariables(game, variables);
 
+        // 个别精简版本 JSON 不带 --versionType，补上品牌，保证主菜单左下角有标识
+        if (!game.Any(argument => string.Equals(argument, "--versionType", StringComparison.Ordinal)))
+        {
+            game.Add("--versionType");
+            game.Add(ResolveVersionType(options));
+        }
+
         var mainClass = version.MainClass;
         if (string.IsNullOrWhiteSpace(mainClass))
         {
@@ -266,6 +286,9 @@ public sealed class LaunchArgumentBuilder
         };
     }
 
+    private static string ResolveVersionType(LaunchOptions options) =>
+        string.IsNullOrWhiteSpace(options.VersionType) ? BrandVersionType : options.VersionType!.Trim();
+
     private void AddQuickPlayArguments(List<string> game, LaunchOptions options)
     {
         if (!McVersionUtil.IsAtLeast(options.GameVersion, 1, 20, 0))
@@ -289,7 +312,10 @@ public sealed class LaunchArgumentBuilder
     }
 
     // 库路径基于共享库目录：版本隔离时实例目录在 versions/<id>，libraries 仍在根目录
-    public string BuildClasspath(LaunchContext context)
+    public string BuildClasspath(LaunchContext context) =>
+        string.Join(Path.PathSeparator, BuildClasspathEntries(context));
+
+    private static List<string> BuildClasspathEntries(LaunchContext context)
     {
         var entries = new List<string>();
 
@@ -311,7 +337,7 @@ public sealed class LaunchArgumentBuilder
 
         entries.Add(context.ClientJarPath);
 
-        return string.Join(Path.PathSeparator, entries);
+        return entries;
     }
 
     public static string LibraryPath(string librariesDirectory, string artifactPath) =>
@@ -389,7 +415,7 @@ public sealed class LaunchArgumentBuilder
             ["${auth_xuid}"] = account.Xuid ?? string.Empty,
             ["${clientid}"] = account.ClientId ?? string.Empty,
             ["${version_name}"] = context.VersionId,
-            ["${version_type}"] = context.Version.Type ?? "release",
+            ["${version_type}"] = ResolveVersionType(options),
             ["${game_directory}"] = context.GameDirectory,
             ["${assets_root}"] = context.AssetsRoot,
             ["${game_assets}"] = context.AssetsRoot,

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using MCLauncher.App.ViewModels.Mvvm;
@@ -66,8 +67,6 @@ public sealed class EngineManagementViewModel : ViewModelBase
         UninstallCommand = new AsyncRelayCommand<EngineComponent>(UninstallAsync);
     }
 
-    public event Action<string>? InstanceCreated;
-
     public string InstanceDisplay
     {
         get => _instanceDisplay;
@@ -106,7 +105,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
         StatusText = _instance?.HasLoader == true
             ? $"当前加载器：{_instance?.LoaderText}。卸载后会恢复为原版启动。"
-            : "选择要安装的加载器；安装会创建一个基于当前实例的新实例。";
+            : "选择要安装的加载器；安装会直接写入当前实例，存档与配置保留。";
     }
 
     private void BuildComponents()
@@ -274,7 +273,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
         _pendingKind = component.Kind;
         DialogTitle = $"安装 {component.Name}";
-        DialogSubtitle = $"Minecraft {_baseVersion} · 安装后创建一个新实例";
+        DialogSubtitle = $"Minecraft {_baseVersion} · 安装到当前实例";
         LoaderVersions.Clear();
         SelectedLoaderVersion = null;
         InstallProgress = 0;
@@ -315,18 +314,34 @@ public sealed class EngineManagementViewModel : ViewModelBase
             return;
         }
 
+        if (_instance is null)
+        {
+            InstallStatus = "找不到当前实例，无法安装加载器。";
+            return;
+        }
+
         var kind = _pendingKind.Value;
         var loaderVersion = SelectedLoaderVersion.Version;
         var loaderName = ModLoaderService.DisplayName(kind);
+        var instanceId = _instanceId;
 
         IsInstalling = true;
         InstallProgress = 0;
         _installRows.Clear();
         InstallStatus = $"正在安装 {loaderName} {loaderVersion}…";
 
-        string? newInstanceId = null;
+        // 原地安装会覆盖版本 JSON，失败时用它恢复原版实例
+        var versionJsonPath = VersionRepository.VersionJsonPath(_stack.GameRoot, instanceId);
+        string? backupJson = null;
+        var installed = false;
+
         try
         {
+            if (File.Exists(versionJsonPath))
+            {
+                backupJson = await File.ReadAllTextAsync(versionJsonPath);
+            }
+
             var progress = new Progress<InstallProgress>(value =>
             {
                 InstallStatus = string.IsNullOrWhiteSpace(value.Stage)
@@ -337,12 +352,8 @@ public sealed class EngineManagementViewModel : ViewModelBase
                 InstallProgress = value.Fraction;
             });
 
-            // 原版 JSON 按需拉取，只在内存里和加载器合并，不写回版本文件。
+            // 原版 JSON 按需拉取，只在内存里和加载器合并，然后写回当前实例。
             var baseVersion = await _stack.GetBaseVersionJsonAsync(_baseVersion);
-
-            var desiredName = $"{loaderName}{InstanceDisplay}";
-            newInstanceId = _stack.Instances.CreateUniqueInstanceId(
-                _stack.GameRoot, desiredName, $"{loaderName}{_baseVersion}");
 
             var loaderProfile = kind is ModLoaderKind.Fabric or ModLoaderKind.Quilt
                 ? await _stack.ModLoaders.GetFabricLikeProfileAsync(kind, _baseVersion, loaderVersion)
@@ -352,12 +363,12 @@ public sealed class EngineManagementViewModel : ViewModelBase
                     _baseVersion,
                     loaderVersion,
                     baseVersion,
-                    VersionRepository.VersionJarPath(_stack.GameRoot, newInstanceId),
+                    VersionRepository.VersionJarPath(_stack.GameRoot, instanceId),
                     _stack.BuildInstallOptions(),
                     progress);
 
             var report = await _stack.Installer.InstallInstanceAsync(
-                _stack.GameRoot, newInstanceId, baseVersion, loaderProfile,
+                _stack.GameRoot, instanceId, baseVersion, loaderProfile,
                 _stack.BuildInstallOptions(), progress);
 
             if (!report.Success)
@@ -365,31 +376,24 @@ public sealed class EngineManagementViewModel : ViewModelBase
                 throw new InvalidOperationException($"安装失败：{report.Failed} 个文件未能下载");
             }
 
-            _stack.Instances.SetIsolation(_stack.GameRoot, newInstanceId, true);
-
-            _stack.Config.Settings.SelectedInstanceId = newInstanceId;
-            _stack.Config.Save();
-            _stack.RaiseChanged();
-
+            installed = true;
             InstallProgress = 1;
             IsDialogOpen = false;
-            StatusText = $"已创建实例 {newInstanceId}（{loaderName} {loaderVersion}）。";
-            _stack.Log.Info($"引擎管理安装 {loaderName} {loaderVersion} → 新实例 {newInstanceId}");
-
-            InstanceCreated?.Invoke(newInstanceId);
+            _stack.RaiseChanged();
+            _stack.Log.Info($"引擎管理安装 {loaderName} {loaderVersion} → 实例 {instanceId}");
         }
         catch (Exception ex)
         {
-            // 半成品会当成普通实例出现在列表里，失败就整个删掉；libraries/assets 是共享的，别碰。
-            if (newInstanceId is not null)
+            // 恢复原版版本 JSON；已下载的共享库保留，不影响原版启动。
+            if (backupJson is not null)
             {
                 try
                 {
-                    _stack.Instances.Delete(_stack.GameRoot, newInstanceId);
+                    await File.WriteAllTextAsync(versionJsonPath, backupJson);
                 }
-                catch (Exception cleanup)
+                catch (Exception restore)
                 {
-                    _stack.Log.Warn($"清理未完成的实例 {newInstanceId} 失败", cleanup);
+                    _stack.Log.Warn($"恢复实例 {instanceId} 的版本 JSON 失败", restore);
                 }
             }
 
@@ -402,6 +406,15 @@ public sealed class EngineManagementViewModel : ViewModelBase
             _installRows.Clear();
             IsInstalling = false;
         }
+
+        if (!installed)
+        {
+            return;
+        }
+
+        // 重新读取实例信息，让加载器状态与卸载按钮立即刷新
+        Show(instanceId);
+        StatusText = $"已为实例 {InstanceDisplay} 安装 {loaderName} {loaderVersion}，卸载后会恢复为原版启动。";
     }
 
     private void CloseDialog()

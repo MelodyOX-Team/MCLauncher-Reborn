@@ -206,7 +206,13 @@ public sealed class CurseForgeService
             }
         }
 
-        return result;
+        if (result.Count >= maxFiles)
+        {
+            _log.Warn($"CurseForge 项目 {projectId} 的文件超过 {maxFiles} 条，本次只返回前 {maxFiles} 条");
+        }
+
+        // 接口不保证顺序，按发布时间倒序，避免早期版本被随机截断
+        return result.OrderByDescending(file => file.FileDate).ToList();
     }
 
     private async Task<List<FileDto>> GetFilesPageAsync(
@@ -450,36 +456,53 @@ public sealed class CurseForgeService
                 continue;
             }
 
-            try
+            // 429 是限流，不是永久错误：有限次指数退避后再决定换源
+            for (var attempt = 0; ; attempt++)
             {
-                return await _downloader.RequestStringAsync(
-                        candidate.Url,
-                        method,
-                        body,
-                        body is null ? null : "application/json",
-                        headers,
-                        ct)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (HttpApiException ex)
-            {
-                lastError = ex;
-                _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：HTTP {(int)ex.StatusCode} {url}", ex);
-
-                // 4xx 换镜像也没用
-                if ((int)ex.StatusCode is >= 400 and < 500)
+                try
                 {
-                    break;
+                    return await _downloader.RequestStringAsync(
+                            candidate.Url,
+                            method,
+                            body,
+                            body is null ? null : "application/json",
+                            headers,
+                            ct)
+                        .ConfigureAwait(false);
                 }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
-            {
-                lastError = ex;
-                _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：{url}", ex);
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (HttpApiException ex)
+                {
+                    lastError = ex;
+                    _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：HTTP {(int)ex.StatusCode} {url}", ex);
+
+                    if ((int)ex.StatusCode == 429)
+                    {
+                        if (attempt < 2)
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(2 * (attempt + 1)), ct).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    // 其余 4xx 换镜像也没用
+                    if ((int)ex.StatusCode is >= 400 and < 500)
+                    {
+                        break;
+                    }
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+                {
+                    lastError = ex;
+                    _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：{url}", ex);
+                }
+
+                break;
             }
         }
 

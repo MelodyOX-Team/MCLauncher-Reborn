@@ -47,8 +47,16 @@ public static class PathUtil
             }
         }
 
-        var result = new string(buffer).Trim();
-        return result.Length == 0 ? "_" : result;
+        // Windows 会忽略结尾的点和空格，先去干净再判断保留设备名。
+        var result = new string(buffer).Trim().TrimEnd(' ', '.');
+        if (result.Length == 0)
+        {
+            return "_";
+        }
+
+        var dot = result.IndexOf('.');
+        var stem = (dot >= 0 ? result[..dot] : result).TrimEnd(' ', '.');
+        return ReservedDeviceNames.Contains(stem) ? "_" + result : result;
     }
 
     // Windows 保留设备名，带扩展名也照样被当设备。

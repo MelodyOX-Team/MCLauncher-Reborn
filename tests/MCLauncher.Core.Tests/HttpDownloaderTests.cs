@@ -17,6 +17,63 @@ public sealed class HttpDownloaderTests
     private static FileChecker Checker() =>
         FileChecker.Of(HashUtil.Sha1OfString(Content), Encoding.UTF8.GetByteCount(Content));
 
+    // 位置相关内容：第 i 字节 = (byte)(i % 251)。分片边界错位、重复写、越界写都会反映到最终字节里。
+    private static byte[] PositionContent(int length)
+    {
+        var data = new byte[length];
+        for (var i = 0; i < data.Length; i++)
+        {
+            data[i] = (byte)(i % 251);
+        }
+
+        return data;
+    }
+
+    private static FileChecker CheckerOf(byte[] data) =>
+        FileChecker.Of(HashUtil.Sha1OfBytes(data), data.Length);
+
+    private static void AssertBytesEqual(byte[] expected, string path)
+    {
+        var actual = File.ReadAllBytes(path);
+        Assert.True(actual.AsSpan().SequenceEqual(expected), "下载内容与期望逐字节不一致");
+    }
+
+    // 只取真正的数据分片请求，排除 bytes=0-0 的探测请求
+    private static List<FakeHttpHandler.RangeRequestRecord> SegmentRecords(FakeHttpHandler handler) =>
+        handler.RangeRecords
+            .Where(r => r.From is not null && r.To is not null && !(r.From == 0 && r.To == 0))
+            .ToList();
+
+    // 严格铺满：分片互不重叠、无缺口，且完整覆盖 [0, total)
+    private static void AssertTiles(IReadOnlyList<FakeHttpHandler.RangeRequestRecord> records, long total)
+    {
+        Assert.NotEmpty(records);
+
+        long next = 0;
+        foreach (var record in records.OrderBy(r => r.From!.Value))
+        {
+            Assert.Equal(next, record.From!.Value);
+            next = record.To!.Value + 1;
+        }
+
+        Assert.Equal(total, next);
+    }
+
+    // 允许重试重复请求已回滚区间，只要求最终并集完整覆盖整个文件
+    private static void AssertCovers(IReadOnlyList<FakeHttpHandler.RangeRequestRecord> records, long total)
+    {
+        Assert.NotEmpty(records);
+
+        long covered = -1;
+        foreach (var record in records.OrderBy(r => r.From!.Value))
+        {
+            Assert.True(record.From!.Value <= covered + 1, $"范围 {record.From}-{record.To} 之前存在缺口");
+            covered = Math.Max(covered, record.To!.Value);
+        }
+
+        Assert.Equal(total - 1, covered);
+    }
+
     [Fact]
     public async Task 正常下载并通过校验()
     {
@@ -273,6 +330,116 @@ public sealed class HttpDownloaderTests
             handler.RangeHeaders.Count(header => header is not null) >= 4,
             "应该发出探测和多个分片 Range 请求");
         Assert.Contains(handler.RangeHeaders, header => header == "bytes=0-0");
+    }
+
+    [Fact]
+    public async Task 分片下载严格按Range切片且区间不重叠覆盖全文件()
+    {
+        using var temp = new TempDirectory();
+        const int total = 3 * 1024 * 1024 + 12347;
+        var data = PositionContent(total);
+        var handler = new FakeHttpHandler(data);
+        using var downloader = new HttpDownloader(new TestLog(), handler);
+
+        var target = temp.File("segmented-strict.bin");
+        var outcome = await downloader.DownloadAsync(
+            Candidates(Url), target, CheckerOf(data), maxConnections: 4);
+
+        Assert.True(outcome.Success, outcome.Error);
+        Assert.False(File.Exists(target + ".part"));
+        AssertBytesEqual(data, target);
+
+        // 3 MiB 以上按 1 MiB 一段切成 4 段，成功路径不应出现重试
+        var segments = SegmentRecords(handler);
+        Assert.Equal(4, segments.Count);
+        AssertTiles(segments, total);
+    }
+
+    [Fact]
+    public async Task 分片首个请求返回503后重试仍下载完整()
+    {
+        using var temp = new TempDirectory();
+        const int total = 2 * 1024 * 1024 + 5001;
+        var data = PositionContent(total);
+        var handler = new FakeHttpHandler(data, failFirstSegmentRequests: 1);
+        using var downloader = new HttpDownloader(new TestLog(), handler);
+
+        var target = temp.File("segmented-retry.bin");
+        var outcome = await downloader.DownloadAsync(
+            Candidates(Url), target, CheckerOf(data), maxConnections: 3);
+
+        Assert.True(outcome.Success, outcome.Error);
+        Assert.False(File.Exists(target + ".part"));
+        AssertBytesEqual(data, target);
+
+        // 一个分片先吃到 503，再重试成功
+        Assert.Equal(1, handler.ServiceUnavailableCount);
+        var segments = SegmentRecords(handler);
+        Assert.Equal(4, segments.Count); // 3 个分片 + 1 次重试请求
+        AssertCovers(segments, total);
+    }
+
+    [Fact]
+    public async Task 分片请求被服务器忽略Range时回退单连接下载()
+    {
+        using var temp = new TempDirectory();
+        const int total = 3 * 1024 * 1024 + 12347;
+        var data = PositionContent(total);
+        // 探测返回 206，但真正的分片请求被当成全量 200，触发 RangeUnsupportedException 回退
+        var handler = new FakeHttpHandler(data, ignoreRangeAfterProbe: true);
+        var log = new TestLog();
+        using var downloader = new HttpDownloader(log, handler);
+
+        var target = temp.File("segmented-fallback.bin");
+        var outcome = await downloader.DownloadAsync(
+            Candidates(Url), target, CheckerOf(data), maxConnections: 4);
+
+        Assert.True(outcome.Success, outcome.Error);
+        Assert.False(File.Exists(target + ".part"));
+        AssertBytesEqual(data, target);
+        Assert.True(log.Contains("改用单连接"), "分片被忽略 Range 后应回退单连接下载");
+    }
+
+    [Fact]
+    public async Task 正文被截断时判失败并清理残留分片()
+    {
+        using var temp = new TempDirectory();
+        var data = PositionContent(256 * 1024);
+        // 声明完整 Content-Length，但正文只写一半
+        var handler = new FakeHttpHandler(data, shortBodyLength: data.Length / 2);
+        using var downloader = new HttpDownloader(new TestLog(), handler);
+
+        var target = temp.File("truncated.bin");
+        var outcome = await downloader.DownloadAsync(Candidates(Url), target, CheckerOf(data));
+
+        Assert.False(outcome.Success);
+        Assert.Contains("下载不完整", outcome.Error);
+        Assert.Equal(3, outcome.Attempts);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(target + ".part"));
+    }
+
+    [Fact]
+    public async Task 远端长度与期望不符时清掉分片并最终失败()
+    {
+        using var temp = new TempDirectory();
+        var data = PositionContent(1024);
+        // 上报的总长度比真实内容多 100，模拟远端长度不符
+        var handler = new FakeHttpHandler(data, reportedTotal: data.Length + 100);
+        var log = new TestLog();
+        using var downloader = new HttpDownloader(log, handler);
+
+        var target = temp.File("length-mismatch.bin");
+        File.WriteAllBytes(target + ".part", data[..10]);
+
+        var outcome = await downloader.DownloadAsync(Candidates(Url), target, CheckerOf(data));
+
+        Assert.False(outcome.Success);
+        Assert.True(log.Contains("远端文件长度与期望不符"), "应命中续传远端长度不符分支");
+        Assert.Contains(handler.RangeHeaders, h => h == "bytes=10-");
+        Assert.Equal(3, outcome.Attempts);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(target + ".part"));
     }
 
     [Fact]

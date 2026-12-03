@@ -100,7 +100,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="20,18,20,16">
+    <Grid Margin="20,18,20,16" PreviewMouseDown="OnPagePreviewMouseDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -262,20 +262,22 @@
                                 ToolTip="从 CurseForge 检索并下载"
                                 Visibility="{Binding SupportsDownload, Converter={StaticResource BoolToVis}}"/>
 
-                        <Button x:Name="FilterButton" Grid.Column="5" Style="{StaticResource SkinButton}"
+                        <!-- 用 ToggleButton + ClickMode=Press，避免 StaysOpen=False 关闭后同一次点击又把弹窗打开 -->
+                        <ToggleButton x:Name="FilterButton" Grid.Column="5" Style="{StaticResource SkinButton}"
                                 Width="96" Height="26" FontSize="12" Margin="8,0,0,0"
                                 Content="{Binding FilterButtonText}"
-                                Command="{Binding ToggleFilterPopupCommand}"
+                                ClickMode="Press"
+                                IsChecked="{Binding IsFilterPopupOpen, Mode=TwoWay}"
                                 ToolTip="按 Modrinth / CurseForge 分类和运行环境筛选模组"
                                 Visibility="{Binding IsModTab, Converter={StaticResource BoolToVis}}"/>
 
-                        <Popup Grid.Column="5"
+                        <Popup x:Name="FilterPopup" Grid.Column="5"
                                IsOpen="{Binding IsFilterPopupOpen, Mode=TwoWay}"
                                PlacementTarget="{Binding ElementName=FilterButton}"
                                Placement="Bottom"
                                HorizontalOffset="-184"
                                AllowsTransparency="True"
-                               StaysOpen="False"
+                               StaysOpen="True"
                                PopupAnimation="Fade">
                             <Border Width="280" MaxHeight="400" Background="White" CornerRadius="6"
                                     BorderBrush="#D8D8D8" BorderThickness="1" Padding="10,8">

@@ -118,8 +118,13 @@
             <TextBlock Text="{Binding LaunchSpeedText}"
                        Style="{StaticResource SpeedText}"
                        Foreground="#B3FFFFFF" HorizontalAlignment="Left" Margin="2,4,0,0"/>
-            <ItemsControl ItemsSource="{Binding LaunchFiles}" Margin="0,2,0,0"
-                          ItemTemplate="{StaticResource DownloadFileRowDarkTemplate}"/>
+            <!-- 输出区高度固定，文件列表限高滚动，避免溢出遮挡下方按钮 -->
+            <ScrollViewer MaxHeight="96" Margin="0,2,0,0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding LaunchFiles}"
+                              ItemTemplate="{StaticResource DownloadFileRowDarkTemplate}"/>
+            </ScrollViewer>
         </StackPanel>
 
         <Grid Background="#66000000" Panel.ZIndex="30"

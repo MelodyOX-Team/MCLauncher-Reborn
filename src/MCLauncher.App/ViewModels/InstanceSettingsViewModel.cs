@@ -33,6 +33,7 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
     private string _extraGameArgs = string.Empty;
     private string _selectedWindowMode = FollowGlobal;
     private string _windowSize = string.Empty;
+    private string _versionType = string.Empty;
 
     public InstanceSettingsViewModel(LauncherStack stack)
     {
@@ -148,13 +149,28 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
     public string SelectedWindowMode
     {
         get => _selectedWindowMode;
-        set => SetProperty(ref _selectedWindowMode, value);
+        set
+        {
+            if (SetProperty(ref _selectedWindowMode, value))
+            {
+                OnPropertyChanged(nameof(IsWindowSizeEnabled));
+            }
+        }
     }
+
+    // 只有明确选择窗口化时窗口大小才可编辑；全屏 / 最大化 / 跟随全局下不生效。
+    public bool IsWindowSizeEnabled => SelectedWindowMode == "窗口化";
 
     public string WindowSize
     {
         get => _windowSize;
         set => SetProperty(ref _windowSize, value);
+    }
+
+    public string VersionType
+    {
+        get => _versionType;
+        set => SetProperty(ref _versionType, value);
     }
 
     public string GlobalMemoryHint =>
@@ -195,6 +211,7 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         WindowSize = config.Width > 0 && config.Height > 0
             ? $"{config.Width}x{config.Height}"
             : string.Empty;
+        VersionType = config.VersionType ?? string.Empty;
 
         Status = DefaultStatus;
     }
@@ -266,6 +283,7 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             };
             config.Width = width;
             config.Height = height;
+            config.VersionType = NormalizeOptional(VersionType);
 
             _stack.Instances.Save(_stack.GameRoot, _instanceId, config);
 
@@ -308,6 +326,7 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             config.WindowMode = null;
             config.Width = null;
             config.Height = null;
+            config.VersionType = null;
 
             _stack.Instances.Save(_stack.GameRoot, _instanceId, config);
 

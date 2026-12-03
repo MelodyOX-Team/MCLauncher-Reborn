@@ -43,6 +43,25 @@ public sealed class VersionResolverTests
     }
     """;
 
+    private const string ParentWithExtrasJson = """
+    {
+      "id": "1.20.4",
+      "downloads": {
+        "client": {"sha1":"client-parent","size":1,"url":"https://example.com/client.jar"},
+        "server": {"sha1":"server-parent","size":2,"url":"https://example.com/server.jar"},
+        "client_mappings": {"sha1":"mappings-parent","size":3,"url":"https://example.com/client.txt"}
+      },
+      "logging": {
+        "client": {
+          "argument": "-Dlog4j.configurationFile=${path}",
+          "type": "log4j2-xml",
+          "file": {"id":"client-1.12.xml","sha1":"log-parent","size":4,"url":"https://example.com/log.xml"}
+        }
+      },
+      "complianceLevel": 2
+    }
+    """;
+
     private static (VersionResolver Resolver, GameVersionJson Child, Func<string, GameVersionJson?> Lookup) Setup()
     {
         var resolver = new VersionResolver(new TestLog());
@@ -81,6 +100,48 @@ public sealed class VersionResolverTests
         Assert.Equal("1.20", merged.AssetIndex!.Id);
         Assert.Equal(17, merged.RequiredJavaMajor);
         Assert.Equal("ccc", merged.Downloads!.Client!.Sha1);
+    }
+
+    [Fact]
+    public void 子只有server下载时其余下载与日志合规等级回退父级()
+    {
+        var resolver = new VersionResolver(new TestLog());
+        var parent = JsonUtil.Deserialize<GameVersionJson>(ParentWithExtrasJson)!;
+        var child = JsonUtil.Deserialize<GameVersionJson>(
+            """{"id":"child","inheritsFrom":"1.20.4","downloads":{"server":{"sha1":"server-child","size":9,"url":"https://example.com/child-server.jar"}}}""")!;
+
+        var merged = resolver.Resolve(child, id => id == "1.20.4" ? parent : null);
+
+        // 子级只给了 server，其余下载项按字段回退父级，不能整块被空值覆盖
+        Assert.Equal("server-child", merged.Downloads!.Server!.Sha1);
+        Assert.Equal("client-parent", merged.Downloads.Client!.Sha1);
+        Assert.Equal("mappings-parent", merged.Downloads.ClientMappings!.Sha1);
+        Assert.Null(merged.Downloads.ServerMappings);
+
+        // 子级缺省 logging / complianceLevel 时整体回退父级
+        Assert.Equal("client-1.12.xml", merged.Logging!.Client!.File!.Id);
+        Assert.Equal("-Dlog4j.configurationFile=${path}", merged.Logging.Client!.Argument);
+        Assert.Equal(2, merged.ComplianceLevel);
+    }
+
+    [Fact]
+    public void 子已有的日志与合规等级不会被父级覆盖()
+    {
+        var resolver = new VersionResolver(new TestLog());
+        var parent = JsonUtil.Deserialize<GameVersionJson>(ParentWithExtrasJson)!;
+        var child = JsonUtil.Deserialize<GameVersionJson>(
+            """{"id":"child","inheritsFrom":"1.20.4","logging":{"client":{"argument":"-Dchild=1","type":"log4j2-xml","file":{"id":"child.xml","sha1":"log-child","size":5,"url":"https://example.com/child.xml"}}},"complianceLevel":1}""")!;
+
+        var merged = resolver.Resolve(child, id => id == "1.20.4" ? parent : null);
+
+        // 子级自己的 logging 与合规等级必须保留
+        Assert.Equal("child.xml", merged.Logging!.Client!.File!.Id);
+        Assert.Equal("-Dchild=1", merged.Logging.Client!.Argument);
+        Assert.Equal(1, merged.ComplianceLevel);
+
+        // 子级完全没有 downloads 时整块回退父级
+        Assert.Equal("client-parent", merged.Downloads!.Client!.Sha1);
+        Assert.Equal("server-parent", merged.Downloads.Server!.Sha1);
     }
 
     [Fact]

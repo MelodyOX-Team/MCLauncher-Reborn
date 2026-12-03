@@ -151,6 +151,9 @@ public sealed class AccountsViewModel : ViewModelBase
     private Account? _skinAccount;
     private bool _skinModelTouched;
 
+    // 皮肤/披风请求带代号：切换账号或关闭对话框后，旧请求的结果必须丢弃。
+    private int _skinLoadGeneration;
+
     private const string SkinModelClassic = "经典（Steve）";
     private const string SkinModelSlim = "纤细（Alex）";
 
@@ -827,6 +830,9 @@ public sealed class AccountsViewModel : ViewModelBase
         IsMicrosoftDialogOpen = false;
         IsServerDialogOpen = false;
         IsSkinDialogOpen = false;
+
+        // 关闭皮肤对话框后，在途的加载/上传结果不能再回写
+        _skinLoadGeneration++;
         DeviceCodeText = string.Empty;
         DeviceCodeLink = string.Empty;
     }
@@ -882,6 +888,7 @@ public sealed class AccountsViewModel : ViewModelBase
 
         CloseDialogs();
         _skinAccount = null;
+        _skinLoadGeneration++;
 
         StatusText = _stack.Accounts.PurgeAllAccounts()
             ? "已销毁本地账号凭据，并释放 TPM/DPAPI 本机密钥。"
@@ -992,50 +999,79 @@ public sealed class AccountsViewModel : ViewModelBase
 
     private async Task LoadProfileAsync()
     {
-        if (_skinAccount is null || IsSkinBusy)
-        {
-            return;
-        }
-
-        IsSkinBusy = true;
-        SkinStatusText = "正在读取皮肤与披风…";
-
-        try
-        {
-            await LoadProfileCoreAsync();
-        }
-        catch (MinecraftProfileException ex)
-        {
-            SkinStatusText = ex.Message;
-        }
-        catch (Exception ex)
-        {
-            _stack.Log.Error("读取皮肤与披风失败", ex);
-            SkinStatusText = "读取失败：" + ex.Message;
-        }
-        finally
-        {
-            IsSkinBusy = false;
-        }
-    }
-
-    private async Task LoadProfileCoreAsync()
-    {
         var account = _skinAccount;
         if (account is null)
         {
             return;
         }
 
+        var generation = ++_skinLoadGeneration;
+        IsSkinBusy = true;
+        SkinStatusText = "正在读取皮肤与披风…";
+
+        try
+        {
+            await LoadProfileCoreAsync(generation, account);
+        }
+        catch (MinecraftProfileException ex)
+        {
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = ex.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Error("读取皮肤与披风失败", ex);
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "读取失败：" + ex.Message;
+            }
+        }
+        finally
+        {
+            if (generation == _skinLoadGeneration)
+            {
+                IsSkinBusy = false;
+            }
+        }
+    }
+
+    private bool IsSkinLoadCurrent(int generation, Account account) =>
+        generation == _skinLoadGeneration
+        && IsSkinDialogOpen
+        && ReferenceEquals(_skinAccount, account);
+
+    private async Task LoadProfileCoreAsync(int generation, Account account)
+    {
         var profile = await _stack.Profiles.GetProfileAsync(account);
+        if (!IsSkinLoadCurrent(generation, account))
+        {
+            return;
+        }
 
         var skinTexture = await TryDownloadTextureAsync(profile.SkinUrl);
+        if (!IsSkinLoadCurrent(generation, account))
+        {
+            return;
+        }
+
         var capeTexture = await TryDownloadTextureAsync(profile.ActiveCape?.Url);
+        if (!IsSkinLoadCurrent(generation, account))
+        {
+            return;
+        }
 
         var capeItems = new List<CapeItem>();
         foreach (var cape in profile.Capes)
         {
             var texture = await TryDownloadTextureAsync(cape.Url);
+            if (!IsSkinLoadCurrent(generation, account))
+            {
+                return;
+            }
+
             capeItems.Add(new CapeItem
             {
                 Cape = cape,
@@ -1043,7 +1079,7 @@ public sealed class AccountsViewModel : ViewModelBase
             });
         }
 
-        if (!IsSkinDialogOpen)
+        if (!IsSkinLoadCurrent(generation, account))
         {
             return;
         }
@@ -1093,7 +1129,8 @@ public sealed class AccountsViewModel : ViewModelBase
 
     public async Task ApplySkinFileAsync(string path)
     {
-        if (_skinAccount is null || IsSkinBusy)
+        var account = _skinAccount;
+        if (account is null || IsSkinBusy)
         {
             return;
         }
@@ -1105,7 +1142,16 @@ public sealed class AccountsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            SkinStatusText = "读取皮肤文件失败：" + ex.Message;
+            if (ReferenceEquals(_skinAccount, account))
+            {
+                SkinStatusText = "读取皮肤文件失败：" + ex.Message;
+            }
+
+            return;
+        }
+
+        if (!ReferenceEquals(_skinAccount, account))
+        {
             return;
         }
 
@@ -1126,90 +1172,137 @@ public sealed class AccountsViewModel : ViewModelBase
 
         var slim = string.Equals(SelectedSkinModel, SkinModelSlim, StringComparison.Ordinal);
 
+        var generation = ++_skinLoadGeneration;
         IsSkinBusy = true;
         SkinStatusText = "正在上传皮肤…";
 
         try
         {
             await _stack.Profiles.UploadSkinAsync(
-                _skinAccount, bytes, slim ? SkinVariant.Slim : SkinVariant.Classic);
-            await LoadProfileCoreAsync();
-            SkinStatusText = "皮肤已更新，进入游戏后生效。";
+                account, bytes, slim ? SkinVariant.Slim : SkinVariant.Classic);
+            await LoadProfileCoreAsync(generation, account);
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "皮肤已更新，进入游戏后生效。";
+            }
         }
         catch (MinecraftProfileException ex)
         {
-            SkinStatusText = ex.Message;
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = ex.Message;
+            }
         }
         catch (Exception ex)
         {
             _stack.Log.Error("上传皮肤失败", ex);
-            SkinStatusText = "上传失败：" + ex.Message;
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "上传失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsSkinBusy = false;
+            if (generation == _skinLoadGeneration)
+            {
+                IsSkinBusy = false;
+            }
         }
     }
 
     private async Task ResetSkinAsync()
     {
-        if (_skinAccount is null || IsSkinBusy)
+        var account = _skinAccount;
+        if (account is null || IsSkinBusy)
         {
             return;
         }
 
+        var generation = ++_skinLoadGeneration;
         IsSkinBusy = true;
         SkinStatusText = "正在恢复默认皮肤…";
 
         try
         {
-            await _stack.Profiles.ResetSkinAsync(_skinAccount);
-            await LoadProfileCoreAsync();
-            SkinStatusText = "已恢复默认皮肤。";
+            await _stack.Profiles.ResetSkinAsync(account);
+            await LoadProfileCoreAsync(generation, account);
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "已恢复默认皮肤。";
+            }
         }
         catch (MinecraftProfileException ex)
         {
-            SkinStatusText = ex.Message;
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = ex.Message;
+            }
         }
         catch (Exception ex)
         {
             _stack.Log.Error("恢复默认皮肤失败", ex);
-            SkinStatusText = "恢复失败：" + ex.Message;
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "恢复失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsSkinBusy = false;
+            if (generation == _skinLoadGeneration)
+            {
+                IsSkinBusy = false;
+            }
         }
     }
 
     private async Task ApplyCapeAsync(CapeItem? item)
     {
-        if (_skinAccount is null || IsSkinBusy)
+        var account = _skinAccount;
+        if (account is null || IsSkinBusy)
         {
             return;
         }
 
+        var generation = ++_skinLoadGeneration;
         IsSkinBusy = true;
         SkinStatusText = item is null ? "正在隐藏披风…" : $"正在更换披风：{item.Name}…";
 
         try
         {
-            await _stack.Profiles.SetCapeAsync(_skinAccount, item?.Id);
-            await LoadProfileCoreAsync();
-            SkinStatusText = item is null ? "披风已隐藏。" : $"已更换披风：{item.Name}。";
+            await _stack.Profiles.SetCapeAsync(account, item?.Id);
+            await LoadProfileCoreAsync(generation, account);
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = item is null ? "披风已隐藏。" : $"已更换披风：{item.Name}。";
+            }
         }
         catch (MinecraftProfileException ex)
         {
-            SkinStatusText = ex.Message;
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = ex.Message;
+            }
         }
         catch (Exception ex)
         {
             _stack.Log.Error("更换披风失败", ex);
-            SkinStatusText = "更换披风失败：" + ex.Message;
+
+            if (IsSkinLoadCurrent(generation, account))
+            {
+                SkinStatusText = "更换披风失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsSkinBusy = false;
+            if (generation == _skinLoadGeneration)
+            {
+                IsSkinBusy = false;
+            }
         }
     }
 

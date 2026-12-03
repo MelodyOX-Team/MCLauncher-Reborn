@@ -7,6 +7,9 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
 {
     private const int MaxConnections = 32;
 
+    // 只在一侧结束后才给另一侧收尾时限，不能从建连开始算，否则长连接会被误杀
+    private static readonly TimeSpan HalfCloseTimeout = TimeSpan.FromSeconds(15);
+
     private readonly Socket _listener;
     private readonly int _targetPort;
     private readonly CancellationTokenSource _cts = new();
@@ -129,12 +132,16 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
                 var up = PumpAsync(inbound, outbound, upstream.Client);
                 var down = PumpAsync(outbound, inbound, client);
 
-                // 要两个方向都 EOF 才算完，单边 EOF 只关目标写方向。对端半开时靠这个超时收尾。
+                // 正常情况下两个方向会各自 EOF。单边 EOF 后另一方向可能半开，
+                // 这时才给剩余方向一个收尾时限，避免正常长连接被固定时长误断。
+                var first = await Task.WhenAny(up, down).ConfigureAwait(false);
+                await first.ConfigureAwait(false);
+
+                var remaining = ReferenceEquals(first, up) ? down : up;
+
                 try
                 {
-                    await Task.WhenAll(up, down)
-                        .WaitAsync(TimeSpan.FromSeconds(15), _cts.Token)
-                        .ConfigureAwait(false);
+                    await remaining.WaitAsync(HalfCloseTimeout, _cts.Token).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {

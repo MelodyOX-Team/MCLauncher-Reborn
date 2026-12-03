@@ -301,8 +301,17 @@ public sealed class ResourceUpdateService
             {
                 ct.ThrowIfCancellationRequested();
 
+                // 兜底的 LatestFiles 可能混有其它大版本的文件，必须按 gameVersion 过滤；版本未知时不要兜底。
                 var latest = CurseForgeService.PickBestFile(filesForVersion, resource.Kind, loaderName)
-                             ?? CurseForgeService.PickBestFile(match.LatestFiles, resource.Kind, loaderName);
+                             ?? (string.IsNullOrWhiteSpace(gameVersion)
+                                 ? null
+                                 : CurseForgeService.PickBestFile(
+                                     match.LatestFiles
+                                         .Where(file => file.GameVersions.Any(version =>
+                                             string.Equals(version, gameVersion, StringComparison.OrdinalIgnoreCase)))
+                                         .ToList(),
+                                     resource.Kind,
+                                     loaderName));
 
                 if (latest is null
                     || latest.Id == match.File.Id

@@ -112,24 +112,56 @@ public sealed class VersionManifestService
             throw new InvalidOperationException($"版本 {entry.Id} 在清单里没有 url");
         }
 
-        var text = await _downloader
-            .GetStringRaceAsync(_resolver.Resolve(entry.Url, DownloadUrlKind.Metadata), ct)
-            .ConfigureAwait(false);
-
-        // 清单条目带 JSON 的 SHA-1，对不上说明被镜像或中间人改过
+        // 清单条目带 JSON 的 SHA-1，对不上说明被镜像或中间人改过。竞速拿到的文本校验失败时
+        // 无法知道是哪个源坏了，所以改成串行：下载 → 校验 → 失败换下一个源。
         if (string.IsNullOrWhiteSpace(entry.Sha1))
         {
             throw new InvalidDataException($"版本 {entry.Id} 在清单里没有 SHA-1，无法校验 JSON");
         }
 
-        var actual = HashUtil.Sha1OfString(text);
-        if (!string.Equals(actual, entry.Sha1, StringComparison.OrdinalIgnoreCase))
+        var candidates = _resolver.Resolve(entry.Url, DownloadUrlKind.Metadata);
+        if (candidates.Count == 0)
         {
-            throw new InvalidDataException(
-                $"版本 {entry.Id} 的 JSON 校验失败（期望 {entry.Sha1}，实际 {actual}）");
+            throw new InvalidOperationException($"版本 {entry.Id} 的 JSON 没有可用的下载源");
         }
 
-        return text;
+        Exception? lastError = null;
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            try
+            {
+                var text = await _downloader
+                    .GetStringAsync(new[] { candidate }, ct)
+                    .ConfigureAwait(false);
+
+                // UTF-8 BOM 会改变内容字节，校验前先去掉
+                text = text.TrimStart('\uFEFF');
+
+                var actual = HashUtil.Sha1OfString(text);
+                if (string.Equals(actual, entry.Sha1, StringComparison.OrdinalIgnoreCase))
+                {
+                    return text;
+                }
+
+                lastError = new InvalidDataException(
+                    $"版本 {entry.Id} 的 JSON 校验失败（源：{candidate.SourceName}，期望 {entry.Sha1}，实际 {actual}）");
+                _log.Warn(lastError.Message);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                _log.Warn($"从 {candidate.SourceName} 获取版本 {entry.Id} 的 JSON 失败", ex);
+            }
+        }
+
+        throw new InvalidDataException(
+            $"版本 {entry.Id} 的 JSON 无法从任何源获取或校验失败", lastError);
     }
 
     public async Task<GameVersionJson> GetVersionJsonAsync(VersionManifestEntry entry, CancellationToken ct = default)

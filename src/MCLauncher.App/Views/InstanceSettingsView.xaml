@@ -100,11 +100,21 @@
                               IsEditable="True"
                               ItemsSource="{Binding WindowSizePresets}"
                               Text="{Binding WindowSize, UpdateSourceTrigger=LostFocus}"
+                              IsEnabled="{Binding IsWindowSizeEnabled}"
                               ToolTip="选择预设或直接输入「宽x高」；留空跟随全局"/>
                     <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center"
                                Style="{StaticResource BodyText}"
                                Text="留空跟随全局"/>
                 </Grid>
+
+                <TextBlock Text="版本类型" Style="{StaticResource SectionTitle}" Margin="0,16,0,8"/>
+                <TextBox Height="28" FontSize="13"
+                         VerticalContentAlignment="Center" Padding="6,0"
+                         Text="{Binding VersionType, UpdateSourceTrigger=LostFocus}"
+                         ToolTip="显示在游戏主菜单左下角；留空跟随全局；26.1 及以上通过覆盖版本名生效"/>
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyText}"
+                           TextWrapping="Wrap"
+                           Text="留空跟随全局；填 release 可隐藏品牌标识。26.1 及以上版本通过覆盖版本名显示，旧版本使用官方 --versionType。"/>
 
                 <TextBlock Text="附加启动参数" Style="{StaticResource SectionTitle}" Margin="0,16,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="JVM 参数（留空跟随全局）"/>

@@ -29,15 +29,11 @@ public sealed class JavaServiceTests
         Assert.Equal((0, 0, 0, 0), JavaService.NormalizeVersion("不是数字"));
     }
 
-    [Fact]
+    [JavaFact]
     public void 探测真实Java()
     {
         var java = FindRealJava();
-        if (java is null)
-        {
-            // xunit 2.9.3 无 Assert.Skip，没有 Java 时只能直接返回
-            return;
-        }
+        Assert.NotNull(java);
 
         var service = new JavaService(new TestLog());
         var info = service.Probe(java);

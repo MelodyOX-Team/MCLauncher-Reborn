@@ -167,28 +167,12 @@ public sealed class DropInstallViewModel : ViewModelBase
         string? preferredInstanceId,
         bool preserveNote)
     {
-        Files = files;
-        OnPropertyChanged(nameof(Files));
-        OnPropertyChanged(nameof(HasInstallableFiles));
-        OnPropertyChanged(nameof(CloseButtonText));
-
         if (!string.IsNullOrWhiteSpace(note) || !preserveNote)
         {
             Note = note ?? string.Empty;
         }
 
-        Title = files.Count switch
-        {
-            0 => "没有可安装的文件",
-            1 => files[0].FileName,
-            _ => $"{files.Count} 个文件",
-        };
-        Summary = files.Count == 0
-            ? "没有可安装的资源文件。"
-            : files
-                .GroupBy(file => file.KindText)
-                .Select(group => $"{group.Key} ×{group.Count()}")
-                .Aggregate((left, right) => $"{left}、{right}");
+        SetFiles(files);
 
         if (HasInstallableFiles)
         {
@@ -222,6 +206,27 @@ public sealed class DropInstallViewModel : ViewModelBase
         RaiseInstallState();
     }
 
+    private void SetFiles(IReadOnlyList<DroppedFileInfo> files)
+    {
+        Files = files;
+        OnPropertyChanged(nameof(Files));
+        OnPropertyChanged(nameof(HasInstallableFiles));
+        OnPropertyChanged(nameof(CloseButtonText));
+
+        Title = files.Count switch
+        {
+            0 => "没有可安装的文件",
+            1 => files[0].FileName,
+            _ => $"{files.Count} 个文件",
+        };
+        Summary = files.Count == 0
+            ? "没有可安装的资源文件。"
+            : files
+                .GroupBy(file => file.KindText)
+                .Select(group => $"{group.Key} ×{group.Count()}")
+                .Aggregate((left, right) => $"{left}、{right}");
+    }
+
     public void Hide()
     {
         if (IsBusy)
@@ -244,6 +249,7 @@ public sealed class DropInstallViewModel : ViewModelBase
         IsBusy = true;
         var succeeded = 0;
         var failed = new List<string>();
+        var succeededPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -260,6 +266,7 @@ public sealed class DropInstallViewModel : ViewModelBase
                 if (imported)
                 {
                     succeeded++;
+                    succeededPaths.Add(file.Path);
                 }
                 else
                 {
@@ -277,6 +284,13 @@ public sealed class DropInstallViewModel : ViewModelBase
 
         if (failed.Count > 0)
         {
+            // 部分失败：已成功的文件从待处理集合移除，重试时只处理失败项，避免重复导入。
+            if (succeededPaths.Count > 0)
+            {
+                SetFiles(Files.Where(file => !succeededPaths.Contains(file.Path)).ToList());
+                RaiseInstallState();
+            }
+
             StatusText = $"已安装 {succeeded} 个，失败 {failed.Count} 个：{string.Join("；", failed.Take(3))}";
             return;
         }

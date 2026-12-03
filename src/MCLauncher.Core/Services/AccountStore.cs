@@ -42,6 +42,7 @@ public sealed class AccountStore
     {
         _accounts.Clear();
         _loadFailed = false;
+        _blockOverwrite = false;
 
         var path = FilePath;
         if (File.Exists(path))
@@ -63,8 +64,36 @@ public sealed class AccountStore
                     Save();
                 }
             }
+            catch (MachineKeyUnavailableException ex)
+            {
+                // TPM/DPAPI 临时不可用不是文件损坏：原文件必须原样留给下次启动重试。
+                _loadFailed = true;
+                _blockOverwrite = true;
+                _lastSaveError = "本机安全存储暂不可用，账号文件未改动，请稍后重启重试";
+                _log.Error($"本机安全存储不可用，已保留原文件且本次不写入：{path}", ex);
+                _accounts.Clear();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 文件被占用或没有权限，同样不能搬走或覆盖。
+                _loadFailed = true;
+                _blockOverwrite = true;
+                _lastSaveError = "账号文件读取失败，已保留原文件，请检查权限后重试";
+                _log.Error($"读取 accounts.json 失败，已保留原文件且本次不写入：{path}", ex);
+                _accounts.Clear();
+            }
+            catch (ProtectedValueException ex)
+            {
+                // 字段解密失败说明 DPAPI 密钥已变，令牌无法恢复；完整备份后再按无账号处理，
+                // 避免后续保存把原文件里的密文静默改写成空值。
+                _loadFailed = true;
+                _log.Warn($"accounts.json 中的敏感字段无法解密，已备份原文件：{path}", ex);
+                PreserveUnreadableFile(path);
+                _accounts.Clear();
+            }
             catch (Exception ex)
             {
+                // 真正的 JSON 损坏或 AES 解密失败：隔离备份，后续保存写新文件。
                 _loadFailed = true;
                 _log.Warn($"accounts.json 无法解密，按没有账号处理：{path}", ex);
                 PreserveUnreadableFile(path);

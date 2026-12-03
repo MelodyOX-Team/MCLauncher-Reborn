@@ -44,6 +44,10 @@ public sealed class SettingsViewModel : ViewModelBase
     private static readonly Regex WindowSizePattern =
         new(@"^\s*(\d{2,5})\s*[xX×*]\s*(\d{2,5})\s*$", RegexOptions.Compiled);
 
+    // 内存输入允许的范围（MB），越界值在读写时统一钳制。
+    private const int MemoryFloorMb = 512;
+    private const int MemoryCapMb = 32768;
+
     private readonly LauncherStack _stack;
     private readonly AsyncRelayCommand _detectJavaCommand;
     private readonly DispatcherTimer _backgroundApplyTimer;
@@ -83,30 +87,32 @@ public sealed class SettingsViewModel : ViewModelBase
 
     public int MaxMemoryMb
     {
-        get => _stack.Config.Settings.MaxMemoryMb;
+        get => Math.Clamp(_stack.Config.Settings.MaxMemoryMb, MemoryFloorMb, MemoryCapMb);
         set
         {
-            if (_stack.Config.Settings.MaxMemoryMb == value)
+            var clamped = Math.Clamp(value, MemoryFloorMb, MemoryCapMb);
+            if (_stack.Config.Settings.MaxMemoryMb == clamped)
             {
                 return;
             }
 
-            _stack.Config.Settings.MaxMemoryMb = value;
+            _stack.Config.Settings.MaxMemoryMb = clamped;
             OnPropertyChanged();
         }
     }
 
     public int MinMemoryMb
     {
-        get => _stack.Config.Settings.MinMemoryMb;
+        get => Math.Clamp(_stack.Config.Settings.MinMemoryMb, MemoryFloorMb, MemoryCapMb);
         set
         {
-            if (_stack.Config.Settings.MinMemoryMb == value)
+            var clamped = Math.Clamp(value, MemoryFloorMb, MemoryCapMb);
+            if (_stack.Config.Settings.MinMemoryMb == clamped)
             {
                 return;
             }
 
-            _stack.Config.Settings.MinMemoryMb = value;
+            _stack.Config.Settings.MinMemoryMb = clamped;
             OnPropertyChanged();
         }
     }
@@ -179,6 +185,22 @@ public sealed class SettingsViewModel : ViewModelBase
             }
 
             _stack.Config.Settings.DefaultContentSource = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string VersionType
+    {
+        get => _stack.Config.Settings.VersionType;
+        set
+        {
+            var trimmed = value?.Trim() ?? string.Empty;
+            if (string.Equals(_stack.Config.Settings.VersionType, trimmed, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _stack.Config.Settings.VersionType = trimmed;
             OnPropertyChanged();
         }
     }

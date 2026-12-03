@@ -92,9 +92,13 @@ public sealed class ResourceDependencyService
         ResourceSource preferredSource,
         CancellationToken ct)
     {
-        var mods = _resources.Scan(instanceDirectory, ResourceKind.Mod)
-            .Where(mod => File.Exists(mod.FilePath))
-            .ToList();
+        // Scan 会逐个打开 jar 读元数据；调用方多在 UI 线程，必须挪到线程池，否则大型整合包直接卡界面。
+        var mods = await Task.Run(
+                () => _resources.Scan(instanceDirectory, ResourceKind.Mod)
+                    .Where(mod => File.Exists(mod.FilePath))
+                    .ToList(),
+                ct)
+            .ConfigureAwait(false);
 
         return await InspectInstalledModsAsync(mods, preferredSource, ct).ConfigureAwait(false);
     }

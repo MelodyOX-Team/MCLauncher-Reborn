@@ -78,14 +78,41 @@ public sealed class InstanceService
 
     public bool Delete(string gameDirectory, string versionId)
     {
-        var key = FindKey(versionId);
-        if (key is not null)
+        // 先删目录，成功后再清覆盖项：删除失败时保留配置，避免实例还在但设置已被抹掉
+        if (!_repository.Delete(gameDirectory, versionId))
         {
-            Overrides.Remove(key);
-            _config.Save();
+            return false;
         }
 
-        return _repository.Delete(gameDirectory, versionId);
+        RemoveOverride(versionId);
+        return true;
+    }
+
+    public async Task<bool> DeleteAsync(
+        string gameDirectory,
+        string versionId,
+        IProgress<InstallProgress>? progress = null)
+    {
+        var deleted = await _repository.DeleteAsync(gameDirectory, versionId, progress).ConfigureAwait(false);
+        if (!deleted)
+        {
+            return false;
+        }
+
+        RemoveOverride(versionId);
+        return true;
+    }
+
+    private void RemoveOverride(string versionId)
+    {
+        var key = FindKey(versionId);
+        if (key is null)
+        {
+            return;
+        }
+
+        Overrides.Remove(key);
+        _config.Save();
     }
 
     // 从别处导入的实例没有 inheritsFrom，只能看 jar 里的 version.json
@@ -255,6 +282,8 @@ public sealed class InstanceService
                 InheritsFrom = baseVersionId,
                 Jar = baseVersionId,
                 Type = version.Type ?? "release",
+                // 卸载后仍需知道真实原版版本，否则引擎管理会把实例名当成 MC 版本
+                ClientVersion = baseVersionId,
             });
         }
         else
@@ -277,6 +306,11 @@ public sealed class InstanceService
             vanilla.Id = versionId;
             vanilla.InheritsFrom = null;
             vanilla.Jar = versionId;
+            if (string.IsNullOrWhiteSpace(vanilla.ClientVersion))
+            {
+                vanilla.ClientVersion = baseVersionId;
+            }
+
             _repository.Save(gameDirectory, vanilla);
         }
 

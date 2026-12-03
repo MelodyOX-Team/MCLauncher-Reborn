@@ -68,7 +68,8 @@ public sealed class MicrosoftAuthService
         IProgress<MsAuthProgress>? progress = null,
         CancellationToken ct = default)
     {
-        if (!account.IsMicrosoft || !account.IsExpired(margin))
+        // 旧迁移账号可能带着过期的 token 却没有 ExpiresAt；未知一律视为过期，强制刷新。
+        if (!account.IsMicrosoft || (account.ExpiresAt is not null && !account.IsExpired(margin)))
         {
             return account;
         }
@@ -132,7 +133,8 @@ public sealed class MicrosoftAuthService
             ExpiresInSeconds = device.ExpiresIn,
         });
 
-        _log.Info($"设备码登录已发起，验证地址 {linkUri}");
+        // 不能记录 linkUri：VerificationUriComplete 里带一次性 user_code
+        _log.Info($"设备码登录已发起，验证地址 {verificationUri}");
         Report(progress, "等待授权", "浏览器已打开登录页，请粘贴验证码并确认授权");
 
         var interval = TimeSpan.FromSeconds(Math.Max(3, device.Interval));

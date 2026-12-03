@@ -250,7 +250,12 @@ public sealed class GameUpdateService
                 LatestVersion = hasUpdate ? latest : null,
             };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 只有用户主动取消才中断；HTTP 超时的 TaskCanceledException 要走失败结果。
+            throw;
+        }
+        catch (Exception ex)
         {
             _log.Warn($"检查 {name} 更新失败", ex);
             return new LoaderUpdateInfo

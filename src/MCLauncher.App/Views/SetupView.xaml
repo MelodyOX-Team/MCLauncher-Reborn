@@ -16,7 +16,10 @@
 
     <Grid Background="#66000000">
 
-        <Border Width="580" Background="White" CornerRadius="8" Padding="24,18"
+        <!-- 宽度不再写死，窗口变窄时收缩；窗口变矮时可滚动查看全部内容 -->
+        <ScrollViewer Margin="24" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+        <Border MaxWidth="580" Background="White" CornerRadius="8" Padding="24,18"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 BorderBrush="#D8D8D8" BorderThickness="1">
             <StackPanel>
@@ -123,6 +126,7 @@
                 </Grid>
             </StackPanel>
         </Border>
+        </ScrollViewer>
 
         <Grid Panel.ZIndex="5" Background="#66000000"
               Visibility="{Binding IsAddAccountOpen, Converter={StaticResource BoolToVis}}">

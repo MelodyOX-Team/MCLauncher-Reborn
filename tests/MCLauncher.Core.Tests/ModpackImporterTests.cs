@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
 using MCLauncher.Core.Network;
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Tests.Support;
@@ -265,4 +268,262 @@ public sealed class ModpackImporterTests
         Assert.NotNull(result.Error);
         Assert.Contains("下载失败", result.Error!);
     }
+
+    // ---- zip-slip 防护（T-02） ----
+
+    [Fact]
+    public async Task 普通压缩包越界条目不会写到实例目录之外()
+    {
+        using var temp = new TempDirectory();
+        var importer = Create(out _, out var downloader);
+        using (downloader)
+        {
+            var archive = temp.File("evil.zip");
+
+            // ZipArchive 允许写入任意条目名；盘符路径用不存在的 Z:，避免防护失效时真的写到系统盘根目录。
+            ZipBuilder.Create(archive,
+                ("safe.txt", "safe"),
+                ("../evil.txt", "evil"),
+                ("..\\..\\evil.txt", "evil"),
+                ("Z:\\evil.txt", "evil"),
+                ("/abs.txt", "abs"));
+
+            var instance = temp.File("instance");
+            var result = await importer.ImportAsync(new ModpackImportRequest
+            {
+                ArchivePath = archive,
+                GameRoot = temp.Path,
+                InstanceDirectory = instance,
+                DownloadFiles = false,
+            });
+
+            Assert.True(result.Success);
+            Assert.Null(result.Error);
+
+            // 越界条目不能在实例目录之外落盘（压缩包和实例都在 temp 下）
+            Assert.False(File.Exists(temp.File("evil.txt")));
+            Assert.False(File.Exists(Path.Combine(temp.Path, "..", "evil.txt")));
+            Assert.False(File.Exists(Path.Combine(instance, "evil.txt")));
+
+            // 前导 / 会被 TrimStart 归一成相对路径，仍安全地落在实例目录内
+            Assert.True(File.Exists(Path.Combine(instance, "safe.txt")));
+            Assert.True(File.Exists(Path.Combine(instance, "abs.txt")));
+
+            // 现有语义：越界条目静默跳过，不计入 Overwritten，也不产生 warning/失败
+            Assert.Equal(2, result.Overwritten);
+            Assert.Empty(result.Warnings);
+            Assert.Equal(0, result.Failed);
+        }
+    }
+
+    [Fact]
+    public async Task Modrinth的overrides越界条目不会写到实例目录之外()
+    {
+        using var temp = new TempDirectory();
+        var importer = Create(out _, out var downloader);
+        using (downloader)
+        {
+            var archive = temp.File("evil.mrpack");
+            ZipBuilder.Create(archive,
+                ("modrinth.index.json", """{"name":"n","dependencies":{"minecraft":"1.20.4"},"files":[]}"""),
+                ("overrides/ok.toml", "a=1"),
+                ("overrides/../../evil.txt", "evil"),
+                ("overrides/Z:\\evil.txt", "evil"));
+
+            var instance = temp.File("instance");
+            var result = await importer.ImportAsync(new ModpackImportRequest
+            {
+                ArchivePath = archive,
+                GameRoot = temp.Path,
+                InstanceDirectory = instance,
+                DownloadFiles = false,
+            });
+
+            Assert.True(result.Success);
+
+            // 越界条目不能在实例目录之外落盘
+            Assert.False(File.Exists(temp.File("evil.txt")));
+            Assert.False(File.Exists(Path.Combine(temp.Path, "..", "evil.txt")));
+            Assert.False(File.Exists(Path.Combine(instance, "evil.txt")));
+
+            Assert.True(File.Exists(Path.Combine(instance, "ok.toml")));
+
+            // 现有语义：越界条目静默跳过，只统计真正落盘的文件
+            Assert.Equal(1, result.Overwritten);
+            Assert.Empty(result.Warnings);
+            Assert.Equal(0, result.Failed);
+        }
+    }
+
+    // ---- 部分失败、重试与服务端专用文件（T-08） ----
+
+    [Fact]
+    public async Task Modrinth部分文件下载失败时仍铺开overrides并返回失败()
+    {
+        using var temp = new TempDirectory();
+        var log = new TestLog();
+        var badUrl = "https://cdn.example.com/bad.jar";
+        using var handler = new RoutedHttpHandler(new Dictionary<string, Func<int, HttpResponseMessage>>
+        {
+            ["https://cdn.example.com/a.jar"] = _ => TextResponse("ok"),
+            [badUrl] = _ => StatusResponse(HttpStatusCode.NotFound),
+            ["https://cdn.example.com/c.jar"] = _ => TextResponse("ok"),
+        });
+        using var downloader = new HttpDownloader(log, handler);
+        var importer = new ModpackImporter(downloader, new DownloadSourceResolver(log), new ResourceRepository(log), log);
+
+        var archive = temp.File("pack.mrpack");
+        ZipBuilder.Create(archive,
+            ("modrinth.index.json", """
+            {"name":"n","dependencies":{"minecraft":"1.20.4"},
+             "files":[
+               {"path":"mods/a.jar","downloads":["https://cdn.example.com/a.jar"],"fileSize":2},
+               {"path":"mods/bad.jar","downloads":["https://cdn.example.com/bad.jar"],"fileSize":2},
+               {"path":"mods/c.jar","downloads":["https://cdn.example.com/c.jar"],"fileSize":2}]}
+            """),
+            ("overrides/config/keep.toml", "a=1"));
+
+        var instance = temp.File("instance");
+        var result = await importer.ImportAsync(new ModpackImportRequest
+        {
+            ArchivePath = archive,
+            GameRoot = temp.Path,
+            InstanceDirectory = instance,
+            DownloadFiles = true,
+        });
+
+        Assert.False(result.Success);
+        Assert.Equal(2, result.Downloaded);
+        Assert.Equal(1, result.Failed);
+        Assert.Contains(result.Failures, failure => failure.Name == "mods/bad.jar");
+        Assert.Contains("1 个整合包文件下载失败", result.Error!);
+
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "a.jar")));
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "c.jar")));
+        Assert.False(File.Exists(Path.Combine(instance, "mods", "bad.jar")));
+
+        // 下载失败不影响 overrides 铺设
+        Assert.True(File.Exists(Path.Combine(instance, "config", "keep.toml")));
+
+        // 404 是永久性客户端错误，不应重试
+        Assert.Equal(1, handler.Count(badUrl));
+    }
+
+    [Fact]
+    public async Task Modrinth下载遇到503会重试并最终成功()
+    {
+        using var temp = new TempDirectory();
+        var log = new TestLog();
+        var url = "https://cdn.example.com/flaky.jar";
+        using var handler = new RoutedHttpHandler(new Dictionary<string, Func<int, HttpResponseMessage>>
+        {
+            [url] = attempt => attempt <= 2
+                ? StatusResponse(HttpStatusCode.ServiceUnavailable)
+                : TextResponse("ok"),
+        });
+        using var downloader = new HttpDownloader(log, handler);
+        var importer = new ModpackImporter(downloader, new DownloadSourceResolver(log), new ResourceRepository(log), log);
+
+        var archive = temp.File("pack.mrpack");
+        ZipBuilder.Create(archive,
+            ("modrinth.index.json", """
+            {"name":"n","dependencies":{"minecraft":"1.20.4"},
+             "files":[{"path":"mods/flaky.jar","downloads":["https://cdn.example.com/flaky.jar"],"fileSize":2}]}
+            """));
+
+        var instance = temp.File("instance");
+        var result = await importer.ImportAsync(new ModpackImportRequest
+        {
+            ArchivePath = archive,
+            GameRoot = temp.Path,
+            InstanceDirectory = instance,
+            DownloadFiles = true,
+        });
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.Downloaded);
+        Assert.Equal(0, result.Failed);
+
+        // 前两次 503 重试，第三次成功
+        Assert.Equal(3, handler.Count(url));
+        Assert.Equal("ok", await File.ReadAllTextAsync(Path.Combine(instance, "mods", "flaky.jar")));
+    }
+
+    [Fact]
+    public async Task Modrinth服务端专用文件会被跳过且不发请求()
+    {
+        using var temp = new TempDirectory();
+        var log = new TestLog();
+        var clientUrl = "https://cdn.example.com/client.jar";
+        var serverUrl = "https://cdn.example.com/server.jar";
+        using var handler = new RoutedHttpHandler(new Dictionary<string, Func<int, HttpResponseMessage>>
+        {
+            [clientUrl] = _ => TextResponse("ok"),
+            [serverUrl] = _ => TextResponse("should-not-download"),
+        });
+        using var downloader = new HttpDownloader(log, handler);
+        var importer = new ModpackImporter(downloader, new DownloadSourceResolver(log), new ResourceRepository(log), log);
+
+        var archive = temp.File("pack.mrpack");
+        ZipBuilder.Create(archive,
+            ("modrinth.index.json", """
+            {"name":"n","dependencies":{"minecraft":"1.20.4"},
+             "files":[
+               {"path":"mods/client.jar","downloads":["https://cdn.example.com/client.jar"],"fileSize":2},
+               {"path":"mods/server.jar","downloads":["https://cdn.example.com/server.jar"],"fileSize":2,
+                "env":{"client":"unsupported"}}]}
+            """));
+
+        var instance = temp.File("instance");
+        var result = await importer.ImportAsync(new ModpackImportRequest
+        {
+            ArchivePath = archive,
+            GameRoot = temp.Path,
+            InstanceDirectory = instance,
+            DownloadFiles = true,
+        });
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.Downloaded);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(0, result.Failed);
+
+        Assert.True(File.Exists(Path.Combine(instance, "mods", "client.jar")));
+        Assert.False(File.Exists(Path.Combine(instance, "mods", "server.jar")));
+        Assert.Equal(0, handler.Count(serverUrl));
+    }
+
+    // 按 URL 编排响应并统计每个 URL 的请求次数
+    private sealed class RoutedHttpHandler : HttpMessageHandler
+    {
+        private readonly Dictionary<string, Func<int, HttpResponseMessage>> _routes;
+        private readonly ConcurrentDictionary<string, int> _counts = new(StringComparer.OrdinalIgnoreCase);
+
+        public RoutedHttpHandler(Dictionary<string, Func<int, HttpResponseMessage>> routes) => _routes = routes;
+
+        public int Count(string url) => _counts.TryGetValue(url, out var count) ? count : 0;
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var url = request.RequestUri!.ToString();
+            var attempt = _counts.AddOrUpdate(url, 1, (_, current) => current + 1);
+            var response = _routes.TryGetValue(url, out var factory)
+                ? factory(attempt)
+                : StatusResponse(HttpStatusCode.NotFound);
+            response.RequestMessage ??= request;
+            return Task.FromResult(response);
+        }
+    }
+
+    private static HttpResponseMessage TextResponse(string content) => new(HttpStatusCode.OK)
+    {
+        Content = new ByteArrayContent(Encoding.UTF8.GetBytes(content)),
+    };
+
+    private static HttpResponseMessage StatusResponse(HttpStatusCode status) => new(status)
+    {
+        ReasonPhrase = "fake",
+    };
 }

@@ -67,7 +67,7 @@
 
             <TextBlock DockPanel.Dock="Top" Margin="0,8,0,0"
                        Style="{StaticResource BodyText}" TextWrapping="Wrap"
-                       Text="安装加载器会创建一个基于当前实例的新实例；卸载后实例恢复为原版启动，存档与配置保留。"/>
+                       Text="安装加载器会直接写入当前实例；卸载后实例恢复为原版启动，存档与配置保留。"/>
 
             <Border DockPanel.Dock="Bottom" Padding="10,8" Margin="0,8,0,0" Background="#F7F7F7"
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0">

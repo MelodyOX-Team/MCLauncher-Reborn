@@ -24,6 +24,8 @@ public sealed class PageFactory
     private VersionsViewModel? _versions;
     private InstanceManageViewModel? _instanceManage;
     private ConnectViewModel? _connect;
+    private AccountsViewModel? _accounts;
+    private LaunchLogViewModel? _launchLog;
 
     public PageFactory(LauncherStack stack)
     {
@@ -49,9 +51,9 @@ public sealed class PageFactory
     public object Create(string pageId) => pageId switch
     {
         VersionsPageId => Versions,
-        AccountsPageId => new AccountsViewModel(_stack),
+        AccountsPageId => Accounts,
         ConnectPageId => Connect,
-        LaunchLogPageId => new LaunchLogViewModel(_stack),
+        LaunchLogPageId => LaunchLog,
         SettingsPageId => Settings,
         InstanceManagePageId => InstanceManage,
         _ => Home,
@@ -112,6 +114,11 @@ public sealed class PageFactory
     private SettingsViewModel Settings => _settings ??= new SettingsViewModel(_stack);
 
     private ConnectViewModel Connect => _connect ??= new ConnectViewModel(_stack, LaunchWithServer);
+
+    // 账号和启动日志页面会订阅事件，缓存实例保证订阅只建立一次。
+    private AccountsViewModel Accounts => _accounts ??= new AccountsViewModel(_stack);
+
+    private LaunchLogViewModel LaunchLog => _launchLog ??= new LaunchLogViewModel(_stack);
 
     private VersionsViewModel Versions => _versions ??= new VersionsViewModel(
         _stack, OpenGlobalSettings, OpenInstanceSettings, LaunchFromVersions, OpenInstanceManage);

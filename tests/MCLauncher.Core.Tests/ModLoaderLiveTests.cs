@@ -148,6 +148,11 @@ public sealed class ModLoaderLiveTests
         Assert.NotEmpty(resolved.Libraries!);
     }
 
+}
+
+// 纯版本号推断，不联网也不启动安装器，放在非 Live 类里让 CI 也能执行
+public sealed class ModLoaderVersionTests
+{
     [Fact]
     public void 安装器所需的Java主版本按原版版本推断()
     {

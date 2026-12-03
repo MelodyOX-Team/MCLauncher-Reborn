@@ -128,6 +128,23 @@ public sealed class GameLaunchLiveTests
         Assert.False(File.Exists(VersionRepository.VersionJsonPath(temp.Path, "不存在")));
     }
 
+    private static int IndexOf(IReadOnlyList<string> list, string value)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i], value, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
+
+// 未安装版本在读取本地存储后就会立即报错，不会访问网络，放在非 Live 类里让 CI 也能执行
+public sealed class GameLaunchOfflineTests
+{
     [Fact]
     public async Task 未安装的版本启动时给出明确错误()
     {
@@ -143,18 +160,5 @@ public sealed class GameLaunchLiveTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             stack.LaunchService.LaunchAsync(request, new MCLauncher.Core.Logging.LaunchLogBuffer()));
-    }
-
-    private static int IndexOf(IReadOnlyList<string> list, string value)
-    {
-        for (var i = 0; i < list.Count; i++)
-        {
-            if (string.Equals(list[i], value, StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 }

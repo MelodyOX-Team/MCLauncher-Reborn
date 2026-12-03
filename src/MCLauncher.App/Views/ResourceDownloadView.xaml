@@ -268,9 +268,14 @@
                                  Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"/>
                     <TextBlock Text="{Binding DownloadSpeedText}" Style="{StaticResource SpeedText}"
                                Margin="0,0,0,4"/>
-                    <ItemsControl ItemsSource="{Binding DownloadFiles}" Margin="0,0,0,2"
-                                  ItemTemplate="{StaticResource DownloadFileRowTemplate}"
-                                  Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}"/>
+                    <!-- 并发下载行可能很多，限高并允许滚动，避免挤出主内容和按钮 -->
+                    <ScrollViewer MaxHeight="120" Margin="0,0,0,2"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl ItemsSource="{Binding DownloadFiles}"
+                                      ItemTemplate="{StaticResource DownloadFileRowTemplate}"/>
+                    </ScrollViewer>
 
                     <Grid>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

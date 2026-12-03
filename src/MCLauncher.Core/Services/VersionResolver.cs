@@ -125,11 +125,11 @@ public sealed class VersionResolver
         }
 
         var result = new List<Library>(child.Count + parent.Count);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var byKey = new Dictionary<string, Library>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var library in child)
         {
-            if (seen.Add(library.DedupKey()))
+            if (byKey.TryAdd(library.DedupKey(), library))
             {
                 result.Add(library);
             }
@@ -137,13 +137,52 @@ public sealed class VersionResolver
 
         foreach (var library in parent)
         {
-            if (seen.Add(library.DedupKey()))
+            // 同名时子条目优先，但父条目的 downloads/url/classifiers 可能更完整，要按字段补全，
+            // 不能整条丢弃父条目，否则继承版本会丢下载地址。
+            if (byKey.TryGetValue(library.DedupKey(), out var existing))
             {
-                result.Add(library);
+                MergeLibraryFields(existing, library);
+                continue;
             }
+
+            byKey[library.DedupKey()] = library;
+            result.Add(library);
         }
 
         return result;
+    }
+
+    private static void MergeLibraryFields(Library target, Library fallback)
+    {
+        target.Url ??= fallback.Url;
+        target.Natives ??= fallback.Natives;
+        target.Extract ??= fallback.Extract;
+        target.Rules ??= fallback.Rules;
+
+        if (target.Downloads is null)
+        {
+            target.Downloads = fallback.Downloads;
+            return;
+        }
+
+        if (fallback.Downloads is null)
+        {
+            return;
+        }
+
+        target.Downloads.Artifact ??= fallback.Downloads.Artifact;
+
+        if (target.Downloads.Classifiers is null || target.Downloads.Classifiers.Count == 0)
+        {
+            target.Downloads.Classifiers = fallback.Downloads.Classifiers;
+        }
+        else if (fallback.Downloads.Classifiers is not null)
+        {
+            foreach (var (key, value) in fallback.Downloads.Classifiers)
+            {
+                target.Downloads.Classifiers.TryAdd(key, value);
+            }
+        }
     }
 
     private static VersionDownloads? MergeDownloads(VersionDownloads? parent, VersionDownloads? child)

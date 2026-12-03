@@ -439,9 +439,21 @@ public sealed class ForgeInstallerService
         return result;
     }
 
-    private static bool VerifyFile(string path, string sha1) =>
-        string.IsNullOrWhiteSpace(sha1) ||
-        FileChecker.Of(sha1).Check(path);
+    private static bool VerifyFile(string path, string sha1)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(sha1))
+        {
+            // 没有哈希时至少要求非空，否则上次失败留下的空 patch 会被永久当成已完成。
+            return new FileInfo(path).Length > 0;
+        }
+
+        return FileChecker.Of(sha1).Check(path);
+    }
 
     private static string? ReadMainClass(string jarPath)
     {
@@ -505,11 +517,17 @@ public sealed class ForgeInstallerService
         {
             await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // 超时和用户取消都会走到这里：不管哪种都要先杀进程，否则取消后 Java 还在写 libraries。
+            var timedOut = !ct.IsCancellationRequested;
+
             try
             {
-                process.Kill(entireProcessTree: true);
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
             {
@@ -520,11 +538,16 @@ public sealed class ForgeInstallerService
             {
                 await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
             {
             }
 
-            throw new TimeoutException($"处理器超过 {ProcessorTimeout.TotalMinutes:0} 分钟没有结束");
+            if (timedOut)
+            {
+                throw new TimeoutException($"处理器超过 {ProcessorTimeout.TotalMinutes:0} 分钟没有结束");
+            }
+
+            throw;
         }
 
         var output = string.Empty;

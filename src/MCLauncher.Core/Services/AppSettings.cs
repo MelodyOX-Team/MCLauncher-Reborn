@@ -87,6 +87,9 @@ public sealed class AppSettings
 
     public GameWindowMode WindowMode { get; set; } = GameWindowMode.Windowed;
 
+    // 游戏主菜单左下角显示的版本类型（启动器品牌），实例设置可单独覆盖
+    public string VersionType { get; set; } = LaunchArgumentBuilder.BrandVersionType;
+
     public bool DefaultIsolation { get; set; } = true;
 
     public bool SkipIntegrityCheck { get; set; }
@@ -137,9 +140,6 @@ public sealed class AppSettings
     public string? TerracottaPlayerName { get; set; }
 
     public string? MsClientId { get; set; }
-
-    [JsonConverter(typeof(ProtectedStringConverter))]
-    public string? CurseForgeApiKey { get; set; }
 
     [JsonIgnore]
     public bool HasMsClientId => !string.IsNullOrWhiteSpace(MsClientId);

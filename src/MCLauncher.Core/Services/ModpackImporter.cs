@@ -204,7 +204,7 @@ public sealed partial class ModpackImporter
                 ModpackKind.Mcbbs => await ImportMcbbsAsync(request, progress, ct).ConfigureAwait(false),
                 ModpackKind.Mmc => await ImportMmcAsync(request, progress, ct).ConfigureAwait(false),
                 ModpackKind.CurseForge => await ImportCurseForgeAsync(request, progress, ct).ConfigureAwait(false),
-                ModpackKind.PlainArchive => ImportPlainArchive(request, progress),
+                ModpackKind.PlainArchive => ImportPlainArchive(request, progress, ct),
                 ModpackKind.Rar => new ModpackImportResult
                 {
                     Success = false,
@@ -275,8 +275,8 @@ public sealed partial class ModpackImporter
             failures.AddRange(result.Failures);
         }
 
-        var overwritten = ExtractOverrides(request, "overrides", progress)
-                          + ExtractOverrides(request, "client-overrides", progress);
+        var overwritten = ExtractOverrides(request, "overrides", progress, ct)
+                          + ExtractOverrides(request, "client-overrides", progress, ct);
 
         return new ModpackImportResult
         {
@@ -365,8 +365,8 @@ public sealed partial class ModpackImporter
             failures.AddRange(result.Failures);
         }
 
-        var overwritten = ExtractOverrides(request, "overrides", progress)
-                          + ExtractOverrides(request, "minecraft", progress);
+        var overwritten = ExtractOverrides(request, "overrides", progress, ct)
+                          + ExtractOverrides(request, "minecraft", progress, ct);
 
         return new ModpackImportResult
         {
@@ -429,9 +429,9 @@ public sealed partial class ModpackImporter
         }
 
         // MultiMC 把内容放在 minecraft/ 或 .minecraft/ 下
-        var overwritten = ExtractOverrides(request, "minecraft", progress)
-                          + ExtractOverrides(request, ".minecraft", progress)
-                          + ExtractOverrides(request, "overrides", progress);
+        var overwritten = ExtractOverrides(request, "minecraft", progress, ct)
+                          + ExtractOverrides(request, ".minecraft", progress, ct)
+                          + ExtractOverrides(request, "overrides", progress, ct);
 
         progress?.Report(new InstallProgress { Stage = "铺开覆盖文件", Completed = 1, Total = 1 });
 
@@ -539,17 +539,21 @@ public sealed partial class ModpackImporter
             : new ModpackImportResult { Success = true };
 
         var overwritten = ExtractOverrides(request, manifest.Overrides ?? "overrides", progress);
+
+        // 解析阶段失败的文件不在 result.Failed 里，必须单独计入，否则界面会显示安装成功。
+        var resolveFailures = failures.Count;
         warnings.AddRange(result.Warnings);
         failures.AddRange(result.Failures);
+        var totalFailed = result.Failed + resolveFailures;
 
         return new ModpackImportResult
         {
-            Success = result.Success,
+            Success = result.Success && totalFailed == 0,
             Downloaded = result.Downloaded,
             Overwritten = overwritten,
             Skipped = result.Skipped,
-            Failed = result.Failed,
-            Error = result.Failed > 0 ? $"{result.Failed} 个整合包文件下载失败" : null,
+            Failed = totalFailed,
+            Error = totalFailed > 0 ? $"{totalFailed} 个整合包文件下载失败" : null,
             Warnings = warnings,
             Failures = failures,
             RequiredGameVersion = manifest.Minecraft?.Version,
@@ -559,7 +563,8 @@ public sealed partial class ModpackImporter
 
     private ModpackImportResult ImportPlainArchive(
         ModpackImportRequest request,
-        IProgress<InstallProgress>? progress)
+        IProgress<InstallProgress>? progress,
+        CancellationToken ct)
     {
         var entries = ArchiveUtil.ListEntries(request.ArchivePath)
             .Select(e => e.Replace('\\', '/').TrimStart('/'))
@@ -570,7 +575,7 @@ public sealed partial class ModpackImporter
 
         progress?.Report(new InstallProgress { Stage = "解压整合包", Completed = 0, Total = 1 });
 
-        var overwritten = ExtractPlainArchive(request, prefix);
+        var overwritten = ExtractPlainArchive(request, prefix, ct);
 
         progress?.Report(new InstallProgress { Stage = "解压整合包", Completed = 1, Total = 1 });
 
@@ -619,13 +624,18 @@ public sealed partial class ModpackImporter
         return prefix ?? string.Empty;
     }
 
-    private static int ExtractPlainArchive(ModpackImportRequest request, string prefix)
+    private static int ExtractPlainArchive(ModpackImportRequest request, string prefix, CancellationToken ct)
     {
         var count = 0;
 
         using var archive = ZipFile.OpenRead(request.ArchivePath);
         foreach (var entry in archive.Entries)
         {
+            if ((count & 0x3F) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
             if (string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/'))
             {
                 continue;
@@ -689,7 +699,8 @@ public sealed partial class ModpackImporter
                 Name = relativePath,
                 Candidates = _resolver.Resolve(url, DownloadUrlKind.ModPlatform),
                 TargetPath = target,
-                Checker = FileChecker.Of(sha1, size),
+                // size 缺省是 0：很多清单不写文件大小，不能把它当成「应为 0 字节」。
+                Checker = FileChecker.Of(sha1, size > 0 ? size : -1),
             });
         }
 
@@ -737,7 +748,8 @@ public sealed partial class ModpackImporter
     private int ExtractOverrides(
         ModpackImportRequest request,
         string prefix,
-        IProgress<InstallProgress>? progress = null)
+        IProgress<InstallProgress>? progress = null,
+        CancellationToken ct = default)
     {
         var normalized = prefix.Replace('\\', '/').TrimEnd('/') + "/";
 
@@ -761,6 +773,12 @@ public sealed partial class ModpackImporter
 
         foreach (var (entry, name) in entries)
         {
+            // 上万文件的整合包解压期间要能取消
+            if ((count & 0x3F) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
             var relative = name[normalized.Length..];
             if (relative.Length == 0)
             {

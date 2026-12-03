@@ -203,6 +203,8 @@ public sealed class SetupViewModel : ViewModelBase
             if (SetProperty(ref _isJavaDownloading, value))
             {
                 OnPropertyChanged(nameof(IsJavaDownloadIdle));
+                // 状态变化后刷新按钮可用性，下载期间禁用「下载并安装」。
+                _downloadJavaCommand.RaiseCanExecuteChanged();
             }
         }
     }
