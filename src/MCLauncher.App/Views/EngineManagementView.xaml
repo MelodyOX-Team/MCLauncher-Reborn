@@ -88,16 +88,13 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Width="30" Height="30" CornerRadius="6"
-                                    Background="{Binding BadgeColor}" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding BadgeText}" Foreground="White"
-                                           FontSize="10" FontWeight="Bold"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
+                            <Image Grid.Column="0" Source="{Binding Icon}"
+                                   Width="30" Height="30" VerticalAlignment="Center"
+                                   RenderOptions.BitmapScalingMode="NearestNeighbor"/>
 
                             <StackPanel Grid.Column="1" Margin="4,0,8,0" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding Status}" FontSize="10" Foreground="#8A8A8A"
+                                <TextBlock Text="{Binding Status}" FontSize="10" Foreground="#6A6A6A"
                                            Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
 
@@ -127,7 +124,7 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="{Binding DialogTitle}" FontSize="15" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding DialogSubtitle}" FontSize="11" Foreground="#7A7A7A"
+                        <TextBlock Text="{Binding DialogSubtitle}" FontSize="11" Foreground="#6A6A6A"
                                    Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -142,7 +139,7 @@
                                       ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                       Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                            <Button Style="{StaticResource SkinButton}"
+                            <Button Style="{StaticResource PrimaryButton}"
                                     Content="安装" Width="90" Height="28" FontSize="12"
                                     Command="{Binding ConfirmInstallCommand}"
                                     IsEnabled="{Binding CanConfirmInstall}"/>

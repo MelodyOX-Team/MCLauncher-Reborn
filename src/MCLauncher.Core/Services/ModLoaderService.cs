@@ -71,6 +71,8 @@ public sealed partial class ModLoaderService
     private const string NeoForgeBase = "https://maven.neoforged.net/releases/net/neoforged/neoforge";
     private const string NeoForgeMetadataUrl = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
 
+    private static readonly TimeSpan ForgePromotionsTimeout = TimeSpan.FromSeconds(5);
+
     private readonly HttpDownloader _downloader;
     private readonly DownloadSourceResolver _resolver;
     private readonly VersionRepository _repository;
@@ -186,19 +188,33 @@ public sealed partial class ModLoaderService
         }
     }
 
+    // 加载器元数据源快慢差异很大（NeoForge 官方有时超时，镜像反而很快），
+    // 所有候选源同时请求，谁先成功用谁，避免串行等待把安装对话框卡住。
     private Task<string> GetMetadataAsync(IReadOnlyList<DownloadCandidate> candidates, CancellationToken ct) =>
-        _resolver.PreferMirrorForVersionList
-            ? _downloader.GetStringRaceAsync(candidates, ct)
-            : _downloader.GetStringAsync(candidates, ct);
+        _downloader.GetStringRaceAsync(candidates, ct);
 
     private async Task<IReadOnlyList<LoaderVersionOption>> ListForgeAsync(string gameVersion, CancellationToken ct)
     {
         var versionsTask = FetchForgeVersionsAsync(gameVersion, ct);
-        var promosTask = FetchForgePromotionsAsync(ct);
-        await Task.WhenAll(versionsTask, promosTask).ConfigureAwait(false);
+
+        // 推荐版本只用于「推荐/最新」标记，不能让它拖住整个列表：
+        // 官方 promos 源在部分网络下要十几秒甚至超时，最多只等 5 秒。
+        using var promosCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        promosCts.CancelAfter(ForgePromotionsTimeout);
+        var promosTask = FetchForgePromotionsAsync(promosCts.Token);
 
         var versions = await versionsTask.ConfigureAwait(false);
-        var promos = await promosTask.ConfigureAwait(false);
+
+        Dictionary<string, string> promos;
+        try
+        {
+            promos = await promosTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            promos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
         var recommended = promos.GetValueOrDefault($"{gameVersion}-recommended") ?? string.Empty;
         var latest = promos.GetValueOrDefault($"{gameVersion}-latest") ?? string.Empty;
 

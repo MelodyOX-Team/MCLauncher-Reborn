@@ -275,7 +275,7 @@
                     <TextBlock Text="松开以安装到启动器" FontSize="15" FontWeight="SemiBold"
                                Foreground="#2A2A2A" Margin="0,10,0,0" HorizontalAlignment="Center"/>
                     <TextBlock Text="支持模组 / 资源包 / 光影包 / 整合包" FontSize="11.5"
-                               Foreground="#7A7A7A" Margin="0,5,0,0" HorizontalAlignment="Center"/>
+                               Foreground="#6A6A6A" Margin="0,5,0,0" HorizontalAlignment="Center"/>
                 </StackPanel>
             </Border>
         </Border>
@@ -346,7 +346,7 @@
                                                 <TextBlock Text="{Binding Display}" FontSize="12.5"
                                                            Foreground="#2A2A2A"/>
                                                 <TextBlock Text="{Binding Subtitle}" FontSize="10.5"
-                                                           Foreground="#7A7A7A"/>
+                                                           Foreground="#6A6A6A"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
@@ -367,7 +367,7 @@
                                 Width="76" Height="28" FontSize="13"
                                 Command="{Binding CloseCommand}"
                                 IsEnabled="{Binding CanClose}"/>
-                        <Button Style="{StaticResource SkinButton}" Content="安装"
+                        <Button Style="{StaticResource PrimaryButton}" Content="安装"
                                 Width="76" Height="28" FontSize="13" Margin="8,0,0,0"
                                 Command="{Binding InstallCommand}"
                                 IsEnabled="{Binding CanInstall}"
@@ -439,8 +439,13 @@
                     </ScrollViewer>
 
                     <DockPanel Grid.Row="2" Margin="0,8,0,0">
-                        <TextBlock DockPanel.Dock="Top" Text="崩溃日志" FontSize="11"
-                                   FontWeight="SemiBold" Foreground="#6A6A6A" Margin="2,0,0,4"/>
+                        <Grid DockPanel.Dock="Top" Margin="2,0,0,4">
+                            <TextBlock Text="崩溃日志" FontSize="11"
+                                       FontWeight="SemiBold" Foreground="#6A6A6A"/>
+                            <TextBlock Text="{Binding Hint}" FontSize="10.5" Foreground="#6A6A6A"
+                                       HorizontalAlignment="Right" MaxWidth="420"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Hint}"/>
+                        </Grid>
                         <TextBox Text="{Binding LogText, Mode=OneWay}" IsReadOnly="True"
                                  Background="#F7F8FA" BorderBrush="#E2E6EC" BorderThickness="1"
                                  FontFamily="Consolas, Courier New, 宋体" FontSize="10.5"
@@ -450,30 +455,29 @@
                                  MinHeight="90"/>
                     </DockPanel>
 
-                    <Grid Grid.Row="3" Margin="0,10,0,0">
-                        <TextBlock Text="{Binding Hint}" FontSize="10.5" Foreground="#7A7A7A"
-                                   HorizontalAlignment="Left" ToolTip="{Binding Hint}"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   MaxWidth="150"/>
-
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Style="{StaticResource SkinButton}" Content="打开崩溃报告"
-                                    Width="104" Height="28" FontSize="12"
-                                    Command="{Binding OpenReportCommand}"/>
-                            <Button Style="{StaticResource SkinButton}" Content="打开实例目录"
-                                    Width="104" Height="28" FontSize="12" Margin="8,0,0,0"
-                                    Command="{Binding OpenFolderCommand}"/>
-                            <Button Style="{StaticResource SkinButton}" Content="复制日志"
-                                    Width="82" Height="28" FontSize="12" Margin="8,0,0,0"
-                                    Command="{Binding CopyLogCommand}"/>
-                            <Button Style="{StaticResource SkinButton}" Content="重新启动"
-                                    Width="82" Height="28" FontSize="12" Margin="8,0,0,0"
-                                    Command="{Binding RestartCommand}"/>
-                            <Button Style="{StaticResource SkinButton}" Content="关闭"
-                                    Width="66" Height="28" FontSize="12" Margin="8,0,0,0"
-                                    Command="{Binding CloseCommand}"/>
-                        </StackPanel>
-                    </Grid>
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                        <Button Style="{StaticResource SkinButton}" Content="问豆包"
+                                Width="68" Height="28" FontSize="12"
+                                Command="{Binding AskDoubaoCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="问 DeepSeek"
+                                Width="92" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding AskDeepSeekCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="打开崩溃报告"
+                                Width="96" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding OpenReportCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="打开实例目录"
+                                Width="96" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding OpenFolderCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="复制日志"
+                                Width="74" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding CopyLogCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="重新启动"
+                                Width="74" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding RestartCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="关闭"
+                                Width="60" Height="28" FontSize="12" Margin="8,0,0,0"
+                                Command="{Binding CloseCommand}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

@@ -37,7 +37,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="服务器管理" FontSize="14" FontWeight="SemiBold"/>
                 <TextBlock Text="{Binding Servers.Count, StringFormat=共 {0} 个}"
-                           FontSize="11" Foreground="#7A7A7A" Margin="8,0,0,0"
+                           FontSize="11" Foreground="#6A6A6A" Margin="8,0,0,0"
                            VerticalAlignment="Center"/>
             </StackPanel>
             <Button HorizontalAlignment="Right" Style="{StaticResource SkinButton}"

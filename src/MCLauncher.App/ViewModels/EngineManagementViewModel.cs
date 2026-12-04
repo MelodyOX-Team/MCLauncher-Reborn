@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using MCLauncher.App.ViewModels.Mvvm;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Services;
@@ -12,9 +13,7 @@ public sealed class EngineComponent
 {
     public required string Name { get; init; }
 
-    public required string BadgeText { get; init; }
-
-    public required string BadgeColor { get; init; }
+    public required ImageSource Icon { get; init; }
 
     public ModLoaderKind? Kind { get; init; }
 
@@ -55,6 +54,10 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
     private ModLoaderKind? _pendingKind;
     private LoaderVersionOption? _selectedLoaderVersion;
+
+    // 关闭对话框时取消仍在进行的版本列表请求，避免安装按钮一直灰到网络超时。
+    private CancellationTokenSource? _loaderVersionsCts;
+    private int _loaderVersionsSession;
 
     public EngineManagementViewModel(LauncherStack stack)
     {
@@ -118,21 +121,19 @@ public sealed class EngineManagementViewModel : ViewModelBase
         Components.Add(new EngineComponent
         {
             Name = "Minecraft",
-            BadgeText = "MC",
-            BadgeColor = "#4C9A4C",
+            Icon = LoaderIcons.ForLoader("原版"),
             IsBase = true,
             IsInstalled = true,
             Status = $"已安装 {_baseVersion}",
         });
 
-        AddLoader(ModLoaderKind.Forge, "Forge", "FG", "#3B6E8F", loaderName, hasLoader);
-        AddLoader(ModLoaderKind.NeoForge, "NeoForge", "NF", "#C97A3D", loaderName, hasLoader);
+        AddLoader(ModLoaderKind.Forge, "Forge", loaderName, hasLoader);
+        AddLoader(ModLoaderKind.NeoForge, "NeoForge", loaderName, hasLoader);
 
         Components.Add(new EngineComponent
         {
             Name = "OptiFine",
-            BadgeText = "OF",
-            BadgeColor = "#8E6FB0",
+            Icon = LoaderIcons.ForLoader("OptiFine"),
             Kind = ModLoaderKind.OptiFine,
             IsInstalled = string.Equals(loaderName, "OptiFine", StringComparison.OrdinalIgnoreCase),
             IsBlocked = hasLoader && !string.Equals(loaderName, "OptiFine", StringComparison.OrdinalIgnoreCase),
@@ -144,15 +145,13 @@ public sealed class EngineManagementViewModel : ViewModelBase
                     : "需本地 jar，暂不支持",
         });
 
-        AddLoader(ModLoaderKind.Fabric, "Fabric", "FB", "#D08A3E", loaderName, hasLoader);
-        AddLoader(ModLoaderKind.Quilt, "Quilt", "QT", "#9B59B6", loaderName, hasLoader);
+        AddLoader(ModLoaderKind.Fabric, "Fabric", loaderName, hasLoader);
+        AddLoader(ModLoaderKind.Quilt, "Quilt", loaderName, hasLoader);
     }
 
     private void AddLoader(
         ModLoaderKind kind,
         string name,
-        string badgeText,
-        string badgeColor,
         string loaderName,
         bool hasLoader)
     {
@@ -170,8 +169,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
         Components.Add(new EngineComponent
         {
             Name = name,
-            BadgeText = badgeText,
-            BadgeColor = badgeColor,
+            Icon = LoaderIcons.ForLoader(name),
             Kind = kind,
             IsInstalled = installed,
             IsBlocked = hasLoader && !installed,
@@ -281,9 +279,19 @@ public sealed class EngineManagementViewModel : ViewModelBase
         IsDialogOpen = true;
         IsLoadingVersions = true;
 
+        _loaderVersionsSession++;
+        var session = _loaderVersionsSession;
+        _loaderVersionsCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _loaderVersionsCts = cts;
+
         try
         {
-            var versions = await _stack.ModLoaders.ListLoaderVersionsAsync(component.Kind.Value, _baseVersion);
+            var versions = await _stack.ModLoaders.ListLoaderVersionsAsync(component.Kind.Value, _baseVersion, cts.Token);
+            if (cts.IsCancellationRequested || session != _loaderVersionsSession)
+            {
+                return;
+            }
 
             foreach (var version in versions)
             {
@@ -296,14 +304,32 @@ public sealed class EngineManagementViewModel : ViewModelBase
                 ? "没有找到适用于该 Minecraft 版本的加载器版本。"
                 : "选择版本后点「安装」。";
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // 用户关闭了对话框，直接放弃本次结果
+        }
         catch (Exception ex)
         {
+            if (cts.IsCancellationRequested || session != _loaderVersionsSession)
+            {
+                return;
+            }
+
             _stack.Log.Error($"获取 {component.Name} 版本列表失败", ex);
             InstallStatus = "获取版本列表失败：" + ex.Message;
         }
         finally
         {
-            IsLoadingVersions = false;
+            cts.Dispose();
+            if (ReferenceEquals(_loaderVersionsCts, cts))
+            {
+                _loaderVersionsCts = null;
+            }
+
+            if (session == _loaderVersionsSession)
+            {
+                IsLoadingVersions = false;
+            }
         }
     }
 
@@ -424,7 +450,14 @@ public sealed class EngineManagementViewModel : ViewModelBase
             return;
         }
 
+        // 让尚未返回的版本列表请求立即作废，安装按钮马上恢复可用。
+        _loaderVersionsSession++;
+        var cts = _loaderVersionsCts;
+        _loaderVersionsCts = null;
+        cts?.Cancel();
+
         IsDialogOpen = false;
+        IsLoadingVersions = false;
         InstallSpeedText = string.Empty;
         _installRows.Clear();
         LoaderVersions.Clear();

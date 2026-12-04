@@ -13,7 +13,7 @@
 
   <PropertyGroup>
     <!-- 每次推送递增最后一位（6.0.0.1 → 6.0.0.9999） -->
-    <Version>6.0.0.5</Version>
+    <Version>6.0.0.6</Version>
     <!-- 必须由 Version 派生，否则程序集版本不更新、更新检查反复提示 -->
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
@@ -29,6 +29,7 @@
     <Resource Include="Assets\default-bg.jpg" />
     <Resource Include="Assets\heads\*.png" />
     <Resource Include="Assets\instances\*.png" />
+    <Resource Include="Assets\loaders\*.png" />
     <Resource Include="MCLauncher-Reborn.ico" />
   </ItemGroup>
 

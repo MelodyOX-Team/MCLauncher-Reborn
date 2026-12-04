@@ -150,7 +150,7 @@
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter Grid.Column="0" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="1" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets"
-                                           FontSize="12" Foreground="#8A8A8A" VerticalAlignment="Center"
+                                           FontSize="12" Foreground="#6A6A6A" VerticalAlignment="Center"
                                            Margin="10,0,2,0"/>
                             </Grid>
                         </Border>
@@ -167,8 +167,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <BitmapImage x:Key="InstanceIcon" UriSource="pack://application:,,,/MCLauncher-Reborn;component/Assets/instances/grass.png"/>
     </UserControl.Resources>
 
     <Grid Margin="20,18,20,16">
@@ -199,6 +197,11 @@
                         <Button Style="{StaticResource SkinButton}" Content="全局游戏设置"
                                 Height="32" FontSize="13" Margin="0,6,0,0"
                                 Command="{Binding OpenGlobalSettingsCommand}"/>
+                        <Button Style="{StaticResource SkinButton}" Content="清理未使用库"
+                                AutomationProperties.Name="清理未使用库"
+                                Height="32" FontSize="13" Margin="0,6,0,0"
+                                Command="{Binding CleanupLibrariesCommand}"
+                                ToolTip="删除 libraries 下没有任何实例引用的 jar"/>
                     </StackPanel>
 
                     <Button DockPanel.Dock="Bottom" Style="{StaticResource AddFolderButton}"
@@ -211,7 +214,7 @@
                         </StackPanel>
                     </Button>
 
-                    <TextBlock DockPanel.Dock="Top" Text="游戏目录" FontSize="12" Foreground="#7A7A7A"
+                    <TextBlock DockPanel.Dock="Top" Text="游戏目录" FontSize="12" Foreground="#6A6A6A"
                                Margin="12,12,0,4"/>
 
                     <ListBox ItemsSource="{Binding Folders}"
@@ -235,14 +238,14 @@
                                     <StackPanel Grid.Column="1" Margin="9,0,4,0">
                                         <TextBlock Text="{Binding Name}" FontSize="13"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#8A8A8A"
+                                        <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#6A6A6A"
                                                    Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
 
                                     <Button Grid.Column="2" Content="✕"
                                             ToolTip="从列表移除这个目录"
                                             Width="24" Height="24" FontSize="11"
-                                            Foreground="#8A8A8A" Background="Transparent" BorderThickness="0"
+                                            Foreground="#6A6A6A" Background="Transparent" BorderThickness="0"
                                             Cursor="Hand"
                                             Visibility="{Binding CanRemove, Converter={StaticResource BoolToVis}}"
                                             Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -276,7 +279,7 @@
                                  ToolTip="按实例名 / 游戏版本 / 加载器搜索"/>
 
                         <TextBlock Grid.Column="2" VerticalAlignment="Center"
-                                   FontSize="12" Foreground="#7A7A7A"
+                                   FontSize="12" Foreground="#6A6A6A"
                                    Text="{Binding Instances.Count, StringFormat=共 {0} 个实例}"/>
                     </Grid>
 
@@ -329,7 +332,7 @@
                                                  VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <Ellipse.Style>
                                                 <Style TargetType="Ellipse">
-                                                    <Setter Property="Stroke" Value="#9A9A9A"/>
+                                                    <Setter Property="Stroke" Value="#8A8A8A"/>
                                                     <Setter Property="StrokeThickness" Value="1.2"/>
                                                     <Setter Property="Fill" Value="Transparent"/>
                                                     <Style.Triggers>
@@ -342,7 +345,7 @@
                                             </Ellipse.Style>
                                         </Ellipse>
 
-                                        <Image Grid.Column="1" Source="{StaticResource InstanceIcon}"
+                                        <Image Grid.Column="1" Source="{Binding Icon}"
                                                Width="28" Height="28" VerticalAlignment="Center"
                                                RenderOptions.BitmapScalingMode="NearestNeighbor"/>
 
@@ -402,7 +405,7 @@
                             <TextBlock Text="这个目录里还没有实例" FontSize="14" Foreground="#5A5A5A"
                                        HorizontalAlignment="Center"/>
                             <TextBlock Text="点左下角「安装新游戏」开始，或添加其它游戏文件夹。"
-                                       FontSize="12" Foreground="#8A8A8A" Margin="0,6,0,0"
+                                       FontSize="12" Foreground="#6A6A6A" Margin="0,6,0,0"
                                        HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
@@ -435,7 +438,7 @@
                                 <TextBlock Text="原版、加载器与实例名可以一次配好；同一时间只能选一个加载器。"
                                            Margin="0,4,0,0" Style="{StaticResource BodyText}"/>
                                 <TextBlock Text="本启动器仅作为下载与安装工具，与 Mojang Studios、Microsoft 无隶属、授权或认可关系；不包含、不存储、不分发游戏本体、资源文件或任何官方版权内容。安装时仅从官方或第三方公开镜像获取文件，相关版权归各自权利人所有。请通过官方渠道购买正版并遵守最终用户许可协议；第三方镜像的内容与可用性由提供方负责，使用风险由使用者自行承担。"
-                                           Margin="0,4,0,0" FontSize="11" Foreground="#8A8A8A"
+                                           Margin="0,4,0,0" FontSize="11" Foreground="#6A6A6A"
                                            TextWrapping="Wrap"/>
 
                                 <Grid Margin="0,12,0,0">
@@ -482,7 +485,7 @@
                                               IsChecked="{Binding IncludeOldVersions, Mode=TwoWay}"/>
                                 </Grid>
 
-                                <TextBlock Text="模组加载器（可选）" FontSize="12" Foreground="#7A7A7A"
+                                <TextBlock Text="模组加载器（可选）" FontSize="12" Foreground="#6A6A6A"
                                            Margin="0,12,0,2"/>
 
                                 <ItemsControl ItemsSource="{Binding LoaderCards}">
@@ -523,7 +526,7 @@
                                               SelectedItem="{Binding SelectedLoaderVersion, Mode=TwoWay}"
                                               DisplayMemberPath="Display"/>
                                     <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
-                                               FontSize="11" Foreground="#8A8A8A"
+                                               FontSize="11" Foreground="#6A6A6A"
                                                Text="同一时间只能选一个，点其它卡片会直接切换"/>
                                 </Grid>
                             </StackPanel>
@@ -537,7 +540,7 @@
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
 
-                            <TextBlock Text="{Binding InstallSpeedText}" FontSize="11" Foreground="#8A8A8A"
+                            <TextBlock Text="{Binding InstallSpeedText}" FontSize="11" Foreground="#6A6A6A"
                                        Margin="0,4,0,0" HorizontalAlignment="Right"
                                        Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
 
@@ -548,7 +551,7 @@
                                 <Button Style="{StaticResource SkinButton}" Content="取消"
                                         Width="76" Height="28" FontSize="13"
                                         Command="{Binding CloseDialogsCommand}"/>
-                                <Button Style="{StaticResource SkinButton}" Content="安装"
+                                <Button Style="{StaticResource PrimaryButton}" Content="安装"
                                         Width="76" Height="28" FontSize="13" Margin="8,0,0,0"
                                         Command="{Binding ConfirmInstallCommand}"
                                         IsEnabled="{Binding CanConfirmInstall}"/>
@@ -579,7 +582,7 @@
                                     <StackPanel>
                                         <TextBlock Text="导入本地整合包文件" FontSize="13.5" FontWeight="SemiBold"/>
                                         <TextBlock Text="选择本地的 .zip / .mrpack 整合包并安装" FontSize="11.5"
-                                                   Foreground="#7A7A7A" Margin="0,3,0,0"/>
+                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
 
@@ -589,7 +592,7 @@
                                     <StackPanel>
                                         <TextBlock Text="从互联网下载整合包" FontSize="13.5" FontWeight="SemiBold"/>
                                         <TextBlock Text="需要提供整合包的下载链接" FontSize="11.5"
-                                                   Foreground="#7A7A7A" Margin="0,3,0,0"/>
+                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
 
@@ -600,7 +603,7 @@
                                         <TextBlock Text="从 CurseForge / Modrinth 下载整合包" FontSize="13.5"
                                                    FontWeight="SemiBold"/>
                                         <TextBlock Text="可直接在跳转到的页面安装整合包" FontSize="11.5"
-                                                   Foreground="#7A7A7A" Margin="0,3,0,0"/>
+                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -715,7 +718,7 @@
                                                         <ProgressBar Height="5" Margin="0,6,0,0"
                                                                      Minimum="0" Maximum="1"
                                                                      Value="{Binding Progress, Mode=OneWay}"/>
-                                                        <TextBlock Text="{Binding SpeedText}" FontSize="10"
+                                                        <TextBlock Text="{Binding SpeedText}" FontSize="11"
                                                                    Foreground="#3A6EA5" Margin="0,3,0,0"
                                                                    Visibility="{Binding HasSpeed, Converter={StaticResource BoolToVis}}"/>
                                                         <ItemsControl ItemsSource="{Binding Files}" Margin="0,4,0,0"
@@ -751,7 +754,7 @@
                             <ItemsControl ItemsSource="{Binding ModpackFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
-                            <TextBlock Text="总进度" Margin="0,8,0,3" FontSize="11" Foreground="#7A7A7A"
+                            <TextBlock Text="总进度" Margin="0,8,0,3" FontSize="11" Foreground="#6A6A6A"
                                        Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
                             <ProgressBar Height="6" Margin="0,0,0,0" Minimum="0" Maximum="1"
                                          Value="{Binding ModpackProgress, Mode=OneWay}"

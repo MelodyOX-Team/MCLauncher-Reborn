@@ -39,6 +39,8 @@ public sealed class CrashOverlayViewModel : ViewModelBase
         CopyLogCommand = _copyLogCommand;
         RestartCommand = _restartCommand;
         CloseCommand = new RelayCommand(Close);
+        AskDoubaoCommand = new RelayCommand(() => OpenUrl("https://www.doubao.com/chat/", "豆包"));
+        AskDeepSeekCommand = new RelayCommand(() => OpenUrl("https://chat.deepseek.com/", "DeepSeek"));
     }
 
     public Action? RestartAction { get; set; }
@@ -54,6 +56,10 @@ public sealed class CrashOverlayViewModel : ViewModelBase
     public ICommand RestartCommand { get; }
 
     public ICommand CloseCommand { get; }
+
+    public ICommand AskDoubaoCommand { get; }
+
+    public ICommand AskDeepSeekCommand { get; }
 
     public bool IsOpen
     {
@@ -209,4 +215,18 @@ public sealed class CrashOverlayViewModel : ViewModelBase
     }
 
     private void Close() => IsOpen = false;
+
+    private void OpenUrl(string url, string name)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Hint = $"已在浏览器打开{name}，复制日志后可直接粘贴提问。";
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Warn($"打开{name}失败：{url}", ex);
+            Hint = $"打开{name}失败：" + ex.Message;
+        }
+    }
 }

@@ -55,7 +55,7 @@
         </Style>
 
         <Style x:Key="ServerRemoveButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#8A8A8A"/>
+            <Setter Property="Foreground" Value="#6A6A6A"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -143,7 +143,7 @@
         </Style>
 
         <Style x:Key="AccountIconButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#7A7A7A"/>
+            <Setter Property="Foreground" Value="#6A6A6A"/>
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -232,13 +232,13 @@
                                        Foreground="#2F6FB6" VerticalAlignment="Center"/>
                             <StackPanel Margin="10,0,0,0">
                                 <TextBlock Text="添加认证服务器" FontSize="13"/>
-                                <TextBlock Text="外置登录" FontSize="11" Foreground="#7A7A7A"/>
+                                <TextBlock Text="外置登录" FontSize="11" Foreground="#6A6A6A"/>
                             </StackPanel>
                         </StackPanel>
                     </Button>
 
                     <StackPanel>
-                        <TextBlock Text="添加账户" FontSize="12" Foreground="#7A7A7A" Margin="10,10,10,6"/>
+                        <TextBlock Text="添加账户" FontSize="12" Foreground="#6A6A6A" Margin="10,10,10,6"/>
 
                         <Button Style="{StaticResource AddAccountButton}"
                                 Command="{Binding OpenMicrosoftDialogCommand}">
@@ -274,7 +274,7 @@
                                                            Foreground="#2F6FB6" VerticalAlignment="Center"/>
                                                 <StackPanel Margin="10,0,0,0">
                                                     <TextBlock Text="{Binding Name}" FontSize="13"/>
-                                                    <TextBlock Text="{Binding Host}" FontSize="11" Foreground="#7A7A7A"/>
+                                                    <TextBlock Text="{Binding Host}" FontSize="11" Foreground="#6A6A6A"/>
                                                 </StackPanel>
                                             </StackPanel>
                                         </Button>
@@ -608,7 +608,7 @@
                             <Border Height="250" Margin="0,4,0,0" CornerRadius="6" Background="#F2F5F9"
                                     BorderBrush="#E2E6EC" BorderThickness="1">
                                 <Grid>
-                                    <TextBlock Text="暂无预览" FontSize="12" Foreground="#8A8A8A"
+                                    <TextBlock Text="暂无预览" FontSize="12" Foreground="#6A6A6A"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Visibility="{Binding ShowSkinPlaceholder, Converter={StaticResource BoolToVis}}"/>
                                     <controls:SkinPreview3D Margin="4"
@@ -649,7 +649,7 @@
                                 <Border Width="90" Height="144" CornerRadius="6" Background="#F2F5F9"
                                         BorderBrush="#E2E6EC" BorderThickness="1">
                                     <Grid>
-                                        <TextBlock Text="无披风" FontSize="12" Foreground="#8A8A8A"
+                                        <TextBlock Text="无披风" FontSize="12" Foreground="#6A6A6A"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Visibility="{Binding ShowCapePlaceholder, Converter={StaticResource BoolToVis}}"/>
                                         <Image Source="{Binding CapePreview}" Margin="3" Stretch="Uniform"
@@ -661,9 +661,9 @@
                                     <TextBlock Text="{Binding CapeSummary}" FontSize="12"
                                                Foreground="#5A5A5A" TextWrapping="Wrap"/>
                                     <TextBlock Text="点击下方披风立即更换" FontSize="11"
-                                               Foreground="#8A8A8A" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                               Foreground="#6A6A6A" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="该账号暂无可用披风" FontSize="11"
-                                               Foreground="#8A8A8A" Margin="0,4,0,0"
+                                               Foreground="#6A6A6A" Margin="0,4,0,0"
                                                Visibility="{Binding ShowCapeListPlaceholder, Converter={StaticResource BoolToVis}}"/>
 
                                     <ItemsControl ItemsSource="{Binding Capes}" Margin="0,6,0,0">

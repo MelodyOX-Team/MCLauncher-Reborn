@@ -160,15 +160,24 @@ public sealed class InstanceServiceTests
     }
 
     [Fact]
-    public async Task 原版版本相同时卸载加载器不做改动()
+    public async Task 同名实例卸载加载器会尝试从版本清单还原()
     {
         using var temp = new TempDirectory();
         var instances = Create(temp, out var repository);
 
+        // 加载器合并进了同名版本，本地 JSON 已不再是原版基底，只能走版本清单。
         repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>(
-            """{"id":"26.3","mainClass":"net.minecraft.client.main.Main"}""")!);
+            """{"id":"26.3","mainClass":"net.minecraftforge.bootstrap.ForgeBootstrap","clientVersion":"26.3"}""")!);
 
-        Assert.False(await instances.RemoveLoaderAsync(temp.Path, "26.3", "26.3"));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => instances.RemoveLoaderAsync(temp.Path, "26.3", "26.3", ct: cts.Token));
+
+        // 失败时不能把加载器版本误写成原版
+        var version = repository.TryLoad(temp.Path, "26.3")!;
+        Assert.Equal("net.minecraftforge.bootstrap.ForgeBootstrap", version.MainClass);
     }
 
     [Fact]
@@ -253,5 +262,95 @@ public sealed class InstanceServiceTests
 
         // 删除失败时覆盖项必须保留，否则重新打开实例会丢失内存等配置
         Assert.Equal(4096, instances.Load(temp.Path, "26.3").MaxMemoryMb);
+    }
+
+    [Fact]
+    public void 清理未使用库只删除无人引用的jar()
+    {
+        using var temp = new TempDirectory();
+        var instances = Create(temp, out var repository);
+
+        repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>(
+            """{"id":"26.3","libraries":[{"name":"org.example:used:1.0"}]}""")!);
+
+        var used = CreateLibraryFile(temp, "org/example/used/1.0/used-1.0.jar");
+        var unused = CreateLibraryFile(temp, "org/example/unused/1.0/unused-1.0.jar");
+        var toolFile = CreateLibraryFile(temp, "org/example/unused/1.0/unused.cache");
+        var emptyDirectory = Path.Combine(
+            GameInstaller.LibrariesDirectory(temp.Path), "org", "example", "empty");
+        Directory.CreateDirectory(emptyDirectory);
+
+        var result = instances.CleanupUnusedLibraries(temp.Path);
+
+        Assert.True(File.Exists(used));
+        Assert.False(File.Exists(unused));
+        Assert.True(File.Exists(toolFile));
+        Assert.Equal(2, result.ScannedFiles);
+        Assert.Equal(1, result.DeletedFiles);
+        Assert.Equal(1, result.KeptFiles);
+        Assert.Empty(result.FailedFiles);
+
+        // 空目录收掉，但还留着 .cache 的目录不能删
+        Assert.False(Directory.Exists(emptyDirectory));
+        Assert.True(Directory.Exists(Path.Combine(
+            GameInstaller.LibrariesDirectory(temp.Path), "org", "example", "unused")));
+    }
+
+    [Fact]
+    public void 清理未使用库保留分类器和natives制品()
+    {
+        using var temp = new TempDirectory();
+        var instances = Create(temp, out var repository);
+
+        repository.Save(temp.Path, JsonUtil.Deserialize<GameVersionJson>(
+            """
+            {"id":"26.3","libraries":[{
+              "name":"org.example:multi:1.0",
+              "downloads":{
+                "artifact":{"path":"custom/dir/multi-1.0.jar"},
+                "classifiers":{
+                  "natives-windows":{"path":"org/example/multi/1.0/multi-1.0-natives-windows.jar"}
+                }
+              },
+              "natives":{"windows":"natives-windows"}
+            }]}
+            """)!);
+
+        var artifact = CreateLibraryFile(temp, "custom/dir/multi-1.0.jar");
+        var classifier = CreateLibraryFile(temp, "org/example/multi/1.0/multi-1.0-natives-windows.jar");
+        var unused = CreateLibraryFile(temp, "org/example/multi/1.0/multi-1.0-sources.jar");
+
+        var result = instances.CleanupUnusedLibraries(temp.Path);
+
+        Assert.True(File.Exists(artifact));
+        Assert.True(File.Exists(classifier));
+        Assert.False(File.Exists(unused));
+        Assert.Equal(1, result.DeletedFiles);
+    }
+
+    [Fact]
+    public void 版本JSON损坏时取消清理()
+    {
+        using var temp = new TempDirectory();
+        var instances = Create(temp, out _);
+
+        var versionDirectory = VersionRepository.VersionDirectory(temp.Path, "broken");
+        Directory.CreateDirectory(versionDirectory);
+        File.WriteAllText(Path.Combine(versionDirectory, "broken.json"), "{not json");
+
+        var unused = CreateLibraryFile(temp, "org/example/unused/1.0/unused-1.0.jar");
+
+        Assert.Throws<InvalidDataException>(() => instances.CleanupUnusedLibraries(temp.Path));
+        Assert.True(File.Exists(unused));
+    }
+
+    private static string CreateLibraryFile(TempDirectory temp, string relativePath)
+    {
+        var path = Path.Combine(
+            GameInstaller.LibrariesDirectory(temp.Path),
+            relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "x");
+        return path;
     }
 }

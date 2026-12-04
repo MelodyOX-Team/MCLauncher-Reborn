@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Input;
+using System.Windows.Media;
 using MCLauncher.App.ViewModels.Mvvm;
 using MCLauncher.Core.Models;
 
@@ -34,6 +35,9 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
     private string _selectedWindowMode = FollowGlobal;
     private string _windowSize = string.Empty;
     private string _versionType = string.Empty;
+    private bool _forceVersionTypeDisplay;
+    private string _iconPath = string.Empty;
+    private ImageSource _iconPreview = LoaderIcons.ForLoader(null);
 
     public InstanceSettingsViewModel(LauncherStack stack)
     {
@@ -42,6 +46,8 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         SaveCommand = new RelayCommand(Save);
         ResetCommand = new RelayCommand(Reset);
         BrowseJavaCommand = new RelayCommand(BrowseJava);
+        BrowseIconCommand = new RelayCommand(BrowseIcon);
+        ResetIconCommand = new RelayCommand(() => IconPath = string.Empty);
         OpenFolderCommand = new RelayCommand(OpenFolder);
     }
 
@@ -173,6 +179,32 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         set => SetProperty(ref _versionType, value);
     }
 
+    // Fabric/Forge 等加载器实例默认不显示版本类型，勾选后允许生成临时客户端副本
+    public bool ForceVersionTypeDisplay
+    {
+        get => _forceVersionTypeDisplay;
+        set => SetProperty(ref _forceVersionTypeDisplay, value);
+    }
+
+    // 自定义实例图标；留空时按实例加载器使用内置 logo。
+    public string IconPath
+    {
+        get => _iconPath;
+        set
+        {
+            if (SetProperty(ref _iconPath, value))
+            {
+                UpdateIconPreview();
+            }
+        }
+    }
+
+    public ImageSource IconPreview
+    {
+        get => _iconPreview;
+        private set => SetProperty(ref _iconPreview, value);
+    }
+
     public string GlobalMemoryHint =>
         $"全局：最大 {_stack.Config.Settings.MaxMemoryMb} MB / 初始 {_stack.Config.Settings.MinMemoryMb} MB";
 
@@ -181,6 +213,10 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
     public ICommand ResetCommand { get; }
 
     public ICommand BrowseJavaCommand { get; }
+
+    public ICommand BrowseIconCommand { get; }
+
+    public ICommand ResetIconCommand { get; }
 
     public ICommand OpenFolderCommand { get; }
 
@@ -212,6 +248,9 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             ? $"{config.Width}x{config.Height}"
             : string.Empty;
         VersionType = config.VersionType ?? string.Empty;
+        ForceVersionTypeDisplay = config.ForceVersionTypeDisplay == true;
+        IconPath = config.IconPath ?? string.Empty;
+        UpdateIconPreview();
 
         Status = DefaultStatus;
     }
@@ -284,6 +323,8 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             config.Width = width;
             config.Height = height;
             config.VersionType = NormalizeOptional(VersionType);
+            config.ForceVersionTypeDisplay = ForceVersionTypeDisplay ? true : null;
+            config.IconPath = NormalizeOptional(IconPath);
 
             _stack.Instances.Save(_stack.GameRoot, _instanceId, config);
 
@@ -327,6 +368,8 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             config.Width = null;
             config.Height = null;
             config.VersionType = null;
+            config.ForceVersionTypeDisplay = null;
+            config.IconPath = null;
 
             _stack.Instances.Save(_stack.GameRoot, _instanceId, config);
 
@@ -392,6 +435,24 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private void UpdateIconPreview() =>
+        IconPreview = LoaderIcons.ForInstance(IconPath, _instance?.LoaderName);
+
+    private void BrowseIcon()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择实例图标",
+            Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|所有文件|*.*",
+            CheckFileExists = true,
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            IconPath = dialog.FileName;
+        }
+    }
 
     private void BrowseJava()
     {

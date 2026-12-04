@@ -5,6 +5,19 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Services;
 
+public sealed class LibraryCleanupResult
+{
+    public int ScannedFiles { get; init; }
+
+    public int DeletedFiles { get; init; }
+
+    public long DeletedBytes { get; init; }
+
+    public IReadOnlyList<string> FailedFiles { get; init; } = Array.Empty<string>();
+
+    public int KeptFiles => Math.Max(0, ScannedFiles - DeletedFiles - FailedFiles.Count);
+}
+
 public sealed class InstanceService
 {
     private readonly VersionRepository _repository;
@@ -261,8 +274,7 @@ public sealed class InstanceService
         IProgress<InstallProgress>? progress = null,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(baseVersionId)
-            || string.Equals(baseVersionId, versionId, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(baseVersionId))
         {
             return false;
         }
@@ -273,7 +285,11 @@ public sealed class InstanceService
             return false;
         }
 
-        var baseVersion = _repository.TryLoad(gameDirectory, baseVersionId);
+        // 实例名与原版版本相同（例如把 Forge 装进名为 26.3 的实例）时，
+        // 本地 26.3.json 已经是加载器版本，不能再当作原版基底，直接从版本清单还原。
+        var baseVersion = string.Equals(baseVersionId, versionId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : _repository.TryLoad(gameDirectory, baseVersionId);
         if (baseVersion is not null)
         {
             _repository.Save(gameDirectory, new GameVersionJson
@@ -316,5 +332,146 @@ public sealed class InstanceService
 
         _log.Info($"已卸载实例 {versionId} 的加载器，恢复为原版 {baseVersionId}");
         return true;
+    }
+
+    // 清理 libraries 下没有任何已安装实例引用的 jar。
+    // 只处理 .jar，保留 .cache / .txt 等加载器工具文件；任一版本 JSON 损坏时直接中止，避免误删。
+    public LibraryCleanupResult CleanupUnusedLibraries(string gameDirectory)
+    {
+        var librariesRoot = GameInstaller.LibrariesDirectory(gameDirectory);
+        if (!Directory.Exists(librariesRoot))
+        {
+            return new LibraryCleanupResult();
+        }
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var versionId in _repository.ListInstalledIds(gameDirectory))
+        {
+            var version = _repository.TryLoad(gameDirectory, versionId)
+                          ?? throw new InvalidDataException(
+                              $"实例 {versionId} 的版本 JSON 损坏，已取消清理");
+
+            foreach (var library in version.Libraries ?? new List<Library>())
+            {
+                AddLibraryPaths(referenced, gameDirectory, library);
+            }
+        }
+
+        var scanned = 0;
+        var deleted = 0;
+        long deletedBytes = 0;
+        var failures = new List<string>();
+        var enumerateOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+        };
+
+        foreach (var path in Directory.EnumerateFiles(librariesRoot, "*.jar", enumerateOptions))
+        {
+            scanned++;
+            var fullPath = Path.GetFullPath(path);
+            if (referenced.Contains(fullPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                var length = new FileInfo(fullPath).Length;
+                File.Delete(fullPath);
+                deleted++;
+                deletedBytes += length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failures.Add(fullPath);
+                _log.Warn($"删除未使用库失败：{fullPath}", ex);
+            }
+        }
+
+        DeleteEmptyDirectories(librariesRoot);
+        _log.Info($"清理未使用库完成：扫描 {scanned} 个，删除 {deleted} 个（{deletedBytes} 字节），无法删除 {failures.Count} 个");
+        return new LibraryCleanupResult
+        {
+            ScannedFiles = scanned,
+            DeletedFiles = deleted,
+            DeletedBytes = deletedBytes,
+            FailedFiles = failures,
+        };
+    }
+
+    // 按 Maven 路径把所有可能被引用的制品都记为「使用中」，宁可多留也不误删。
+    private static void AddLibraryPaths(HashSet<string> paths, string gameDirectory, Library library)
+    {
+        Add(library.Downloads?.Artifact?.Path);
+        Add(library.ArtifactPath());
+
+        if (library.Downloads?.Classifiers is { Count: > 0 } classifiers)
+        {
+            foreach (var (classifier, info) in classifiers)
+            {
+                Add(info?.Path);
+                Add(library.ArtifactPath(classifier));
+            }
+        }
+
+        if (library.Natives is { Count: > 0 } natives)
+        {
+            foreach (var classifier in natives.Values)
+            {
+                if (string.IsNullOrWhiteSpace(classifier))
+                {
+                    continue;
+                }
+
+                Add(library.ArtifactPath(classifier.Replace("${arch}", GameEnvironment.ArchitectureBits)));
+            }
+        }
+
+        void Add(string? artifactPath)
+        {
+            if (string.IsNullOrWhiteSpace(artifactPath))
+            {
+                return;
+            }
+
+            try
+            {
+                paths.Add(GameInstaller.LibraryFilePath(gameDirectory, artifactPath));
+            }
+            catch (Exception ex) when (ex is InvalidDataException
+                                           or ArgumentException
+                                           or NotSupportedException)
+            {
+                // 远端元数据里的异常路径无法对应本地文件，忽略即可
+            }
+        }
+    }
+
+    private static void DeleteEmptyDirectories(string root)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+        };
+
+        foreach (var directory in Directory
+                     .EnumerateDirectories(root, "*", options)
+                     .OrderByDescending(path => path.Length))
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    Directory.Delete(directory);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 目录被占用就留着，不影响清理结果
+            }
+        }
     }
 }

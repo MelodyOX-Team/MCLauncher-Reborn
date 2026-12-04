@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Windows.Media;
 using MCLauncher.Core.Connect;
 using MCLauncher.Core.Logging;
 using MCLauncher.Core.Models;
@@ -27,6 +28,9 @@ public sealed class InstalledVersionInfo
     public string GameDirectory { get; init; } = string.Empty;
 
     public string Display => Id;
+
+    // 实例图标：自定义图片优先，否则按加载器取内置 logo；由首页在选择列表里填充。
+    public ImageSource? Icon { get; set; }
 
     public string VersionText => BaseVersionId ?? Id;
 

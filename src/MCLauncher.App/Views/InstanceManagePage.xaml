@@ -122,7 +122,7 @@
             </StackPanel>
             <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                        Margin="12,0,0,0"
-                       Text="{Binding InstanceSubtitle}" FontSize="11" Foreground="#7A7A7A"
+                       Text="{Binding InstanceSubtitle}" FontSize="11" Foreground="#6A6A6A"
                        TextTrimming="CharacterEllipsis" MaxWidth="200"/>
         </Grid>
 
@@ -137,7 +137,7 @@
                     BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding InstanceDirectory}"
-                               Margin="12,10,12,4" FontSize="10" Foreground="#8A8A8A"
+                               Margin="12,10,12,4" FontSize="10" Foreground="#6A6A6A"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding InstanceDirectory}"/>
 
@@ -180,7 +180,7 @@
                     </Button>
 
                     <TextBlock DockPanel.Dock="Top" Text="管理" Margin="12,8,0,4"
-                               FontSize="11" Foreground="#8A8A8A"/>
+                               FontSize="11" Foreground="#6A6A6A"/>
 
                     <ListBox ItemsSource="{Binding Tabs}"
                              SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
@@ -296,7 +296,7 @@
                                     </Grid>
 
                                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding CategoryStatusText}"
-                                               Margin="0,6,0,0" FontSize="10.5" Foreground="#8A8A8A"
+                                               Margin="0,6,0,0" FontSize="10.5" Foreground="#6A6A6A"
                                                TextWrapping="Wrap">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -393,7 +393,7 @@
                                  ToolTip="按名称 / 文件名 / 版本搜索"/>
 
                         <TextBlock Grid.Column="7" VerticalAlignment="Center"
-                                   FontSize="11" Foreground="#7A7A7A"
+                                   FontSize="11" Foreground="#6A6A6A"
                                    Text="{Binding Items.Count, StringFormat=共 {0} 项}"/>
                     </Grid>
 
@@ -495,7 +495,7 @@
                                                                FontSize="10" Foreground="#A05A00"/>
                                                 </Border>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#8A8A8A"
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6A6A6A"
                                                        Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
 
@@ -562,7 +562,7 @@
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="{Binding DetailTitle}" FontSize="15" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding DetailSubtitle}" FontSize="11" Foreground="#7A7A7A"
+                        <TextBlock Text="{Binding DetailSubtitle}" FontSize="11" Foreground="#6A6A6A"
                                    Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -593,7 +593,7 @@
                 <StackPanel>
                     <TextBlock Text="检查更新" FontSize="15" FontWeight="SemiBold" Foreground="#1A1A1A"/>
                     <TextBlock Text="{Binding UpdateDialogSubtitle}" Margin="0,4,0,0"
-                               FontSize="11" Foreground="#7A7A7A" TextTrimming="CharacterEllipsis"/>
+                               FontSize="11" Foreground="#6A6A6A" TextTrimming="CharacterEllipsis"/>
 
                     <TextBlock Text="{Binding UpdateDialogStatus}" Margin="0,12,0,0"
                                FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap"/>
@@ -619,7 +619,7 @@
                                                     </Border>
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VersionText}" Margin="0,3,0,0"
-                                                           FontSize="10.5" Foreground="#7A7A7A"
+                                                           FontSize="10.5" Foreground="#6A6A6A"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </CheckBox>

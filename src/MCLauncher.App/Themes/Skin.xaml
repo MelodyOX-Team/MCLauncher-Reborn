@@ -55,6 +55,106 @@
         </Setter>
     </Style>
 
+    <!-- 主操作按钮：主题色实心。每个视图只放 1-2 个，用来和普通按钮拉开层级 -->
+    <Style x:Key="PrimaryButton" TargetType="ButtonBase">
+        <Setter Property="Foreground" Value="#FFFFFF"/>
+        <Setter Property="Background" Value="#2F6FB6"/>
+        <Setter Property="BorderBrush" Value="#2F6FB6"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="FontFamily" Value="Microsoft YaHei UI, Microsoft YaHei, Segoe UI"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
+                    <Border x:Name="Bd"
+                            CornerRadius="3"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#2A63A4"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#2A63A4"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#24568F"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#24568F"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Background" Value="#B9C9DB"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#B9C9DB"/>
+                            <Setter Property="Foreground" Value="#F4F7FA"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 进度条：圆角轨道 + 主题色填充；不确定态为循环滑动的光带 -->
+    <Style TargetType="ProgressBar">
+        <Setter Property="Background" Value="#E9EDF2"/>
+        <Setter Property="Foreground" Value="#2F6FB6"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="MinHeight" Value="4"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid x:Name="Root" ClipToBounds="True">
+                        <Border x:Name="PART_Track"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="3"/>
+                        <Border x:Name="PART_Indicator"
+                                HorizontalAlignment="Left"
+                                Background="{TemplateBinding Foreground}"
+                                CornerRadius="3"/>
+                        <Border x:Name="IndeterminateLayer"
+                                Visibility="Collapsed"
+                                CornerRadius="3"
+                                Background="{TemplateBinding Foreground}">
+                            <Border.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0"
+                                                     SpreadMethod="Repeat">
+                                    <LinearGradientBrush.RelativeTransform>
+                                        <TranslateTransform x:Name="IndeterminateShift" X="0"/>
+                                    </LinearGradientBrush.RelativeTransform>
+                                    <GradientStop Color="#00FFFFFF" Offset="0"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="0.32"/>
+                                    <GradientStop Color="#FFFFFFFF" Offset="0.5"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="0.68"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.OpacityMask>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsIndeterminate" Value="True">
+                            <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="IndeterminateLayer" Property="Visibility" Value="Visible"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="IndeterminateStoryboard">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="IndeterminateShift"
+                                                         Storyboard.TargetProperty="X"
+                                                         From="0" To="1"
+                                                         Duration="0:0:1.4"
+                                                         RepeatBehavior="Forever"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <StopStoryboard BeginStoryboardName="IndeterminateStoryboard"/>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="AccountBlockButton" TargetType="Button">
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -274,7 +374,7 @@
 
     <Style x:Key="SpeedText" TargetType="TextBlock">
         <Setter Property="FontSize" Value="11"/>
-        <Setter Property="Foreground" Value="#8A8A8A"/>
+        <Setter Property="Foreground" Value="#6A6A6A"/>
         <Setter Property="HorizontalAlignment" Value="Right"/>
         <Setter Property="Margin" Value="0,4,0,0"/>
         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -295,7 +395,7 @@
                 <TextBlock Text="{Binding DisplayName}" FontSize="11"
                            Foreground="#5A5A5A" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Grid.Column="1" Text="{Binding Detail}" FontSize="11"
-                           Foreground="#8A8A8A" Margin="8,0,0,0"/>
+                           Foreground="#6A6A6A" Margin="8,0,0,0"/>
             </Grid>
             <ProgressBar Height="3" Margin="0,2,0,0" Minimum="0" Maximum="1"
                          Value="{Binding Progress, Mode=OneWay}"

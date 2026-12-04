@@ -34,6 +34,15 @@ public sealed class InstanceConfig
     [JsonPropertyName("versionType")]
     public string? VersionType { get; set; }
 
+    // 实例列表显示的自定义图标；留空时按实例加载器使用内置 logo。
+    [JsonPropertyName("iconPath")]
+    public string? IconPath { get; set; }
+
+    // Fabric/Forge 等加载器实例默认不显示版本类型（加载器会优先读自己的游戏 jar）。
+    // 勾选后允许启动器生成临时客户端副本，仅用于显示品牌，不改动实例 jar。
+    [JsonPropertyName("forceVersionTypeDisplay")]
+    public bool? ForceVersionTypeDisplay { get; set; }
+
     [JsonIgnore]
     public bool IsEmpty =>
         Isolated is null
@@ -45,5 +54,7 @@ public sealed class InstanceConfig
         && Width is null
         && Height is null
         && WindowMode is null
-        && VersionType is null;
+        && VersionType is null
+        && IconPath is null
+        && ForceVersionTypeDisplay is null;
 }

@@ -19,12 +19,12 @@
                     Content="打开实例目录" Width="100" Height="26" FontSize="12"/>
         </Grid>
         <TextBlock DockPanel.Dock="Top" Text="{Binding InstanceDirectory}"
-                   Margin="0,6,0,0" FontSize="10" Foreground="#8A8A8A"
+                   Margin="0,6,0,0" FontSize="10" Foreground="#6A6A6A"
                    TextTrimming="CharacterEllipsis" ToolTip="{Binding InstanceDirectory}"/>
 
         <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal">
-                <Button Style="{StaticResource SkinButton}"
+                <Button Style="{StaticResource PrimaryButton}"
                         Command="{Binding SaveCommand}"
                         Content="保存实例设置"
                         Width="120" Height="30" FontSize="13"/>
@@ -45,6 +45,28 @@
                          AutomationProperties.Name="实例名称"
                          Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"
                          ToolTip="实例名同时也是 versions 下的目录名，保存时会一起重命名"/>
+
+                <TextBlock Text="实例图标" Style="{StaticResource SectionTitle}" Margin="0,16,0,8"/>
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="48" Height="48" CornerRadius="4"
+                            Background="#F7F8FA" BorderBrush="#E2E6EC" BorderThickness="1">
+                        <Image Source="{Binding IconPreview}" Width="40" Height="40"
+                               ToolTip="{Binding IconPath}"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                    </Border>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource SkinButton}"
+                                    Command="{Binding BrowseIconCommand}"
+                                    Content="选择图片…" Width="96" Height="26" FontSize="12"/>
+                            <Button Style="{StaticResource SkinButton}"
+                                    Command="{Binding ResetIconCommand}"
+                                    Content="使用默认" Width="86" Height="26" FontSize="12" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyText}"
+                                   Text="默认使用实例加载器图标；自定义图片保存后生效。"/>
+                    </StackPanel>
+                </StackPanel>
 
                 <TextBlock Text="版本隔离" Style="{StaticResource SectionTitle}" Margin="0,16,0,8"/>
                 <ComboBox Width="180" Height="28" FontSize="13" HorizontalAlignment="Left"
@@ -115,6 +137,12 @@
                 <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyText}"
                            TextWrapping="Wrap"
                            Text="留空跟随全局；填 release 可隐藏品牌标识。26.1 及以上版本通过覆盖版本名显示，旧版本使用官方 --versionType。"/>
+                <CheckBox Margin="0,10,0,0" FontSize="13" Foreground="#1A1A1A"
+                          Content="强制显示版本类型（加载器实例生成临时副本）"
+                          IsChecked="{Binding ForceVersionTypeDisplay}"/>
+                <TextBlock Margin="0,4,0,0" Style="{StaticResource BodyText}"
+                           TextWrapping="Wrap"
+                           Text="Fabric/Forge 等加载器实例默认不显示版本类型。勾选后启动器会生成一份私有的临时客户端副本用于显示品牌，不改动实例 jar，游戏退出后自动删除。"/>
 
                 <TextBlock Text="附加启动参数" Style="{StaticResource SectionTitle}" Margin="0,16,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="JVM 参数（留空跟随全局）"/>

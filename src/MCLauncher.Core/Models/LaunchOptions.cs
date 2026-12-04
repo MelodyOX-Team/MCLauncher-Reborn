@@ -73,6 +73,9 @@ public sealed class LaunchOptions
     // 主菜单左下角的版本类型（启动器品牌），为空时由 LaunchArgumentBuilder 使用默认品牌
     public string? VersionType { get; init; }
 
+    // 加载器实例是否允许用临时客户端副本强制显示版本类型
+    public bool ForceVersionTypeDisplay { get; init; }
+
     public bool CompleteBeforeLaunch { get; init; } = true;
 
     public bool HasCustomResolution => Width > 0 && Height > 0;

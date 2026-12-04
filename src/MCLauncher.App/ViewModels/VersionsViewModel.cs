@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using MCLauncher.App.ViewModels.Mvvm;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Network;
@@ -29,6 +30,8 @@ public sealed class InstanceRowItem : ViewModelBase
     public required InstalledVersionInfo Info { get; init; }
 
     public required VersionsViewModel Owner { get; init; }
+
+    public required ImageSource Icon { get; init; }
 
     public string Id => Info.Id;
 
@@ -328,6 +331,7 @@ public sealed class VersionsViewModel : ViewModelBase
         LaunchRowCommand = new RelayCommand<InstanceRowItem>(LaunchInstance);
         ManageCommand = new RelayCommand<InstanceRowItem>(ManageInstance);
         CompleteInstanceCommand = new RelayCommand<InstanceRowItem>(row => _ = CompleteInstanceAsync(row));
+        CleanupLibrariesCommand = new AsyncRelayCommand(CleanupLibrariesAsync);
         OpenGlobalSettingsCommand = new RelayCommand(_openGlobalSettings);
         OpenModpackCommand = new RelayCommand(OpenModpackPicker);
         OpenLocalModpackCommand = new AsyncRelayCommand(ImportLocalModpackAsync);
@@ -823,6 +827,8 @@ public sealed class VersionsViewModel : ViewModelBase
 
     public ICommand CompleteInstanceCommand { get; }
 
+    public ICommand CleanupLibrariesCommand { get; }
+
     public ICommand OpenGlobalSettingsCommand { get; }
 
     public ICommand OpenInstallCommand { get; }
@@ -935,6 +941,9 @@ public sealed class VersionsViewModel : ViewModelBase
             {
                 Info = info,
                 Owner = this,
+                Icon = LoaderIcons.ForInstance(
+                    _stack.Instances.Load(_stack.GameRoot, info.Id).IconPath,
+                    info.LoaderName),
                 IsCurrent = string.Equals(info.Id, currentId, StringComparison.OrdinalIgnoreCase),
             });
         }
@@ -1184,6 +1193,62 @@ public sealed class VersionsViewModel : ViewModelBase
         {
             Progress = 1;
             ProgressSpeedText = string.Empty;
+            IsBusy = false;
+        }
+    }
+
+    private async Task CleanupLibrariesAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var gameRoot = _stack.GameRoot;
+        var result = MessageBox.Show(
+            $"确定清理当前游戏目录的未使用库？\n\n目录：{gameRoot}\n\n"
+            + "只会删除 libraries 下没有任何已安装实例引用的 .jar 文件；删除后下次需要时会重新下载。",
+            "清理未使用库",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        Progress = 0;
+        ProgressSpeedText = string.Empty;
+        StatusText = "正在扫描未使用库…";
+
+        try
+        {
+            var report = await Task.Run(() => _stack.Instances.CleanupUnusedLibraries(gameRoot));
+            var size = InstallFileItem.FormatBytes(report.DeletedBytes);
+
+            if (report.DeletedFiles == 0 && report.FailedFiles.Count == 0)
+            {
+                StatusText = "没有发现未使用库，libraries 已是最简。";
+            }
+            else if (report.FailedFiles.Count == 0)
+            {
+                StatusText = $"清理完成：删除 {report.DeletedFiles} 个未使用库，释放 {size}，保留 {report.KeptFiles} 个。";
+            }
+            else
+            {
+                StatusText = $"清理完成：删除 {report.DeletedFiles} 个未使用库，释放 {size}；"
+                             + $"{report.FailedFiles.Count} 个文件正在被占用，已跳过。";
+            }
+        }
+        catch (Exception ex)
+        {
+            _stack.Log.Error("清理未使用库失败", ex);
+            StatusText = "清理失败：" + ex.Message;
+        }
+        finally
+        {
+            Progress = 0;
             IsBusy = false;
         }
     }
