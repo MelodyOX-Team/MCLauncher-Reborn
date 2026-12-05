@@ -64,7 +64,7 @@
         </Border>
 
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Margin="0,0,0,120" Width="560" MaxHeight="330"
+                    Margin="0,0,0,120" Width="560" MaxHeight="400"
                     Visibility="{Binding HasLaunchOutput, Converter={StaticResource BoolToVis}}">
             <Border CornerRadius="8" Padding="10,8">
                 <Border.Style>
@@ -102,6 +102,51 @@
                         <Run Text="抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。"/>
                     </TextBlock>
                 </StackPanel>
+            </Border>
+            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="6"
+                    Background="#F01A1A1A" BorderBrush="#B3F0C060" BorderThickness="1"
+                    Visibility="{Binding ShowLauncherVisibilityReminder, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock FontSize="11.5" Foreground="#FFFFFFFF" TextWrapping="Wrap" LineHeight="17"
+                               VerticalAlignment="Center">
+                        <Run Text="联机需要启动器保持运行，点击"/>
+                        <Hyperlink Command="{Binding KeepLauncherVisibleCommand}">
+                            <Hyperlink.Style>
+                                <Style TargetType="Hyperlink">
+                                    <Setter Property="Foreground" Value="#FF7CC4FF"/>
+                                    <Setter Property="TextDecorations" Value="Underline"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Foreground" Value="#FFB3DAFF"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Hyperlink.Style>
+                            <Run Text="保持启动器可见"/>
+                        </Hyperlink>
+                        <Run Text="立即修改设置，本次启动后不会隐藏启动器。"/>
+                    </TextBlock>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11">
+                        <Hyperlink Command="{Binding DismissLauncherVisibilityReminderCommand}">
+                            <Hyperlink.Style>
+                                <Style TargetType="Hyperlink">
+                                    <Setter Property="Foreground" Value="#FFC3CBD6"/>
+                                    <Setter Property="TextDecorations" Value="Underline"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Foreground" Value="#FFFFFFFF"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Hyperlink.Style>
+                            <Run Text="不再提示"/>
+                        </Hyperlink>
+                    </TextBlock>
+                </Grid>
             </Border>
             <ProgressBar Margin="0,8,0,0" Height="6" Minimum="0" Maximum="1"
                          Value="{Binding Progress, Mode=OneWay}">

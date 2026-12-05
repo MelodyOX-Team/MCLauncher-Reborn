@@ -106,6 +106,9 @@ public sealed class AppSettings
 
     public LauncherVisibilityMode LauncherVisibility { get; set; } = LauncherVisibilityMode.KeepVisible;
 
+    // 用户点过「不再提示」后，联机页和启动面板都不再显示「保持启动器可见」的提醒。
+    public bool HideLauncherVisibilityReminder { get; set; }
+
     public QuickPlayMode QuickPlayMode { get; set; } = QuickPlayMode.None;
 
     public string? QuickPlayServer { get; set; }
@@ -140,8 +143,6 @@ public sealed class AppSettings
     public string? FrpAccessKey { get; set; }
 
     public string? FrpTunnelId { get; set; }
-
-    public string? TerracottaPlayerName { get; set; }
 
     public string? MsClientId { get; set; }
 

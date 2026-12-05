@@ -115,6 +115,9 @@ public sealed class AccountsViewModel : ViewModelBase
     // 留给用户看清「验证码已复制」提示。
     private static readonly TimeSpan DeviceCodePageOpenDelay = TimeSpan.FromSeconds(3);
 
+    // 离线账户对话框里的正版购买入口。
+    private const string BuyMinecraftUrl = "https://apps.microsoft.com/detail/9NXP44L49SHJ";
+
     // 倒计时期间别让登录阶段文案盖掉复制提示。
     private bool _msProgressMuted;
 
@@ -170,6 +173,7 @@ public sealed class AccountsViewModel : ViewModelBase
         OpenDeviceCodePageCommand = new RelayCommand(OpenDeviceCodePage);
         CopyDeviceCodeCommand = new RelayCommand(CopyDeviceCode);
         OpenOfflineDialogCommand = new RelayCommand(OpenOfflineDialog);
+        OpenBuyMinecraftCommand = new RelayCommand(() => OpenUrl(BuyMinecraftUrl));
         OpenExternalDialogCommand = new RelayCommand<AuthServerItem>(OpenExternalDialog);
         OpenMicrosoftDialogCommand = new RelayCommand(OpenMicrosoftDialog);
         OpenAddServerDialogCommand = new RelayCommand(OpenAddServerDialog);
@@ -499,6 +503,8 @@ public sealed class AccountsViewModel : ViewModelBase
     public ICommand CancelLoginCommand { get; }
 
     public ICommand OpenOfflineDialogCommand { get; }
+
+    public ICommand OpenBuyMinecraftCommand { get; }
 
     public ICommand OpenExternalDialogCommand { get; }
 

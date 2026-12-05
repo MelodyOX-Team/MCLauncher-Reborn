@@ -81,6 +81,7 @@ public sealed class HomeViewModel : ViewModelBase
     private string? _avatarUuid;
     private (string Host, int Port)? _pendingServer;
     private bool _windowHiddenByLaunch;
+    private bool _keepVisibleForThisLaunch;
 
     public HomeViewModel(
         LauncherStack stack,
@@ -97,6 +98,8 @@ public sealed class HomeViewModel : ViewModelBase
         OpenAccountsCommand = new RelayCommand(openAccounts);
         RefreshCommand = new RelayCommand(Refresh);
         CloseUpdateDialogCommand = new RelayCommand(CloseUpdateDialog);
+        KeepLauncherVisibleCommand = new RelayCommand(KeepLauncherVisible);
+        DismissLauncherVisibilityReminderCommand = new RelayCommand(DismissLauncherVisibilityReminder);
 
         _launchCommand = new AsyncRelayCommand(LaunchAsync, () => !IsBusy && !IsLaunching);
         _completeCommand = new AsyncRelayCommand(
@@ -452,6 +455,15 @@ public sealed class HomeViewModel : ViewModelBase
     public ICommand UpgradeCommand { get; }
 
     public ICommand OpenAccountsCommand { get; }
+
+    public ICommand KeepLauncherVisibleCommand { get; }
+
+    public ICommand DismissLauncherVisibilityReminderCommand { get; }
+
+    // 启动游戏时如果「游戏启动后」不是保持可见，提示用户联机需要启动器保持运行。
+    public bool ShowLauncherVisibilityReminder =>
+        !_stack.Config.Settings.HideLauncherVisibilityReminder
+        && _stack.Config.Settings.LauncherVisibility != LauncherVisibilityMode.KeepVisible;
 
     public ICommand RefreshCommand { get; }
 
@@ -879,6 +891,7 @@ public sealed class HomeViewModel : ViewModelBase
 
         IsBusy = true;
         IsLaunching = true;
+        _keepVisibleForThisLaunch = false;
         Progress = 0;
         LaunchSpeedText = string.Empty;
         _launchRows.Clear();
@@ -1536,7 +1549,7 @@ public sealed class HomeViewModel : ViewModelBase
     private void ApplyLauncherVisibility()
     {
         var window = Application.Current?.MainWindow;
-        if (window is null)
+        if (window is null || _keepVisibleForThisLaunch)
         {
             return;
         }
@@ -1554,6 +1567,23 @@ public sealed class HomeViewModel : ViewModelBase
                 Application.Current!.Shutdown();
                 break;
         }
+    }
+
+    // 启动面板上的快捷操作：立即改设置，并确保这一次启动完成后不隐藏/关闭启动器。
+    private void KeepLauncherVisible()
+    {
+        _keepVisibleForThisLaunch = true;
+        _stack.Config.Settings.LauncherVisibility = LauncherVisibilityMode.KeepVisible;
+        _stack.Config.Save();
+        _stack.Log.Info("已按联机提示将「游戏启动后」改为保持启动器可见");
+        OnPropertyChanged(nameof(ShowLauncherVisibilityReminder));
+    }
+
+    private void DismissLauncherVisibilityReminder()
+    {
+        _stack.Config.Settings.HideLauncherVisibilityReminder = true;
+        _stack.Config.Save();
+        OnPropertyChanged(nameof(ShowLauncherVisibilityReminder));
     }
 
     private void RestoreLauncherWindow(bool force)

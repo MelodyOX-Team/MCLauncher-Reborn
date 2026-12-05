@@ -15,6 +15,7 @@ public sealed class DirectConnectService : IDisposable
     private static readonly TimeSpan MappingRenewInterval = TimeSpan.FromMinutes(2);
 
     private readonly ILogger _log;
+    private readonly IFirewallService _firewall;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private Session? _session;
@@ -23,9 +24,10 @@ public sealed class DirectConnectService : IDisposable
     private IReadOnlyList<UpnpGateway> _cachedGateways = Array.Empty<UpnpGateway>();
     private DateTimeOffset _cachedAt;
 
-    public DirectConnectService(ILogger log)
+    public DirectConnectService(ILogger log, IFirewallService? firewall = null)
     {
         _log = log;
+        _firewall = firewall ?? new WindowsFirewallService(log);
     }
 
     public event EventHandler<DirectHostState>? StateChanged;
@@ -178,21 +180,34 @@ public sealed class DirectConnectService : IDisposable
                     .ConfigureAwait(false))
             {
                 throw new InvalidOperationException(
-                    "本机世界端口未开放。请在游戏里选择「对局域网开放」，然后刷新端口或手动输入。");
+                    "没有检测到正在监听的局域网端口。请先在游戏里选择「对局域网开放」，然后刷新端口或手动输入。");
             }
+
+            // 端口确认在监听后再放通防火墙；规则按启动器程序放行，后续开房可直接复用。
+            var firewall = await _firewall.EnsureDirectConnectRuleAsync(ct).ConfigureAwait(false);
 
             var network = await InspectNetworkAsync(ct: ct).ConfigureAwait(false);
             forwarder = LocalTcpForwarder.Start(port.Value);
 
             var messages = new List<string>(network.Messages);
-            var endpoints = new List<DirectEndpoint>();
+            if (!string.IsNullOrWhiteSpace(firewall.Message))
+            {
+                messages.Add(firewall.Message);
+            }
 
-            if (request.UseUpnp)
+            var ipv6 = network.Addresses
+                .Where(address => address.Kind == DirectEndpointKind.Ipv6)
+                .Select(address => new DirectEndpoint(address.Address, forwarder.Port, DirectEndpointKind.Ipv6))
+                .Take(1)
+                .ToList();
+
+            var mappedIpv4 = new List<DirectEndpoint>();
+
+            if (request.Mode == DirectHostMode.Upnp)
             {
                 foreach (var gateway in _cachedGateways
                              .Where(item => item.ExternalAddress is not null
-                                            && DirectProtocol.ClassifyIpv4(item.ExternalAddress!) == Ipv4Scope.Public)
-                             .Take(2))
+                                            && DirectProtocol.ClassifyIpv4(item.ExternalAddress!) == Ipv4Scope.Public))
                 {
                     ct.ThrowIfCancellationRequested();
 
@@ -217,8 +232,10 @@ public sealed class DirectConnectService : IDisposable
                             .ConfigureAwait(false);
 
                         mappings.Add(new Mapping(gateway, internalClient, forwarder.Port, description));
-                        endpoints.Add(new DirectEndpoint(gateway.ExternalAddress!, forwarder.Port, DirectEndpointKind.Ipv4));
+                        mappedIpv4.Add(new DirectEndpoint(
+                            gateway.ExternalAddress!, forwarder.Port, DirectEndpointKind.Ipv4));
                         messages.Add($"UPnP 临时映射已建立（{MappingLease.TotalMinutes:0} 分钟租约，开房期间自动续租）。");
+                        break;
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
                                                    or TaskCanceledException or IOException)
@@ -227,34 +244,36 @@ public sealed class DirectConnectService : IDisposable
                         _log.Warn("UPnP 端口映射失败", ex);
                     }
                 }
-            }
 
-            if (!string.IsNullOrWhiteSpace(request.PublicAddress))
-            {
-                var address = request.PublicAddress.Trim();
-                if (DirectProtocol.ClassifyIpv4(address) != Ipv4Scope.Public)
+                if (mappedIpv4.Count == 0)
                 {
-                    throw new InvalidOperationException("手动填写的公网 IPv4 地址格式无效。");
+                    messages.Add(ipv6.Count > 0
+                        ? "UPnP 映射没有成功，邀请只包含 IPv6 地址。"
+                        : "UPnP 映射失败，且没有可用的公网 IPv6：本房间只能由同一局域网联机，局域网外无法连接。可改用樱花穿透或陶瓦联机。");
                 }
-
-                endpoints.Add(new DirectEndpoint(address, forwarder.Port, DirectEndpointKind.Ipv4));
-                messages.Add($"手动 IPv4：请确认路由器已把 TCP {forwarder.Port} 映射到本机同端口。");
             }
-
-            foreach (var address in network.Addresses)
+            else if (ipv6.Count == 0)
             {
-                endpoints.Add(new DirectEndpoint(address.Address, forwarder.Port, address.Kind));
+                messages.Add("没有可用的公网 IPv6：本房间只能由同一局域网联机，局域网外无法连接。可改用 UPnP 映射、樱花穿透或陶瓦联机。");
             }
 
-            var unique = endpoints
+            // 邀请只保留公网 IPv6 和 UPnP 映射成功的公网 IPv4，最多各一个。
+            var unique = ipv6
+                .Concat(mappedIpv4)
                 .DistinctBy(endpoint => endpoint.Address)
-                .Take(DirectProtocol.MaxEndpoints)
+                .Take(2)
                 .ToList();
 
-            if (!unique.Any(endpoint => endpoint.Kind != DirectEndpointKind.Lan))
-            {
-                messages.Add("当前仅可供同一局域网加入，尚无公网房主路径。可改用樱花穿透或陶瓦联机。");
-            }
+            // 同一局域网的好友可以直接连本机转发端口，不受公网地址是否可用影响。
+            var lanEndpoints = network.Addresses
+                .Where(address => address.Kind == DirectEndpointKind.Lan)
+                .Select(address => new DirectEndpoint(address.Address, forwarder.Port, DirectEndpointKind.Lan))
+                .DistinctBy(endpoint => endpoint.Address)
+                .ToList();
+
+            messages.Add(request.Mode == DirectHostMode.Ipv6
+                ? "已启用 IPv6 直连，好友网络需要支持 IPv6。"
+                : "已启用 UPnP 映射；如果本机同时有公网 IPv6，邀请会一并包含。");
 
             messages.Add("开启房间后需要保持启动器和游戏运行；退出游戏或关闭局域网世界会断开直连。");
 
@@ -275,6 +294,7 @@ public sealed class DirectConnectService : IDisposable
                 Mappings = mappings,
                 LocalPort = port.Value,
                 Endpoints = unique,
+                LanEndpoints = lanEndpoints,
                 Invite = unique.Count > 0 ? DirectProtocol.EncodeInvitation(invitation) : null,
                 Messages = messages,
                 StartedAt = DateTimeOffset.UtcNow,
@@ -378,13 +398,21 @@ public sealed class DirectConnectService : IDisposable
         }
     }
 
+    public Task<FirewallRemovalResult> RemoveFirewallRuleAsync(CancellationToken ct = default)
+        => _firewall.RemoveDirectConnectRuleAsync(ct);
+
     public async Task<DirectJoinResult> ResolveInvitationAsync(
         string input,
         CancellationToken ct = default)
     {
         var invitation = DirectProtocol.ParseInvitation(input);
 
-        var ordered = invitation.Endpoints
+        // 本机有公网 IPv6 时优先探测 IPv6；没有则直接走 IPv4。
+        var hasLocalIpv6 = CollectAddresses().Any(address => address.Kind == DirectEndpointKind.Ipv6);
+
+        var candidates = invitation.Endpoints
+            .Where(endpoint => endpoint.Kind != DirectEndpointKind.Lan)
+            .Where(endpoint => hasLocalIpv6 || endpoint.Kind != DirectEndpointKind.Ipv6)
             .OrderBy(endpoint => endpoint.Kind switch
             {
                 DirectEndpointKind.Ipv6 => 0,
@@ -393,7 +421,22 @@ public sealed class DirectConnectService : IDisposable
             })
             .ToList();
 
-        var probes = await Task.WhenAll(ordered.Select(async endpoint => (
+        if (candidates.Count == 0)
+        {
+            return new DirectJoinResult
+            {
+                Invitation = invitation,
+                Endpoint = null,
+                Failures = new[]
+                {
+                    hasLocalIpv6
+                        ? "邀请里没有可用的公网地址。"
+                        : "本机没有公网 IPv6，而邀请只包含 IPv6 地址。",
+                },
+            };
+        }
+
+        var probes = await Task.WhenAll(candidates.Select(async endpoint => (
             Endpoint: endpoint,
             Online: await DirectProtocol
                 .ProbeTcpAsync(endpoint.Host, endpoint.Port, ProbeTimeout, ct)
@@ -512,6 +555,7 @@ public sealed class DirectConnectService : IDisposable
     {
         Active = true,
         Endpoints = session.Endpoints,
+        LanEndpoints = session.LanEndpoints,
         Invite = session.Invite,
         LocalPort = session.LocalPort,
         ExposedPort = session.Forwarder.Port,
@@ -697,6 +741,8 @@ public sealed class DirectConnectService : IDisposable
         public required int LocalPort { get; init; }
 
         public required IReadOnlyList<DirectEndpoint> Endpoints { get; init; }
+
+        public required IReadOnlyList<DirectEndpoint> LanEndpoints { get; init; }
 
         public required string? Invite { get; init; }
 

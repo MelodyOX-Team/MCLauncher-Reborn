@@ -15,6 +15,12 @@ public enum Ipv4Scope
     Reserved,
 }
 
+public enum DirectHostMode
+{
+    Ipv6,
+    Upnp,
+}
+
 public sealed record DirectEndpoint(string Host, int Port, DirectEndpointKind Kind)
 {
     public string Address => DirectProtocol.FormatAddress(Host, Port);
@@ -109,9 +115,8 @@ public sealed class DirectHostRequest
     // 不填就从 latest.log 里认「对局域网开放」的端口。
     public int? Port { get; init; }
 
-    public bool UseUpnp { get; init; } = true;
-
-    public string? PublicAddress { get; init; }
+    // Ipv6：走公网 IPv6；Upnp：在路由器上映射公网 IPv4（本机有 IPv6 时邀请也会带上）。
+    public DirectHostMode Mode { get; init; } = DirectHostMode.Upnp;
 }
 
 public sealed class DirectHostState
@@ -119,6 +124,9 @@ public sealed class DirectHostState
     public bool Active { get; init; }
 
     public IReadOnlyList<DirectEndpoint> Endpoints { get; init; } = Array.Empty<DirectEndpoint>();
+
+    // 同一局域网好友可直接连接的地址（走本地转发端口）。
+    public IReadOnlyList<DirectEndpoint> LanEndpoints { get; init; } = Array.Empty<DirectEndpoint>();
 
     public string? Invite { get; init; }
 

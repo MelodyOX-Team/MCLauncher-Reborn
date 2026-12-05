@@ -87,10 +87,23 @@
         <Grid Grid.Row="1" Margin="0,10,0,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Border Grid.Row="0" Margin="0,0,0,8" Padding="10,8" CornerRadius="5"
+                    Background="#FFF7E6" BorderBrush="#F0D9A8" BorderThickness="1"
+                    Visibility="{Binding ShowLauncherVisibilityReminder, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="联机需要启动器保持可见" FontSize="12" FontWeight="SemiBold"
+                               Foreground="#8A5A00"/>
+                    <TextBlock Text="{Binding LauncherVisibilityReminderText}" FontSize="11.5"
+                               Foreground="#8A5A00" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="0,0,0,8"
+                  Visibility="{Binding IsDirectPage, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
@@ -106,7 +119,7 @@
                            Text="{Binding SelectedInstanceSummary}" TextTrimming="CharacterEllipsis"/>
             </Grid>
 
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="2">
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
@@ -231,7 +244,6 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="局域网端口" Style="{StaticResource FieldLabel}"/>
@@ -241,16 +253,21 @@
                             <Button Grid.Column="2" Style="{StaticResource SkinButton}"
                                     Content="刷新检测" Width="76" Height="26" FontSize="12"
                                     Margin="6,0,0,0" Command="{Binding DetectPortCommand}"/>
-                            <CheckBox Grid.Column="3" Content="尝试 UPnP 映射" Margin="12,0,0,0"
-                                      VerticalAlignment="Center" FontSize="12"
-                                      IsChecked="{Binding UseUpnp, Mode=TwoWay}"/>
-                            <TextBox Grid.Column="4" Height="26" Margin="12,0,0,0"
-                                     FontSize="12" Padding="6,0" VerticalContentAlignment="Center"
-                                     Text="{Binding PublicAddress, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="手动映射时填写路由器 WAN 公网 IPv4；没有可留空"/>
+                            <TextBlock Grid.Column="3" Style="{StaticResource HintText}"
+                                       Margin="12,0,0,0" VerticalAlignment="Center"
+                                       Text="端口填游戏里「对局域网开放」显示的端口。"/>
                         </Grid>
-                        <TextBlock Style="{StaticResource HintText}"
-                                   Text="右侧输入框可选：路由器已手动把对外端口映射到本机时，填写公网 IPv4。端口请填游戏里「对局域网开放」显示的端口。"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <RadioButton Content="IPv6 直连" GroupName="DirectMode" FontSize="12"
+                                         IsChecked="{Binding IsDirectIpv6Mode, Mode=TwoWay}"
+                                         VerticalAlignment="Center"/>
+                            <RadioButton Content="UPnP 映射" GroupName="DirectMode" FontSize="12"
+                                         Margin="16,0,0,0"
+                                         IsChecked="{Binding IsDirectUpnpMode, Mode=TwoWay}"
+                                         VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding DirectModeHint}" Style="{StaticResource HintText}"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <Button Style="{StaticResource SkinButton}" Content="开启房间"
@@ -262,6 +279,10 @@
                             <Button Style="{StaticResource SkinButton}" Content="刷新网络"
                                     Width="88" Height="28" FontSize="12" Margin="8,0,0,0"
                                     Command="{Binding RefreshNetworkCommand}"/>
+                            <Button Style="{StaticResource SkinButton}" Content="移除防火墙策略"
+                                    Width="112" Height="28" FontSize="12" Margin="8,0,0,0"
+                                    ToolTip="删除本启动器添加的 Windows 防火墙入站规则（需要管理员授权）"
+                                    Command="{Binding RemoveFirewallCommand}"/>
                             <TextBlock VerticalAlignment="Center" Margin="12,0,0,0"
                                        FontSize="11" Foreground="#6A6A6A"
                                        Text="{Binding DirectConnectionsText}"/>
@@ -269,9 +290,16 @@
 
                         <TextBlock Text="{Binding DirectStatus}" Style="{StaticResource StatusText}"/>
 
+                        <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF1F0"
+                                BorderBrush="#E8B4B0" BorderThickness="1"
+                                Visibility="{Binding DirectLanOnly, Converter={StaticResource BoolToVis}}">
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="#B23B3B"
+                                       Text="未获取到公网地址：当前房间只能由同一局域网联机，局域网外的好友无法连接。可改用樱花穿透或陶瓦联机。"/>
+                        </Border>
+
                         <TextBlock Text="邀请码" Style="{StaticResource SectionTitle}" Margin="0,10,0,4"
-                                   Visibility="{Binding IsDirectHosting, Converter={StaticResource BoolToVis}}"/>
-                        <Grid Visibility="{Binding IsDirectHosting, Converter={StaticResource BoolToVis}}">
+                                   Visibility="{Binding DirectShowInvite, Converter={StaticResource BoolToVis}}"/>
+                        <Grid Visibility="{Binding DirectShowInvite, Converter={StaticResource BoolToVis}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -285,8 +313,24 @@
                                     Command="{Binding CopyDirectInviteCommand}"/>
                         </Grid>
 
-                        <ItemsControl ItemsSource="{Binding DirectEndpoints}" Margin="0,6,0,0"
-                                      ItemTemplate="{StaticResource LineTemplate}"/>
+                        <TextBlock Text="直连地址" Style="{StaticResource SectionTitle}" Margin="0,10,0,4"
+                                   Visibility="{Binding IsDirectHosting, Converter={StaticResource BoolToVis}}"/>
+                        <Grid Visibility="{Binding IsDirectHosting, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Height="44" IsReadOnly="True" FontSize="11"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     Text="{Binding DirectAddressText, Mode=OneWay}"/>
+                            <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="复制地址"
+                                    Width="80" Height="26" FontSize="12" Margin="8,0,0,0"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding CopyDirectAddressCommand}"/>
+                        </Grid>
+                        <TextBlock Style="{StaticResource HintText}"
+                                   Text="好友可在游戏「直接连接」里粘贴上面的地址；公网地址给外网好友，局域网地址给同一局域网好友。"
+                                   Visibility="{Binding IsDirectHosting, Converter={StaticResource BoolToVis}}"/>
                         <ItemsControl ItemsSource="{Binding DirectMessages}" Margin="0,4,0,0"
                                       ItemTemplate="{StaticResource LineTemplate}"/>
 
@@ -419,23 +463,12 @@
                               Visibility="{Binding IsTerracottaPage, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,6"
-                                   Text="陶瓦联机是独立开源项目 burningtnt/Terracotta（AGPL-3.0）。启动器只下载并校验官方工具，不修改或重打包。房主需先在游戏里「对局域网开放」。"/>
+                                   Text="陶瓦联机是独立开源项目 burningtnt/Terracotta（AGPL-3.0）。启动器只下载并校验官方工具，不修改或重打包。"/>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="昵称" Style="{StaticResource FieldLabel}"/>
-                            <TextBox Grid.Column="1" Width="140" Height="26" Margin="8,0,0,0" FontSize="12"
-                                     Padding="6,0" VerticalContentAlignment="Center"
-                                     Text="{Binding TcPlayerName, UpdateSourceTrigger=PropertyChanged}"/>
-                            <Button Grid.Column="2" Style="{StaticResource SkinButton}" Content="下载 / 校验工具"
-                                    Width="118" Height="26" FontSize="12" Margin="8,0,0,0"
-                                    HorizontalAlignment="Left"
-                                    Command="{Binding InstallTcCommand}"/>
-                        </Grid>
+                        <Button Style="{StaticResource SkinButton}" Content="下载 / 校验工具"
+                                Width="118" Height="26" FontSize="12"
+                                HorizontalAlignment="Left"
+                                Command="{Binding InstallTcCommand}"/>
 
                         <ProgressBar Height="4" Margin="0,6,0,0" Minimum="0" Maximum="1"
                                      Value="{Binding TcInstallProgress, Mode=OneWay}"
@@ -446,65 +479,176 @@
 
                         <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
 
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                <Button Style="{StaticResource SkinButton}" Content="创建房间"
-                                        Width="88" Height="28" FontSize="12" HorizontalAlignment="Left"
-                                        Command="{Binding StartTcHostCommand}"/>
-                                <TextBlock Text="房间码（发给好友）" Style="{StaticResource HintText}" Margin="0,6,0,2"/>
+                        <!-- 两个模式：房主 / 房客 -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding TcShowModePicker, Converter={StaticResource BoolToVis}}">
+                            <Button Style="{StaticResource MethodCard}" Command="{Binding StartTcHostCommand}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" Height="26" IsReadOnly="True" FontSize="12"
-                                             Padding="6,0" VerticalContentAlignment="Center"
-                                             Text="{Binding TcRoom, Mode=OneWay}"/>
-                                    <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="复制"
-                                            Width="56" Height="26" FontSize="12" Margin="6,0,0,0"
-                                            Command="{Binding CopyTcRoomCommand}"/>
+                                    <TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                                               Foreground="#4A6FA5" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="创建房间（房主）" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource HintText}"
+                                                   Text="先在游戏里进入存档并「对局域网开放」，再点这里生成房间码。"/>
+                                    </StackPanel>
                                 </Grid>
-                            </StackPanel>
+                            </Button>
 
-                            <StackPanel Grid.Column="1">
+                            <Button Style="{StaticResource MethodCard}"
+                                    Command="{Binding ShowTcGuestInputCommand}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="&#xE8FA;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                                               Foreground="#7A5AA0" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="加入房间（房客）" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource HintText}"
+                                                   Text="输入好友发来的房间码，连接成功后会自动启动游戏并进入服务器。"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <StackPanel Margin="0,2,0,8"
+                                        Visibility="{Binding TcShowGuestInput, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="房间码" Style="{StaticResource HintText}" Margin="0,0,0,3"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" Height="26" FontSize="12" Padding="6,0"
+                                    <TextBox Grid.Column="0" Height="28" FontSize="12" Padding="6,0"
                                              VerticalContentAlignment="Center"
                                              Text="{Binding TcJoinCode, UpdateSourceTrigger=PropertyChanged}"
                                              ToolTip="U/XXXX-XXXX-XXXX-XXXX"/>
-                                    <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="加入房间"
-                                            Width="80" Height="26" FontSize="12" Margin="6,0,0,0"
+                                    <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="加入"
+                                            Width="76" Height="28" FontSize="12" Margin="8,0,0,0"
                                             Command="{Binding JoinTcCommand}"/>
                                 </Grid>
-                                <TextBlock Text="连接地址" Style="{StaticResource HintText}" Margin="0,6,0,2"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox Grid.Column="0" Height="26" IsReadOnly="True" FontSize="12"
-                                             Padding="6,0" VerticalContentAlignment="Center"
-                                             Text="{Binding TcUrl, Mode=OneWay}"/>
-                                    <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="复制"
-                                            Width="56" Height="26" FontSize="12" Margin="6,0,0,0"
-                                            Command="{Binding CopyTcUrlCommand}"/>
-                                </Grid>
+                                <Button Style="{StaticResource SkinButton}" Content="返回"
+                                        Width="70" Height="26" FontSize="12" Margin="0,8,0,0"
+                                        HorizontalAlignment="Left"
+                                        Command="{Binding HideTcGuestInputCommand}"/>
                             </StackPanel>
-                        </Grid>
+                        </StackPanel>
 
-                        <Button Style="{StaticResource SkinButton}" Content="关闭陶瓦房间"
-                                Width="110" Height="26" FontSize="12" Margin="0,8,0,0"
-                                HorizontalAlignment="Left"
-                                Command="{Binding StopTcCommand}"/>
+                        <!-- 创建 / 加入进行中 -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding TcShowProgress, Converter={StaticResource BoolToVis}}">
+                            <ProgressBar Height="6" IsIndeterminate="True" Minimum="0" Maximum="1"/>
+                            <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
+
+                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF7E6"
+                                    BorderBrush="#F0D9A8" BorderThickness="1"
+                                    Visibility="{Binding TcShowDifficulty, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding TcDifficultyText}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="#8A5A00"/>
+                            </Border>
+
+                            <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
+                                    Width="110" Height="26" FontSize="12" Margin="0,10,0,0"
+                                    HorizontalAlignment="Left"
+                                    Command="{Binding ReturnTcCommand}"/>
+                        </StackPanel>
+
+                        <!-- 房主：房间码 -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding TcShowHostReady, Converter={StaticResource BoolToVis}}">
+                            <ProgressBar Height="6" Minimum="0" Maximum="1" Value="1"/>
+                            <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
+                            <TextBlock Text="房间成员" Style="{StaticResource HintText}" Margin="0,8,0,2"
+                                       Visibility="{Binding TcHasProfiles, Converter={StaticResource BoolToVis}}"/>
+                            <ItemsControl ItemsSource="{Binding TcProfiles}"
+                                          ItemTemplate="{StaticResource LineTemplate}"
+                                          Visibility="{Binding TcHasProfiles, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Text="房间码（发给好友）" Style="{StaticResource HintText}" Margin="0,8,0,2"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" Height="30" IsReadOnly="True" FontSize="14"
+                                         Padding="6,0" VerticalContentAlignment="Center"
+                                         Text="{Binding TcRoom, Mode=OneWay}"/>
+                                <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="复制"
+                                        Width="56" Height="30" FontSize="12" Margin="6,0,0,0"
+                                        Command="{Binding CopyTcRoomCommand}"/>
+                            </Grid>
+                            <TextBlock Style="{StaticResource HintText}"
+                                       Text="房主要保持游戏和启动器运行；好友在陶瓦页选择「加入房间」并输入房间码。"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
+                                        Width="110" Height="26" FontSize="12"
+                                        Command="{Binding ReturnTcCommand}"/>
+                                <Button Style="{StaticResource SkinButton}" Content="退出陶瓦"
+                                        Width="90" Height="26" FontSize="12" Margin="8,0,0,0"
+                                        Command="{Binding StopTcCommand}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 房客：连接结果 -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding TcShowGuestReady, Converter={StaticResource BoolToVis}}">
+                            <ProgressBar Height="6" Minimum="0" Maximum="1" Value="1"/>
+                            <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
+
+                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF7E6"
+                                    BorderBrush="#F0D9A8" BorderThickness="1"
+                                    Visibility="{Binding TcShowDifficulty, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding TcDifficultyText}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="#8A5A00"/>
+                            </Border>
+
+                            <TextBlock Text="房间成员" Style="{StaticResource HintText}" Margin="0,8,0,2"
+                                       Visibility="{Binding TcHasProfiles, Converter={StaticResource BoolToVis}}"/>
+                            <ItemsControl ItemsSource="{Binding TcProfiles}"
+                                          ItemTemplate="{StaticResource LineTemplate}"
+                                          Visibility="{Binding TcHasProfiles, Converter={StaticResource BoolToVis}}"/>
+
+                            <TextBlock Text="连接地址" Style="{StaticResource HintText}" Margin="0,8,0,2"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" Height="28" IsReadOnly="True" FontSize="12"
+                                         Padding="6,0" VerticalContentAlignment="Center"
+                                         Text="{Binding TcUrl, Mode=OneWay}"/>
+                                <Button Grid.Column="1" Style="{StaticResource SkinButton}" Content="复制"
+                                        Width="56" Height="28" FontSize="12" Margin="6,0,0,0"
+                                        Command="{Binding CopyTcUrlCommand}"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
+                                        Width="110" Height="26" FontSize="12"
+                                        Command="{Binding ReturnTcCommand}"/>
+                                <Button Style="{StaticResource SkinButton}" Content="退出陶瓦"
+                                        Width="90" Height="26" FontSize="12" Margin="8,0,0,0"
+                                        Command="{Binding StopTcCommand}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 失败 -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding TcShowError, Converter={StaticResource BoolToVis}}">
+                            <ProgressBar Height="6" Minimum="0" Maximum="1" Value="1"/>
+                            <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"
+                                       Foreground="#B23B3B"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
+                                        Width="110" Height="26" FontSize="12"
+                                        Command="{Binding ReturnTcCommand}"/>
+                                <Button Style="{StaticResource SkinButton}" Content="退出陶瓦"
+                                        Width="90" Height="26" FontSize="12" Margin="8,0,0,0"
+                                        Command="{Binding StopTcCommand}"/>
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

@@ -7,10 +7,24 @@ namespace MCLauncher.Core.Tests;
 
 public sealed class DirectConnectServiceTests
 {
-    private static DirectConnectService Create(out TestLog log)
+    private static DirectConnectService Create(out TestLog log, StubFirewall? firewall = null)
     {
         log = new TestLog();
-        return new DirectConnectService(log);
+        return new DirectConnectService(log, firewall ?? new StubFirewall());
+    }
+
+    private sealed class StubFirewall : IFirewallService
+    {
+        public int Calls { get; private set; }
+
+        public Task<FirewallRuleResult> EnsureDirectConnectRuleAsync(CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new FirewallRuleResult { Reused = true });
+        }
+
+        public Task<FirewallRemovalResult> RemoveDirectConnectRuleAsync(CancellationToken ct = default)
+            => Task.FromResult(new FirewallRemovalResult { Removed = true });
     }
 
     [Fact]
@@ -39,7 +53,8 @@ public sealed class DirectConnectServiceTests
     public async Task 端口未开放时拒绝开房()
     {
         using var temp = new TempDirectory();
-        using var service = Create(out _);
+        var firewall = new StubFirewall();
+        using var service = Create(out _, firewall);
 
         var request = new DirectHostRequest
         {
@@ -48,20 +63,22 @@ public sealed class DirectConnectServiceTests
             InstanceDirectory = temp.Path,
             MinecraftVersion = "1.21.1",
             Port = 1,
-            UseUpnp = false,
+            Mode = DirectHostMode.Ipv6,
         };
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
             () => service.StartHostAsync(request));
-        Assert.Contains("端口未开放", error.Message);
+        Assert.Contains("没有检测到正在监听", error.Message);
         Assert.False(service.State.Active);
+        Assert.Equal(0, firewall.Calls);
     }
 
     [Fact]
     public async Task 端口开放时可以开启并关闭房间()
     {
         using var temp = new TempDirectory();
-        using var service = Create(out _);
+        var firewall = new StubFirewall();
+        using var service = Create(out _, firewall);
 
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -78,20 +95,23 @@ public sealed class DirectConnectServiceTests
                 Loader = "Fabric",
                 LoaderVersion = "0.16.9",
                 Port = port,
-                UseUpnp = false,
+                Mode = DirectHostMode.Ipv6,
             };
 
             var state = await service.StartHostAsync(request);
 
             Assert.True(state.Active);
             Assert.Equal(port, state.LocalPort);
-            Assert.NotEmpty(state.Endpoints);
-            Assert.False(string.IsNullOrWhiteSpace(state.Invite));
+            Assert.Equal(1, firewall.Calls);
 
-            var invitation = DirectProtocol.ParseInvitation(state.Invite!);
-            Assert.Equal("测试实例", invitation.Name);
-            Assert.Equal("1.21.1", invitation.MinecraftVersion);
-            Assert.Equal("Fabric 0.16.9", invitation.LoaderText);
+            // 没有公网 IPv6 / UPnP 的环境只能局域网加入，此时不生成邀请。
+            if (state.Invite is not null)
+            {
+                var invitation = DirectProtocol.ParseInvitation(state.Invite);
+                Assert.Equal("测试实例", invitation.Name);
+                Assert.Equal("1.21.1", invitation.MinecraftVersion);
+                Assert.Equal("Fabric 0.16.9", invitation.LoaderText);
+            }
 
             var stopped = await service.StopHostAsync();
             Assert.False(stopped.Active);

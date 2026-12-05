@@ -5,6 +5,7 @@ using System.Windows.Input;
 using MCLauncher.App.ViewModels.Mvvm;
 using MCLauncher.Core.Connect;
 using MCLauncher.Core.Models;
+using MCLauncher.Core.Services;
 
 namespace MCLauncher.App.ViewModels;
 
@@ -25,6 +26,7 @@ public sealed class ConnectViewModel : ViewModelBase
     private readonly AsyncRelayCommand _detectPortCommand;
     private readonly AsyncRelayCommand _startDirectCommand;
     private readonly AsyncRelayCommand _stopDirectCommand;
+    private readonly AsyncRelayCommand _removeFirewallCommand;
     private readonly AsyncRelayCommand _joinDirectCommand;
     private readonly AsyncRelayCommand _startFrpCommand;
     private readonly AsyncRelayCommand _stopFrpCommand;
@@ -33,6 +35,7 @@ public sealed class ConnectViewModel : ViewModelBase
     private readonly AsyncRelayCommand _startTcHostCommand;
     private readonly AsyncRelayCommand _joinTcCommand;
     private readonly AsyncRelayCommand _stopTcCommand;
+    private readonly AsyncRelayCommand _returnTcCommand;
     private readonly RelayCommand _joinAddressCommand;
 
     private ConnectMethod _method = ConnectMethod.Choose;
@@ -40,10 +43,12 @@ public sealed class ConnectViewModel : ViewModelBase
     private bool _suppressPortDetect;
 
     private string _lanPortText = string.Empty;
-    private bool _useUpnp = true;
-    private string _publicAddress = string.Empty;
+    private bool _directUseIpv6 = true;
+    private bool _directModeInitialized;
     private bool _isDirectHosting;
+    private bool _directLanOnly;
     private string _directInvite = string.Empty;
+    private string _directAddressText = string.Empty;
     private string _directStatus = "先在游戏里选择「对局域网开放」，再开启房间。";
     private string _directConnectionsText = string.Empty;
 
@@ -75,17 +80,19 @@ public sealed class ConnectViewModel : ViewModelBase
     private LocalPortOption? _selectedLocalPort;
     private FrpTunnelItem? _selectedTunnel;
 
-    private string _tcPlayerName = string.Empty;
     private string _tcStatusText = "尚未检测陶瓦联机工具。";
     private string _tcRoom = string.Empty;
     private string _tcUrl = string.Empty;
     private string _tcJoinCode = string.Empty;
+    private string _tcDifficulty = string.Empty;
     private bool _tcBinaryReady;
     private bool _isTcInstalling;
     private bool _isTcRunning;
     private bool _isTcBusy;
+    private bool _tcShowGuestInput;
     private double _tcInstallProgress;
     private string _tcSpeedText = string.Empty;
+    private TerracottaPhase _tcPhase = TerracottaPhase.Idle;
 
     private string _joinInviteText = string.Empty;
     private string _joinAddressText = string.Empty;
@@ -100,9 +107,6 @@ public sealed class ConnectViewModel : ViewModelBase
 
         _frpAccessKey = stack.Config.Settings.FrpAccessKey ?? string.Empty;
         _frpBinaryReady = stack.Frp.IsBinaryReady();
-        _tcPlayerName = stack.Config.Settings.TerracottaPlayerName
-                        ?? stack.Accounts.Selected?.Name
-                        ?? "MCLauncher";
 
         _refreshNetworkCommand = new AsyncRelayCommand(
             () => RefreshNetworkAsync(force: true),
@@ -120,6 +124,10 @@ public sealed class ConnectViewModel : ViewModelBase
             StopDirectAsync,
             () => IsDirectHosting,
             ex => DirectStatus = ex.Message);
+        _removeFirewallCommand = new AsyncRelayCommand(
+            RemoveFirewallRuleAsync,
+            () => !IsDirectHosting,
+            ex => DirectStatus = "移除防火墙策略失败：" + ex.Message);
         _joinDirectCommand = new AsyncRelayCommand(
             JoinDirectAsync,
             () => !string.IsNullOrWhiteSpace(JoinInviteText),
@@ -169,25 +177,41 @@ public sealed class ConnectViewModel : ViewModelBase
             ex => TcStatusText = ex.Message);
         _startTcHostCommand = new AsyncRelayCommand(
             StartTerracottaHostAsync,
-            () => TcBinaryReady && !IsTcRunning && !IsTcInstalling,
+            () => TcBinaryReady && TcShowModes && !IsTcBusy,
             ex => TcStatusText = ex.Message);
         _joinTcCommand = new AsyncRelayCommand(
             JoinTerracottaAsync,
-            () => TcBinaryReady && !IsTcRunning && !IsTcInstalling && !string.IsNullOrWhiteSpace(TcJoinCode),
+            () => TcBinaryReady && TcShowModes && !IsTcBusy && !string.IsNullOrWhiteSpace(TcJoinCode),
             ex => TcStatusText = ex.Message);
         _stopTcCommand = new AsyncRelayCommand(
             StopTerracottaAsync,
             () => IsTcRunning || IsTcBusy,
             ex => TcStatusText = ex.Message);
+        _returnTcCommand = new AsyncRelayCommand(
+            ReturnTerracottaAsync,
+            () => TcShowProgress || TcShowHostReady || TcShowGuestReady,
+            ex => TcStatusText = ex.Message);
         _joinAddressCommand = new RelayCommand(
             JoinByAddress,
             () => SelectedInstance is not null && !string.IsNullOrWhiteSpace(JoinAddressText));
+
+        ShowTcGuestInputCommand = new RelayCommand(() =>
+        {
+            _tcShowGuestInput = true;
+            OnPropertyChanged(nameof(TcShowGuestInput));
+        });
+        HideTcGuestInputCommand = new RelayCommand(() =>
+        {
+            _tcShowGuestInput = false;
+            OnPropertyChanged(nameof(TcShowGuestInput));
+        });
 
         ShowDirectCommand = new RelayCommand(() => SwitchMethod(ConnectMethod.Direct));
         ShowFrpCommand = new RelayCommand(() => SwitchMethod(ConnectMethod.Frp));
         ShowTerracottaCommand = new RelayCommand(() => SwitchMethod(ConnectMethod.Terracotta));
         BackCommand = new RelayCommand(() => SwitchMethod(ConnectMethod.Choose));
         CopyDirectInviteCommand = new RelayCommand(() => Copy(DirectInvite));
+        CopyDirectAddressCommand = new RelayCommand(() => Copy(DirectAddressText));
         CopyFrpAddressCommand = new RelayCommand(() => Copy(FrpRemoteAddress));
         CopyTcRoomCommand = new RelayCommand(() => Copy(TcRoom));
         CopyTcUrlCommand = new RelayCommand(() => Copy(TcUrl));
@@ -206,6 +230,29 @@ public sealed class ConnectViewModel : ViewModelBase
     public bool IsChoosePage => _method == ConnectMethod.Choose;
 
     public bool IsDirectPage => _method == ConnectMethod.Direct;
+
+    // 联机期间启动器必须保持运行：游戏启动后「退出启动器 / 隐藏启动器」都会影响联机。
+    public bool ShowLauncherVisibilityReminder =>
+        !_stack.Config.Settings.HideLauncherVisibilityReminder
+        && _stack.Config.Settings.LauncherVisibility != LauncherVisibilityMode.KeepVisible;
+
+    public string LauncherVisibilityReminderText =>
+        _stack.Config.Settings.LauncherVisibility switch
+        {
+            LauncherVisibilityMode.Close =>
+                "当前「游戏启动后」设置为「退出启动器」：游戏启动后启动器会退出，联机连接将中断。请到 设置 → 游戏启动后 改为「保持启动器可见」。",
+            LauncherVisibilityMode.Hide =>
+                "当前「游戏启动后」设置为「隐藏启动器」：联机期间启动器会隐藏。请到 设置 → 游戏启动后 改为「保持启动器可见」，方便查看房间状态和关闭联机。",
+            LauncherVisibilityMode.HideAndReopen =>
+                "当前「游戏启动后」设置为「隐藏，游戏结束后重新打开」：联机期间启动器会隐藏。请到 设置 → 游戏启动后 改为「保持启动器可见」，方便查看房间状态。",
+            _ => string.Empty,
+        };
+
+    public void RefreshLauncherVisibilityReminder()
+    {
+        OnPropertyChanged(nameof(ShowLauncherVisibilityReminder));
+        OnPropertyChanged(nameof(LauncherVisibilityReminderText));
+    }
 
     public bool IsFrpPage => _method == ConnectMethod.Frp;
 
@@ -277,17 +324,35 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    public bool UseUpnp
+    // 好友直连的两个模式：公网 IPv6，或路由器 UPnP 映射出公网 IPv4。
+    public bool IsDirectIpv6Mode
     {
-        get => _useUpnp;
-        set => SetProperty(ref _useUpnp, value);
+        get => _directUseIpv6;
+        set
+        {
+            if (SetProperty(ref _directUseIpv6, value) && value)
+            {
+                OnPropertyChanged(nameof(IsDirectUpnpMode));
+                OnPropertyChanged(nameof(DirectModeHint));
+            }
+        }
     }
 
-    public string PublicAddress
+    public bool IsDirectUpnpMode
     {
-        get => _publicAddress;
-        set => SetProperty(ref _publicAddress, value);
+        get => !_directUseIpv6;
+        set
+        {
+            if (value)
+            {
+                IsDirectIpv6Mode = false;
+            }
+        }
     }
+
+    public string DirectModeHint => _directUseIpv6
+        ? "IPv6 直连：邀请只包含本机公网 IPv6，好友网络也需要支持 IPv6。"
+        : "UPnP 映射：自动在路由器上映射公网 IPv4；映射失败时请改用 IPv6 或樱花穿透 / 陶瓦联机。";
 
     public bool IsDirectHosting
     {
@@ -296,15 +361,37 @@ public sealed class ConnectViewModel : ViewModelBase
         {
             if (SetProperty(ref _isDirectHosting, value))
             {
+                OnPropertyChanged(nameof(DirectShowInvite));
                 RaiseCommandStates();
             }
         }
     }
 
+    // 没有拿到任何公网地址（IPv6 / UPnP 映射都不可用）时，房间只能同一局域网联机。
+    public bool DirectLanOnly
+    {
+        get => _directLanOnly;
+        private set
+        {
+            if (SetProperty(ref _directLanOnly, value))
+            {
+                OnPropertyChanged(nameof(DirectShowInvite));
+            }
+        }
+    }
+
+    public bool DirectShowInvite => IsDirectHosting && !DirectLanOnly;
+
     public string DirectInvite
     {
         get => _directInvite;
         private set => SetProperty(ref _directInvite, value);
+    }
+
+    public string DirectAddressText
+    {
+        get => _directAddressText;
+        private set => SetProperty(ref _directAddressText, value);
     }
 
     public string DirectStatus
@@ -319,8 +406,6 @@ public sealed class ConnectViewModel : ViewModelBase
         private set => SetProperty(ref _directConnectionsText, value);
     }
 
-    public ObservableCollection<string> DirectEndpoints { get; } = new();
-
     public ObservableCollection<string> DirectMessages { get; } = new();
 
     public ICommand RefreshNetworkCommand => _refreshNetworkCommand;
@@ -331,7 +416,11 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public ICommand StopDirectCommand => _stopDirectCommand;
 
+    public ICommand RemoveFirewallCommand => _removeFirewallCommand;
+
     public ICommand CopyDirectInviteCommand { get; }
+
+    public ICommand CopyDirectAddressCommand { get; }
 
     public string NetworkStatus
     {
@@ -597,12 +686,6 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
-    public string TcPlayerName
-    {
-        get => _tcPlayerName;
-        set => SetProperty(ref _tcPlayerName, value);
-    }
-
     public string TcStatusText
     {
         get => _tcStatusText;
@@ -701,6 +784,46 @@ public sealed class ConnectViewModel : ViewModelBase
     }
 
     public bool IsTcSpeedVisible => IsTcInstalling && !string.IsNullOrWhiteSpace(TcSpeedText);
+
+    public bool TcShowModes => _tcPhase is TerracottaPhase.Idle or TerracottaPhase.Waiting;
+
+    public bool TcShowModePicker => TcBinaryReady && TcShowModes;
+
+    // 进入陶瓦后先只看两个入口；点「加入房间」才展开房客输入框。
+    public bool TcShowGuestInput => _tcShowGuestInput;
+
+    public ObservableCollection<string> TcProfiles { get; } = new();
+
+    public bool TcHasProfiles => TcProfiles.Count > 0;
+
+    public bool TcShowProgress => _tcPhase is TerracottaPhase.Starting
+        or TerracottaPhase.HostScanning or TerracottaPhase.HostStarting
+        or TerracottaPhase.GuestConnecting or TerracottaPhase.GuestStarting;
+
+    public bool TcShowHostReady => _tcPhase == TerracottaPhase.HostReady;
+
+    public bool TcShowGuestReady => _tcPhase == TerracottaPhase.GuestReady;
+
+    public bool TcShowError => _tcPhase == TerracottaPhase.Exception;
+
+    public bool TcShowDifficulty => !string.IsNullOrWhiteSpace(_tcDifficulty);
+
+    public bool TcDifficultyWarning => _tcDifficulty is "MEDIUM" or "TOUGH";
+
+    public string TcDifficultyText => _tcDifficulty switch
+    {
+        "EASIEST" => "当前网络状态极佳，连接成功率很高。",
+        "SIMPLE" => "当前网络状态良好，连接成功率较高。",
+        "MEDIUM" => "当前网络状态中等：已启用抗干扰备用线路，连接可能失败。",
+        "TOUGH" => "当前网络状态极差：已启用抗干扰备用线路，连接可能失败。",
+        _ => string.Empty,
+    };
+
+    public ICommand ReturnTcCommand => _returnTcCommand;
+
+    public ICommand ShowTcGuestInputCommand { get; }
+
+    public ICommand HideTcGuestInputCommand { get; }
 
     public ICommand InstallTcCommand => _installTcCommand;
 
@@ -834,6 +957,16 @@ public sealed class ConnectViewModel : ViewModelBase
         {
             var network = await _stack.DirectConnect.InspectNetworkAsync(force).ConfigureAwait(true);
 
+            // 第一次进直连页时按本机网络选默认模式；之后尊重用户的手动选择。
+            if (!_directModeInitialized)
+            {
+                _directModeInitialized = true;
+                _directUseIpv6 = network.Addresses.Any(address => address.Kind == DirectEndpointKind.Ipv6);
+                OnPropertyChanged(nameof(IsDirectIpv6Mode));
+                OnPropertyChanged(nameof(IsDirectUpnpMode));
+                OnPropertyChanged(nameof(DirectModeHint));
+            }
+
             foreach (var address in network.Addresses)
             {
                 NetworkLines.Add(address.Text);
@@ -932,8 +1065,7 @@ public sealed class ConnectViewModel : ViewModelBase
             Loader = instance.LoaderName,
             LoaderVersion = instance.LoaderVersion,
             Port = port,
-            UseUpnp = UseUpnp,
-            PublicAddress = string.IsNullOrWhiteSpace(PublicAddress) ? null : PublicAddress.Trim(),
+            Mode = _directUseIpv6 ? DirectHostMode.Ipv6 : DirectHostMode.Upnp,
         }).ConfigureAwait(true);
 
         ApplyDirectState(state);
@@ -946,17 +1078,34 @@ public sealed class ConnectViewModel : ViewModelBase
         ApplyDirectState(state);
     }
 
+    private async Task RemoveFirewallRuleAsync()
+    {
+        if (MessageBox.Show(
+                "移除本启动器添加的 Windows 防火墙入站规则？移除后外网好友可能无法连接。",
+                "移除防火墙策略",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        DirectStatus = "正在移除防火墙策略…";
+        var result = await _stack.DirectConnect.RemoveFirewallRuleAsync().ConfigureAwait(true);
+        DirectStatus = result.Message;
+    }
+
     private void ApplyDirectState(DirectHostState state)
     {
         IsDirectHosting = state.Active;
+        DirectLanOnly = state.Active && state.Endpoints.Count == 0;
         DirectInvite = state.Invite ?? string.Empty;
+        DirectAddressText = state.Active
+            ? string.Join(Environment.NewLine, state.Endpoints
+                .Concat(state.LanEndpoints)
+                .Select(endpoint => endpoint.Address)
+                .Distinct(StringComparer.OrdinalIgnoreCase))
+            : string.Empty;
         DirectConnectionsText = state.Active ? $"已连接 {state.Connections} 个" : string.Empty;
-
-        DirectEndpoints.Clear();
-        foreach (var endpoint in state.Endpoints)
-        {
-            DirectEndpoints.Add($"{endpoint.Address}（{endpoint.KindText}）");
-        }
 
         DirectMessages.Clear();
         foreach (var message in state.Messages)
@@ -966,7 +1115,17 @@ public sealed class ConnectViewModel : ViewModelBase
 
         if (state.Active)
         {
-            DirectStatus = $"房间已开启：游戏端口 {state.LocalPort}，对外端口 {state.ExposedPort}。";
+            if (state.Endpoints.Count == 0)
+            {
+                DirectStatus = $"房间已开启，但未获取到公网地址：只有同一局域网内能加入（游戏端口 {state.LocalPort}）。";
+            }
+            else
+            {
+                var kinds = string.Join(" + ", state.Endpoints
+                    .Select(endpoint => endpoint.KindText)
+                    .Distinct(StringComparer.Ordinal));
+                DirectStatus = $"房间已开启（{kinds}）：游戏端口 {state.LocalPort}，对外端口 {state.ExposedPort}。";
+            }
         }
         else if (state.Messages.Count > 0)
         {
@@ -1378,8 +1537,9 @@ public sealed class ConnectViewModel : ViewModelBase
         var ready = await Task.Run(() => _stack.Terracotta.IsBinaryReady()).ConfigureAwait(true);
         TcBinaryReady = ready;
         TcStatusText = ready
-            ? "陶瓦联机工具已就绪。房主先在游戏里「对局域网开放」，再创建房间。"
+            ? "选择一种模式：房主创建房间，房客输入房间码加入。"
             : "尚未下载陶瓦联机官方工具（独立开源项目，AGPL-3.0）。";
+        RaiseTerracottaViewState();
     }
 
     private async Task InstallTerracottaAsync()
@@ -1400,6 +1560,7 @@ public sealed class ConnectViewModel : ViewModelBase
             await _stack.Terracotta.InstallAsync(progress).ConfigureAwait(true);
             TcBinaryReady = true;
             TcStatusText = "陶瓦联机工具已下载并通过 SHA-256 校验。";
+            RaiseTerracottaViewState();
         }
         finally
         {
@@ -1430,9 +1591,6 @@ public sealed class ConnectViewModel : ViewModelBase
         try
         {
             var playerName = ResolvePlayerName();
-            _stack.Config.Settings.TerracottaPlayerName = playerName;
-            _stack.Config.Save();
-
             var state = await _stack.Terracotta.StartHostAsync(playerName).ConfigureAwait(true);
             ApplyTerracottaState(state);
 
@@ -1487,20 +1645,49 @@ public sealed class ConnectViewModel : ViewModelBase
         }
     }
 
+    private async Task ReturnTerracottaAsync()
+    {
+        TcStatusText = "正在返回陶瓦主页…";
+        await _stack.Terracotta.ReturnToWaitingAsync().ConfigureAwait(true);
+        ApplyTerracottaState(_stack.Terracotta.State);
+    }
+
     private async Task StopTerracottaAsync()
     {
-        TcStatusText = "正在关闭陶瓦房间…";
+        TcStatusText = "正在退出陶瓦联机…";
         var state = await _stack.Terracotta.StopAsync().ConfigureAwait(true);
         ApplyTerracottaState(state);
-        TcRoom = string.Empty;
-        TcUrl = string.Empty;
-        TcStatusText = "陶瓦房间已关闭。";
+        TcStatusText = "已退出陶瓦联机。";
     }
 
     private void ApplyTerracottaState(TerracottaState state)
     {
-        IsTcRunning = state.Phase is TerracottaPhase.Starting or TerracottaPhase.Hosting
-            or TerracottaPhase.Joining or TerracottaPhase.Ready;
+        _tcPhase = state.Phase;
+        _tcDifficulty = state.Difficulty ?? string.Empty;
+
+        if (state.Phase is TerracottaPhase.Idle or TerracottaPhase.Waiting)
+        {
+            _tcShowGuestInput = false;
+            OnPropertyChanged(nameof(TcShowGuestInput));
+        }
+
+        TcProfiles.Clear();
+        foreach (var profile in state.Profiles)
+        {
+            var kind = profile.Kind.ToUpperInvariant() switch
+            {
+                "HOST" => "房主",
+                "GUEST" => "房客",
+                _ => "本机",
+            };
+            TcProfiles.Add($"{profile.Name}（{kind}）");
+        }
+
+        OnPropertyChanged(nameof(TcHasProfiles));
+
+        IsTcRunning = state.Phase is TerracottaPhase.HostScanning or TerracottaPhase.HostStarting
+            or TerracottaPhase.HostReady or TerracottaPhase.GuestConnecting
+            or TerracottaPhase.GuestStarting or TerracottaPhase.GuestReady;
 
         // 空闲/停止时房间码与地址已经失效，继续留在界面上会被复制到不存在的房间
         if (state.Phase == TerracottaPhase.Idle)
@@ -1523,40 +1710,47 @@ public sealed class ConnectViewModel : ViewModelBase
         {
             TcStatusText = "陶瓦联机失败：" + state.Error;
         }
-        else if (!string.IsNullOrWhiteSpace(state.Message))
+        else
         {
-            TcStatusText = state.Message!;
+            TcStatusText = state.Phase switch
+            {
+                TerracottaPhase.Waiting => "选择一种模式开始联机。",
+                TerracottaPhase.HostScanning => "正在扫描本机游戏端口…请确认已进入存档并「对局域网开放」。",
+                TerracottaPhase.HostStarting => "正在创建房间…",
+                TerracottaPhase.HostReady => "房间已创建，把房间码发给好友。",
+                TerracottaPhase.GuestConnecting => "正在加入房间…",
+                TerracottaPhase.GuestStarting => "正在建立连接…",
+                TerracottaPhase.GuestReady => "已加入房间，正在启动游戏并自动进入服务器。",
+                TerracottaPhase.Exception => "联机失败，请重试。",
+                _ => state.Message ?? "选择一种模式开始联机。",
+            };
         }
-        else if (state.Phase == TerracottaPhase.Hosting)
-        {
-            TcStatusText = "正在等待房间号…";
-        }
-        else if (state.Phase == TerracottaPhase.Joining)
-        {
-            TcStatusText = "正在等待连接就绪…";
-        }
-        else if (state.Phase == TerracottaPhase.Ready)
-        {
-            TcStatusText = state.Room is not null && state.Url is null
-                ? $"房间已创建：{state.Room}"
-                : $"已连接：{state.Url}";
-        }
+
+        RaiseTerracottaViewState();
+    }
+
+    private void RaiseTerracottaViewState()
+    {
+        OnPropertyChanged(nameof(TcShowModes));
+        OnPropertyChanged(nameof(TcShowModePicker));
+        OnPropertyChanged(nameof(TcShowProgress));
+        OnPropertyChanged(nameof(TcShowHostReady));
+        OnPropertyChanged(nameof(TcShowGuestReady));
+        OnPropertyChanged(nameof(TcShowError));
+        OnPropertyChanged(nameof(TcShowDifficulty));
+        OnPropertyChanged(nameof(TcDifficultyWarning));
+        OnPropertyChanged(nameof(TcDifficultyText));
+        _startTcHostCommand.RaiseCanExecuteChanged();
+        _joinTcCommand.RaiseCanExecuteChanged();
+        _returnTcCommand.RaiseCanExecuteChanged();
+        _stopTcCommand.RaiseCanExecuteChanged();
     }
 
     private string ResolvePlayerName()
     {
-        var configured = TerracottaPlayerName();
-        return string.IsNullOrWhiteSpace(configured) ? "MCLauncher" : configured;
-    }
-
-    private string TerracottaPlayerName()
-    {
-        if (!string.IsNullOrWhiteSpace(TcPlayerName))
-        {
-            return TcPlayerName.Trim();
-        }
-
-        return _stack.Accounts.Selected?.Name ?? string.Empty;
+        // 直接使用当前账号名作为陶瓦昵称，不再单独提供设置项。
+        var name = _stack.Accounts.Selected?.Name;
+        return string.IsNullOrWhiteSpace(name) ? "MCLauncher" : name.Trim();
     }
 
     private void JoinByAddress()
@@ -1631,6 +1825,7 @@ public sealed class ConnectViewModel : ViewModelBase
         _detectPortCommand.RaiseCanExecuteChanged();
         _startDirectCommand.RaiseCanExecuteChanged();
         _stopDirectCommand.RaiseCanExecuteChanged();
+        _removeFirewallCommand.RaiseCanExecuteChanged();
         _joinDirectCommand.RaiseCanExecuteChanged();
         _startFrpCommand.RaiseCanExecuteChanged();
         _stopFrpCommand.RaiseCanExecuteChanged();
@@ -1639,6 +1834,7 @@ public sealed class ConnectViewModel : ViewModelBase
         _startTcHostCommand.RaiseCanExecuteChanged();
         _joinTcCommand.RaiseCanExecuteChanged();
         _stopTcCommand.RaiseCanExecuteChanged();
+        _returnTcCommand.RaiseCanExecuteChanged();
         _joinAddressCommand.RaiseCanExecuteChanged();
         _loadFrpTunnelsCommand.RaiseCanExecuteChanged();
         _openTunnelEditorCommand.RaiseCanExecuteChanged();
@@ -1803,19 +1999,24 @@ public sealed class TunnelTypeOption
 
 public sealed class LocalPortOption
 {
-    public LocalPortOption(LocalListeningPort port)
+    public LocalPortOption(LocalListeningPort port, string? note = null)
     {
         Port = port.Port;
         ProcessName = port.ProcessName;
+        Note = string.IsNullOrWhiteSpace(note) ? null : note;
     }
 
     public int Port { get; }
 
     public string ProcessName { get; }
 
-    public string Display => string.IsNullOrWhiteSpace(ProcessName)
-        ? Port.ToString()
-        : $"{Port} · {ProcessName}";
+    public string? Note { get; }
+
+    public string Display => Note is not null
+        ? $"{Port} · {Note}"
+        : string.IsNullOrWhiteSpace(ProcessName)
+            ? Port.ToString()
+            : $"{Port} · {ProcessName}";
 
     public override string ToString() => Display;
 }
