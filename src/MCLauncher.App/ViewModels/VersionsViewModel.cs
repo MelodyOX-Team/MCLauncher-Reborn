@@ -231,6 +231,8 @@ public sealed class VersionsViewModel : ViewModelBase
     private LoaderVersionOption? _selectedLoaderVersion;
     private string _installStatus = string.Empty;
     private bool _isInstalling;
+    private CancellationTokenSource? _installCts;
+    private int _installSession;
     private double _installProgress;
     private string _installSpeedText = string.Empty;
     private readonly Dictionary<string, InstallFileItem> _installFileRows = new(StringComparer.Ordinal);
@@ -339,6 +341,7 @@ public sealed class VersionsViewModel : ViewModelBase
         BrowseModpackCommand = new RelayCommand(OpenModpackBrowser);
         SelectLoaderCommand = new RelayCommand<LoaderCardItem>(SelectLoader);
         CloseDialogsCommand = new RelayCommand(CloseDialogs);
+        CancelInstallCommand = new RelayCommand(CancelInstallAndClose);
 
         Download = new ResourceDownloadViewModel(stack);
         Download.ModpackDownloaded += archive =>
@@ -849,6 +852,8 @@ public sealed class VersionsViewModel : ViewModelBase
 
     public ICommand CloseDialogsCommand { get; }
 
+    public ICommand CancelInstallCommand { get; }
+
     public ICommand ConfirmInstallCommand { get; }
 
     public ICommand ConfirmModpackCommand { get; }
@@ -1257,6 +1262,10 @@ public sealed class VersionsViewModel : ViewModelBase
     {
         if (IsInstalling)
         {
+            // 取消后旧任务还要退出下载与清理，这里给明确反馈，避免看起来没反应。
+            StatusText = _installCts?.IsCancellationRequested == true
+                ? "正在取消上一次安装，请稍候再试。"
+                : "上一次安装仍在收尾，请稍候再试。";
             return;
         }
 
@@ -1525,6 +1534,20 @@ public sealed class VersionsViewModel : ViewModelBase
             return;
         }
 
+        var session = ++_installSession;
+        var cts = new CancellationTokenSource();
+        _installCts = cts;
+        var ct = cts.Token;
+
+        // 取消会作废当前会话，排队中的进度回调不能再改界面。
+        var progress = new Progress<InstallProgress>(p =>
+        {
+            if (session == _installSession)
+            {
+                ReportInstallProgress(p);
+            }
+        });
+
         IsInstalling = true;
         InstallProgress = 0;
         ClearInstallFiles();
@@ -1540,10 +1563,10 @@ public sealed class VersionsViewModel : ViewModelBase
             {
                 // 不装加载器且名字就是版本号，直接装进 versions/<版本号>。
                 InstallStatus = $"正在安装原版 {gameVersion}…";
-                var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!);
+                var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!, ct);
                 var vanillaReport = await _stack.Installer.InstallInstanceAsync(
                     _stack.GameRoot, gameVersion!, baseVersion, null,
-                    _stack.BuildInstallOptions(), new Progress<InstallProgress>(ReportInstallProgress));
+                    _stack.BuildInstallOptions(), progress, ct);
 
                 if (!vanillaReport.Success)
                 {
@@ -1569,7 +1592,7 @@ public sealed class VersionsViewModel : ViewModelBase
                     ? $"正在安装原版 {gameVersion}…"
                     : $"正在安装 {loaderName} {loaderVersion}…";
 
-                var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!);
+                var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!, ct);
                 GameVersionJson? loaderProfile = null;
 
                 try
@@ -1578,7 +1601,7 @@ public sealed class VersionsViewModel : ViewModelBase
                     {
                         loaderProfile = card.Kind is ModLoaderKind.Fabric or ModLoaderKind.Quilt
                             ? await _stack.ModLoaders.GetFabricLikeProfileAsync(
-                                card.Kind, gameVersion!, loaderVersion!)
+                                card.Kind, gameVersion!, loaderVersion!, ct)
                             : await _stack.ModLoaders.GetForgeLikeVersionAsync(
                                 card.Kind,
                                 _stack.GameRoot,
@@ -1587,12 +1610,13 @@ public sealed class VersionsViewModel : ViewModelBase
                                 baseVersion,
                                 VersionRepository.VersionJarPath(_stack.GameRoot, instanceId),
                                 _stack.BuildInstallOptions(),
-                                new Progress<InstallProgress>(ReportInstallProgress));
+                                progress,
+                                ct);
                     }
 
                     var report = await _stack.Installer.InstallInstanceAsync(
                         _stack.GameRoot, instanceId, baseVersion, loaderProfile,
-                        _stack.BuildInstallOptions(), new Progress<InstallProgress>(ReportInstallProgress));
+                        _stack.BuildInstallOptions(), progress, ct);
 
                     if (!report.Success)
                     {
@@ -1622,21 +1646,52 @@ public sealed class VersionsViewModel : ViewModelBase
                 InstallStatus = $"已安装实例 {instanceId}。";
             }
 
+            // 对话框已关闭并开始新会话时，旧任务的结果作废。
+            if (session != _installSession)
+            {
+                return;
+            }
+
             InstallProgress = 1;
             CloseDialogs();
             RefreshInstances(_stack.Config.Settings.SelectedInstanceId);
             NotifyChanged();
             StatusText = InstallStatus;
         }
+        catch (OperationCanceledException)
+        {
+            if (session == _installSession)
+            {
+                InstallStatus = "已取消安装。";
+                StatusText = InstallStatus;
+            }
+        }
         catch (Exception ex)
         {
-            _stack.Log.Error("安装新游戏失败", ex);
-            InstallStatus = "安装失败：" + ex.Message;
+            if (session == _installSession)
+            {
+                _stack.Log.Error("安装新游戏失败", ex);
+                InstallStatus = "安装失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsInstalling = false;
-            ClearInstallFiles();
+            // 取消时 _installCts 仍指向当前任务，等任务真正退出再复位界面；
+            // 提前复位会让 AsyncRelayCommand 仍处于执行中，重新打开对话框后安装按钮点不动。
+            if (ReferenceEquals(_installCts, cts))
+            {
+                _installCts = null;
+                IsInstalling = false;
+                ClearInstallFiles();
+
+                if (cts.IsCancellationRequested)
+                {
+                    InstallStatus = "已取消安装。";
+                    StatusText = InstallStatus;
+                }
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -2543,6 +2598,22 @@ public sealed class VersionsViewModel : ViewModelBase
             phase.Reset();
             phase.IsVisible = false;
         }
+    }
+
+    private void CancelInstallAndClose()
+    {
+        var cts = _installCts;
+        if (cts is not null && IsInstalling)
+        {
+            // 作废当前会话，旧任务的进度与结果不再回写界面；
+            // IsInstalling 留给任务退出后的 finally 复位，避免命令仍在执行时按钮状态错乱。
+            _installSession++;
+            cts.Cancel();
+            InstallStatus = "正在取消安装…";
+            StatusText = InstallStatus;
+        }
+
+        CloseDialogs();
     }
 
     private void CloseDialogs()
