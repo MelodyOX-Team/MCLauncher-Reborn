@@ -1465,7 +1465,7 @@ public sealed class HomeViewModel : ViewModelBase
             _stack.Log.Info($"游戏进程已退出：{exitCode}");
 
             // 强制显示版本类型时生成的临时客户端副本到此不再需要，避免长期占用空间。
-            VersionTypePatchService.CleanupTransientCopies(_stack.Config.ConfigDirectory, _stack.Log);
+            VersionTypePatchService.CleanupTransientCopies(_stack.Config.ConfigDirectory, version.Id, _stack.Log);
 
             // 读崩溃报告再拼整段日志很慢，别放 UI 线程。
             var crash = await Task.Run(() => AnalyzeCrash(exitCode, instanceDirectory, launchedAt));

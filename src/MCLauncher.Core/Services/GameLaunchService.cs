@@ -150,12 +150,14 @@ public sealed class GameLaunchService
             }
         }
 
+        var librariesDirectory = GameInstaller.LibrariesDirectory(request.GameRoot);
         var versionTypePatch = VersionTypePatchService.TryPrepare(
             clientJarPath,
+            version,
+            librariesDirectory,
             request.VersionId,
             request.Options.VersionType,
             request.ConfigDirectory,
-            version.MainClass,
             request.Options.ForceVersionTypeDisplay,
             _log);
 
@@ -172,7 +174,7 @@ public sealed class GameLaunchService
             WorkingDirectory = ResolveWorkingDirectory(request),
             AssetsRoot = assetsRoot,
             NativesDirectory = VersionRepository.NativesDirectory(request.GameRoot, request.VersionId),
-            LibrariesDirectory = GameInstaller.LibrariesDirectory(request.GameRoot),
+            LibrariesDirectory = librariesDirectory,
             ClientJarPath = versionTypePatch.ReplacementClientJar ?? clientJarPath,
             AssetsIndexName = indexInfo?.Id,
             LogConfigPath = logConfigPath,
@@ -180,6 +182,7 @@ public sealed class GameLaunchService
             AuthlibServer = request.Account.AuthServer,
             AuthlibPrefetchedMetadata = authlibPrefetched,
             VersionTypePatchDirectory = versionTypePatch.ClasspathDirectory,
+            LibraryReplacements = versionTypePatch.LibraryReplacements,
         };
 
         if (request.Isolated)

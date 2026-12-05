@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using MCLauncher.Core.Models;
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Tests.Support;
 
@@ -17,15 +18,26 @@ public sealed class VersionTypePatchServiceTests
 
     private const string FabricMainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient";
 
+    private const string NeoForgeMainClass = "net.neoforged.fml.startup.Client";
+
     private static string CreateJar(
         TempDirectory temp,
         string versionJson = VersionJson,
         bool includeVersionJson = true,
         bool includeTitleScreen = true,
         bool titleScreenHasVersionType = false,
-        bool includeSignature = false)
+        bool includeSignature = false,
+        bool includeMainClass = false,
+        string? path = null,
+        string? manifest = null,
+        bool includeMcpVersionClass = false)
     {
-        var path = temp.File("client.jar");
+        path ??= temp.File("client.jar");
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
 
         using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
 
@@ -44,6 +56,27 @@ public sealed class VersionTypePatchServiceTests
                 ? Encoding.UTF8.GetBytes("\u0000versionType\u0000getVersionType")
                 : Encoding.UTF8.GetBytes("\u0000menu.modded\u0000");
             stream.Write(bytes);
+        }
+
+        if (includeMainClass)
+        {
+            var entry = archive.CreateEntry("net/minecraft/client/main/Main.class");
+            using var stream = entry.Open();
+            stream.Write(Encoding.UTF8.GetBytes("\u0000main\u0000"));
+        }
+
+        if (includeMcpVersionClass)
+        {
+            var entry = archive.CreateEntry("net/minecraftforge/versions/mcp/MCPVersion.class");
+            using var stream = entry.Open();
+            stream.Write(Encoding.UTF8.GetBytes("\u0000mcp\u0000"));
+        }
+
+        if (manifest is not null)
+        {
+            var entry = archive.CreateEntry("META-INF/MANIFEST.MF");
+            using var stream = entry.Open();
+            stream.Write(Encoding.UTF8.GetBytes(manifest));
         }
 
         if (includeSignature)
@@ -71,15 +104,33 @@ public sealed class VersionTypePatchServiceTests
         string? brand = "忘却的旋律",
         string mainClass = VanillaMainClass,
         bool forceForLoader = false,
-        string? configDirectory = null) =>
-        VersionTypePatchService.TryPrepare(
+        string? configDirectory = null,
+        List<Library>? libraries = null,
+        string? neoForgeVersion = null)
+    {
+        var version = new GameVersionJson { MainClass = mainClass, Libraries = libraries };
+        if (neoForgeVersion is not null)
+        {
+            version.Arguments = new ArgumentsBlock
+            {
+                Game = new List<ArgumentEntry>
+                {
+                    new() { Values = { "--fml.neoForgeVersion", neoForgeVersion } },
+                    new() { Values = { "--fml.mcVersion", "26.3" } },
+                },
+            };
+        }
+
+        return VersionTypePatchService.TryPrepare(
             jar,
+            version,
+            temp.File("libs"),
             "26.3",
             brand,
             configDirectory ?? temp.File("cfg"),
-            mainClass,
             forceForLoader,
             new TestLog());
+    }
 
     [Fact]
     public void 新版客户端会生成带品牌的版本文件()
@@ -247,6 +298,125 @@ public sealed class VersionTypePatchServiceTests
     }
 
     [Fact]
+    public void 加载器自带游戏jar时同时替换游戏jar与MCP清单()
+    {
+        using var temp = new TempDirectory();
+        var clientJar = CreateJar(temp);
+        var gameJar = CreateJar(
+            temp,
+            includeMainClass: true,
+            path: temp.File(Path.Combine(
+                "libs", "net", "minecraftforge", "forge", "26.3-66.1.9",
+                "forge-26.3-66.1.9-client.jar")));
+        var universalJar = CreateJar(
+            temp,
+            includeVersionJson: false,
+            includeTitleScreen: false,
+            includeSignature: true,
+            includeMcpVersionClass: true,
+            manifest: """
+            Manifest-Version: 1.0
+            Automatic-Module-Name: net.minecraftforge.forge
+
+            Name: net/minecraftforge/versions/mcp/
+            Specification-Title: Minecraft
+            Specification-Version: 26.3
+            Implementation-Version: 20260918.230105
+
+            """,
+            path: temp.File(Path.Combine(
+                "libs", "net", "minecraftforge", "forge", "26.3-66.1.9",
+                "forge-26.3-66.1.9-universal.jar")));
+
+        var libraries = new List<Library>
+        {
+            new() { Name = "net.minecraftforge:forge:26.3-66.1.9:client" },
+            new() { Name = "net.minecraftforge:forge:26.3-66.1.9:universal" },
+        };
+
+        var result = Prepare(
+            clientJar, temp,
+            mainClass: "net.minecraftforge.bootstrap.ForgeBootstrap",
+            forceForLoader: true,
+            libraries: libraries);
+
+        Assert.Null(result.ClasspathDirectory);
+        Assert.Null(result.ReplacementClientJar);
+        Assert.NotNull(result.LibraryReplacements);
+        Assert.Equal(2, result.LibraryReplacements!.Count);
+
+        var gameReplacement = Assert.Single(
+            result.LibraryReplacements!,
+            item => string.Equals(item.OriginalPath, gameJar, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(gameJar, gameReplacement.ReplacementPath, StringComparer.OrdinalIgnoreCase);
+
+        using (var archive = ZipFile.OpenRead(gameReplacement.ReplacementPath))
+        using (var reader = new StreamReader(archive.GetEntry("version.json")!.Open(), Encoding.UTF8))
+        {
+            Assert.Contains("26.3 忘却的旋律", reader.ReadToEnd(), StringComparison.Ordinal);
+        }
+
+        var mcpReplacement = Assert.Single(
+            result.LibraryReplacements!,
+            item => string.Equals(item.OriginalPath, universalJar, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(universalJar, mcpReplacement.ReplacementPath, StringComparer.OrdinalIgnoreCase);
+
+        using (var archive = ZipFile.OpenRead(mcpReplacement.ReplacementPath))
+        {
+            using var reader = new StreamReader(archive.GetEntry("META-INF/MANIFEST.MF")!.Open(), Encoding.UTF8);
+            Assert.Contains("Specification-Version: 26.3 忘却的旋律", reader.ReadToEnd(), StringComparison.Ordinal);
+            Assert.DoesNotContain(archive.Entries, item => item.FullName.EndsWith(".SF", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(archive.Entries, item => item.FullName.EndsWith(".RSA", StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 原 universal jar 必须保持原样
+        using (var archive = ZipFile.OpenRead(universalJar))
+        {
+            using var reader = new StreamReader(archive.GetEntry("META-INF/MANIFEST.MF")!.Open(), Encoding.UTF8);
+            Assert.DoesNotContain("忘却的旋律", reader.ReadToEnd(), StringComparison.Ordinal);
+            Assert.Contains(archive.Entries, item => item.FullName.EndsWith(".SF", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void NeoForge原地修改补丁游戏jar并可在关闭强制后恢复()
+    {
+        using var temp = new TempDirectory();
+        var clientJar = CreateJar(temp);
+        var gameJar = CreateJar(
+            temp,
+            includeMainClass: true,
+            path: temp.File(Path.Combine(
+                "libs", "net", "neoforged", "minecraft-client-patched", "26.3.0.119",
+                "minecraft-client-patched-26.3.0.119.jar")));
+
+        var patched = Prepare(
+            clientJar, temp, mainClass: NeoForgeMainClass, forceForLoader: true,
+            neoForgeVersion: "26.3.0.119");
+
+        Assert.Null(patched.ClasspathDirectory);
+        Assert.Null(patched.ReplacementClientJar);
+        Assert.Null(patched.LibraryReplacements);
+
+        using (var archive = ZipFile.OpenRead(gameJar))
+        using (var reader = new StreamReader(archive.GetEntry("version.json")!.Open(), Encoding.UTF8))
+        {
+            Assert.Contains("26.3 忘却的旋律", reader.ReadToEnd(), StringComparison.Ordinal);
+        }
+
+        var restored = Prepare(
+            clientJar, temp, mainClass: NeoForgeMainClass, forceForLoader: false,
+            neoForgeVersion: "26.3.0.119");
+
+        Assert.Null(restored.ClasspathDirectory);
+        using (var archive = ZipFile.OpenRead(gameJar))
+        using (var reader = new StreamReader(archive.GetEntry("version.json")!.Open(), Encoding.UTF8))
+        {
+            Assert.DoesNotContain("忘却的旋律", reader.ReadToEnd(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void 临时副本会移除签名文件()
     {
         using var temp = new TempDirectory();
@@ -314,10 +484,11 @@ public sealed class VersionTypePatchServiceTests
 
         var result = Prepare(jar, temp, mainClass: FabricMainClass, forceForLoader: true, configDirectory: config);
         Assert.NotNull(result.ReplacementClientJar);
+        var instanceDirectory = Path.GetDirectoryName(Path.GetDirectoryName(result.ReplacementClientJar!))!;
 
-        VersionTypePatchService.CleanupTransientCopies(config);
+        VersionTypePatchService.CleanupTransientCopies(config, "26.3");
 
-        Assert.False(Directory.Exists(Path.Combine(config, "version-type-patch", "client-jars")));
+        Assert.False(Directory.Exists(instanceDirectory));
         Assert.False(File.Exists(result.ReplacementClientJar));
     }
 }

@@ -54,6 +54,41 @@ public sealed class DownloadSourceResolverTests
     }
 
     [Fact]
+    public void NeoForge安装器镜像去掉仓库前缀()
+    {
+        var resolver = Create();
+        var result = resolver.Resolve(
+            "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.119/"
+            + "neoforge-26.3.0.119-installer.jar",
+            DownloadUrlKind.ModLoaderInstaller);
+
+        Assert.Contains(
+            "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/26.3.0.119/"
+            + "neoforge-26.3.0.119-installer.jar",
+            result.Select(c => c.Url));
+        Assert.DoesNotContain(
+            result,
+            c => c.Url.Contains("/maven/releases/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Quilt库只保留官方候选()
+    {
+        var resolver = Create();
+        const string url =
+            "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/0.27.0/"
+            + "quilt-loader-0.27.0.jar";
+
+        var result = resolver.Resolve(url, DownloadUrlKind.ModLoaderLibrary);
+
+        // BMCLAPI 不代理 Quilt 的 repository/release 仓库，拼接的 /maven、/libraries 必然 404
+        Assert.Single(result);
+        Assert.Equal("官方", result[0].SourceName);
+        Assert.Equal(url, result[0].Url);
+        Assert.DoesNotContain(result, c => c.Url.Contains("bmclapi", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void 客户端jar在已知版本号时给出镜像的versions短路径()
     {
         var resolver = Create();
@@ -157,12 +192,12 @@ public sealed class DownloadSourceResolverTests
             "https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader",
             fabric.Select(c => c.Url));
 
+        // BMCLAPI 的 Quilt 列表长期停在 0.23.0，映射镜像会装到不支持 Java 25 的旧加载器
         var quilt = resolver.Resolve(
             "https://meta.quiltmc.org/v3/versions/loader",
             DownloadUrlKind.ModLoaderMetadata);
-        Assert.Contains(
-            "https://bmclapi2.bangbang93.com/quilt-meta/v3/versions/loader",
-            quilt.Select(c => c.Url));
+        Assert.Single(quilt);
+        Assert.Equal("官方", quilt[0].SourceName);
 
         var promos = resolver.Resolve(
             "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",

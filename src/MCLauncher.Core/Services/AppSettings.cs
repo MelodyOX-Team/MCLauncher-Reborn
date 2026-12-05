@@ -90,6 +90,10 @@ public sealed class AppSettings
     // 游戏主菜单左下角显示的版本类型（启动器品牌），实例设置可单独覆盖
     public string VersionType { get; set; } = LaunchArgumentBuilder.BrandVersionType;
 
+    // 旧默认品牌已迁移的标记，避免用户之后手填旧默认值时被再次改写
+    [JsonPropertyName("VersionTypeMigrated")]
+    public bool VersionTypeMigrated { get; set; }
+
     public bool DefaultIsolation { get; set; } = true;
 
     public bool SkipIntegrityCheck { get; set; }

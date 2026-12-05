@@ -135,6 +135,24 @@ public sealed class HttpDownloader : IDisposable
         return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
+    // 只确认地址可达：用 HEAD 不下载正文，避免镜像稍慢时把探测拖到超时。
+    public async Task<bool> ProbeAsync(string url, CancellationToken ct = default)
+    {
+        try
+        {
+            using var gate = await EnterHostAsync(url, ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            return false;
+        }
+    }
+
     public Task<string> PostFormAsync(
         IReadOnlyDictionary<string, string> form,
         string url,
@@ -479,18 +497,31 @@ public sealed class HttpDownloader : IDisposable
         var partPath = targetPath + ".part";
         PathUtil.EnsureParentDirectory(targetPath);
 
-        // 上次可能已经完整下载或下了一部分：完整且校验通过就直接复用；
-        // 其余情况交给单连接流程续传，不能无脑删掉重下。
+        // 上次可能已经完整下载或下了一部分：完整且校验通过就直接复用。
+        // 但 .part 是预分配过的，进程被强杀会留下「长度正确、内容有空洞」的文件，
+        // 只有存在哈希时校验才能证明内容完整；Size-only 只比长度，无法识别预分配的空洞内容。
         if (File.Exists(partPath))
         {
-            if (new FileInfo(partPath).Length == total.Value && checker.Check(partPath))
+            var hasHash = !string.IsNullOrWhiteSpace(checker.Sha1)
+                          || !string.IsNullOrWhiteSpace(checker.Sha256);
+            var lengthMatches = new FileInfo(partPath).Length == total.Value;
+
+            if (hasHash && lengthMatches && checker.Check(partPath))
             {
                 File.Move(partPath, targetPath, overwrite: true);
                 progress?.Report(new DownloadProgress(total.Value, total.Value));
                 return true;
             }
 
-            return false;
+            if (checker.HasConstraint && !lengthMatches)
+            {
+                // 有约束但长度不足，交给单连接流程续传，不能无脑删掉重下。
+                return false;
+            }
+
+            // 无法验证的完整长度 .part 不可复用：Size-only/ExistenceOnly 无法识别预分配空洞，
+            // 哈希存在但校验失败也不能从末尾续传，一律删掉重新分片下载。
+            TryDelete(partPath);
         }
 
         try

@@ -46,6 +46,19 @@ public sealed class ConfigService
         Settings.AuthServers ??= new List<AuthServerEntry>();
         Settings.InstanceOverrides ??= new Dictionary<string, InstanceConfig>();
         Settings.GameFolders.RemoveAll(string.IsNullOrWhiteSpace);
+
+        // 旧版默认品牌是「忘却的旋律」，升级后换成带 Launched by 的新默认；
+        // 只有仍是旧默认值时才迁移，用户自定义过的保持原样。
+        // 迁移只做一次：已迁移过的配置即使再填回旧默认也不改写。
+        if (!Settings.VersionTypeMigrated)
+        {
+            if (string.Equals(Settings.VersionType, "忘却的旋律", StringComparison.Ordinal))
+            {
+                Settings.VersionType = LaunchArgumentBuilder.BrandVersionType;
+            }
+
+            Settings.VersionTypeMigrated = true;
+        }
     }
 
     public bool Save()

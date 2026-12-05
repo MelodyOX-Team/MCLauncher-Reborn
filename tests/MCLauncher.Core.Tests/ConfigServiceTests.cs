@@ -1,5 +1,6 @@
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Tests.Support;
+using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
@@ -94,5 +95,31 @@ public class ConfigServiceTests
         {
             Cleanup(root);
         }
+    }
+
+    [Fact]
+    public void 旧默认版本类型只迁移一次之后手填旧默认保持不变()
+    {
+        using var temp = new TempDirectory();
+        var configDir = Path.Combine(temp.Path, "config");
+        Directory.CreateDirectory(configDir);
+
+        // 模拟旧配置：没有 VersionTypeMigrated 字段，版本类型仍是旧默认值
+        JsonUtil.SerializeToFile(
+            Path.Combine(configDir, "settings.json"),
+            new { VersionType = "忘却的旋律" });
+
+        var first = CreateService(temp.Path, out _);
+        Assert.Equal(LaunchArgumentBuilder.BrandVersionType, first.Settings.VersionType);
+        Assert.True(first.Settings.VersionTypeMigrated);
+        first.Save();
+
+        // 迁移完成后用户主动填回旧默认值，再次加载不应被改写
+        first.Settings.VersionType = "忘却的旋律";
+        first.Save();
+
+        var second = CreateService(temp.Path, out _);
+        Assert.Equal("忘却的旋律", second.Settings.VersionType);
+        Assert.True(second.Settings.VersionTypeMigrated);
     }
 }

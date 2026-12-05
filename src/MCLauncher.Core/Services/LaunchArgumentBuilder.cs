@@ -88,6 +88,9 @@ public sealed class LaunchCommand
         value.Contains(' ') ? "\"" + value + "\"" : value;
 }
 
+// 把 classpath 里的原库路径换成启动器生成的补丁副本，原文件保持不动。
+public readonly record struct LibraryReplacement(string OriginalPath, string ReplacementPath);
+
 public sealed class LaunchContext
 {
     public required GameVersionJson Version { get; init; }
@@ -128,13 +131,16 @@ public sealed class LaunchContext
 
     // 新版主菜单不再读 versionType，改为在 classpath 最前面放一份改过 name 的 version.json
     public string? VersionTypePatchDirectory { get; init; }
+
+    // Forge/NeoForge 新版从补丁客户端 jar 读取版本信息，需要把对应 classpath 条目换成临时副本
+    public IReadOnlyList<LibraryReplacement>? LibraryReplacements { get; init; }
 }
 
 // classpath 库在前、客户端 jar 在后，加载器才能覆盖原版的同名类
 public sealed class LaunchArgumentBuilder
 {
     // 主菜单左下角的版本类型，用作启动器品牌（PCL / HMCL 同类做法）
-    public const string BrandVersionType = "忘却的旋律";
+    public const string BrandVersionType = "Launched by 忘却的旋律";
 
     private readonly ILogger _log;
 
@@ -332,7 +338,20 @@ public sealed class LaunchArgumentBuilder
                 continue;
             }
 
-            entries.Add(LibraryPath(context.LibrariesDirectory, artifactPath));
+            var path = LibraryPath(context.LibrariesDirectory, artifactPath);
+            if (context.LibraryReplacements is { Count: > 0 } replacements)
+            {
+                foreach (var replacement in replacements)
+                {
+                    if (string.Equals(path, replacement.OriginalPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        path = replacement.ReplacementPath;
+                        break;
+                    }
+                }
+            }
+
+            entries.Add(path);
         }
 
         entries.Add(context.ClientJarPath);

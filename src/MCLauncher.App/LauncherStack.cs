@@ -160,7 +160,9 @@ public sealed class LauncherStack : IDisposable
         var javaRoot = Path.Combine(config.ConfigDirectory, "java");
         var java = new JavaService(log, javaRoot);
         var zuluJava = new ZuluJavaService(downloader, batch, java, log, javaRoot);
-        var forgeInstaller = new ForgeInstallerService(downloader, resolver, installer, java, log, zuluJava);
+        var forgeInstaller = new ForgeInstallerService(
+            downloader, resolver, installer, java, log, zuluJava,
+            () => config.Settings.EffectiveDownloadThreads);
         var argumentBuilder = new LaunchArgumentBuilder(log);
         var launcher = new GameLauncher(log);
         var authlibAuth = new AuthlibAuthService(downloader, log);
@@ -797,18 +799,48 @@ public sealed class LauncherStack : IDisposable
         DownloadSourceResolver resolver,
         Core.Abstractions.ILogger log)
     {
+        // 只做 HEAD 探测，不去下载 280KB 的版本清单，
+        // 否则镜像稍慢就会把探测拖到超时、误判成不可用并锁死官方源。
+        var probeUrl = resolver.MirrorBase + "/mc/game/version_manifest_v2.json";
+
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var candidates = new[]
+            var anyTimedOut = false;
+            for (var attempt = 1; attempt <= 2; attempt++)
             {
-                new DownloadCandidate(
-                    resolver.MirrorBase + "/mc/game/version_manifest_v2.json", "BMCLAPI"),
-            };
+                // 每次尝试单独计时：共享 CTS 会让第一次超时把第二次一起取消掉。
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
 
-            await downloader.GetStringAsync(candidates, cts.Token).ConfigureAwait(false);
-            resolver.SetMirrorReachable(true);
-            log.Info("镜像源探测成功，自动模式优先使用镜像");
+                try
+                {
+                    if (await downloader.ProbeAsync(probeUrl, cts.Token).ConfigureAwait(false))
+                    {
+                        resolver.SetMirrorReachable(true);
+                        log.Info("镜像源探测成功，自动模式优先使用镜像");
+                        return;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // 单次超时只记录，继续下一次尝试；任一次超时都要保留，最终日志以它为准。
+                    anyTimedOut = true;
+                }
+
+                if (attempt == 1)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                }
+            }
+
+            resolver.SetMirrorReachable(false);
+            if (anyTimedOut)
+            {
+                log.Warn("镜像源探测超时，自动模式改用官方源");
+            }
+            else
+            {
+                log.Warn("镜像源探测失败，自动模式改用官方源");
+            }
         }
         catch (Exception ex)
         {

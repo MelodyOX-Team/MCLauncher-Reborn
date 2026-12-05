@@ -142,6 +142,28 @@ public sealed class DownloadSourceResolver
         }
 
         var path = uri.AbsolutePath;
+
+        // NeoForge 的 maven 地址带 /releases 或 /snapshots 仓库前缀，
+        // BMCLAPI 的 /maven 只代理仓库根，映射前要把这一层去掉。
+        if (uri.Host.Equals("maven.neoforged.net", StringComparison.OrdinalIgnoreCase))
+        {
+            if (path.StartsWith("/releases/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = path["/releases".Length..];
+            }
+            else if (path.StartsWith("/snapshots/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = path["/snapshots".Length..];
+            }
+        }
+
+        // Quilt 的库在 maven.quiltmc.org/repository/release/...，BMCLAPI 的 /maven 与 /libraries
+        // 都不代理这个仓库，拼出来必然 404，只保留官方地址。
+        var skipMavenMirrors =
+            kind is DownloadUrlKind.Library or DownloadUrlKind.ModLoaderLibrary or DownloadUrlKind.ModLoaderInstaller
+            && (uri.Host.Equals("maven.quiltmc.org", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("/repository/", StringComparison.OrdinalIgnoreCase));
+
         var bases = EnumerateMirrorBases();
 
         for (var index = 0; index < bases.Count; index++)
@@ -158,6 +180,11 @@ public sealed class DownloadSourceResolver
                 case DownloadUrlKind.Library:
                 case DownloadUrlKind.ModLoaderLibrary:
                 case DownloadUrlKind.ModLoaderInstaller:
+                    if (skipMavenMirrors)
+                    {
+                        break;
+                    }
+
                     AddMirror(mirrors, baseUrl + "/maven" + path, name + "(Maven)");
 
                     // 只有主镜像提供 /libraries 别名。
@@ -259,13 +286,9 @@ public sealed class DownloadSourceResolver
 
             if (host.Equals("meta.quiltmc.org", StringComparison.OrdinalIgnoreCase))
             {
-                // BMCLAPI 只镜像 Quilt 的版本列表，profile/json 还得回官方。
-                if (path.Equals("/v3/versions/loader", StringComparison.OrdinalIgnoreCase)
-                    || path.Equals("/v3/versions/game", StringComparison.OrdinalIgnoreCase))
-                {
-                    AddMirror(mirrors, baseUrl + "/quilt-meta" + path, name + "(Quilt Meta)");
-                }
-
+                // BMCLAPI 的 Quilt 列表从 2023 年起未更新（加载器停在 0.23.0、
+                // 游戏列表没有 26.x），会让人装到读不了新版 class 文件的旧加载器，
+                // 因此 Quilt 元数据只走官方。
                 continue;
             }
 

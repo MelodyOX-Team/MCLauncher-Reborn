@@ -22,6 +22,7 @@ public sealed class ForgeInstallerService
     private readonly GameInstaller _installer;
     private readonly JavaService _javaService;
     private readonly ZuluJavaService? _zuluJava;
+    private readonly Func<int>? _maxConnections;
     private readonly ILogger _log;
 
     public ForgeInstallerService(
@@ -30,13 +31,15 @@ public sealed class ForgeInstallerService
         GameInstaller installer,
         JavaService javaService,
         ILogger log,
-        ZuluJavaService? zuluJava = null)
+        ZuluJavaService? zuluJava = null,
+        Func<int>? maxConnections = null)
     {
         _downloader = downloader;
         _resolver = resolver;
         _installer = installer;
         _javaService = javaService;
         _zuluJava = zuluJava;
+        _maxConnections = maxConnections;
         _log = log;
     }
 
@@ -74,6 +77,8 @@ public sealed class ForgeInstallerService
             .Select(group => group.First())
             .ToList();
 
+        // 只有一个文件时把全部连接交给分片下载，避免安装器用单连接慢慢拖
+        var connections = Math.Max(1, _maxConnections?.Invoke() ?? 1);
         var batch = new DownloadBatch(_downloader, _log);
         var result = await batch
             .RunAsync(
@@ -87,7 +92,7 @@ public sealed class ForgeInstallerService
                         Checker = FileChecker.ExistenceOnly,
                     },
                 },
-                1,
+                connections,
                 null,
                 ct)
             .ConfigureAwait(false);
