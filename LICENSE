@@ -1,0 +1,47 @@
+Copyright (c) 2026 MelodyOX. All rights reserved.
+
+MCLauncher Reborn
+
+本仓库中的源代码、文档及相关创作内容（以下统称“本项目”）的版权归 MelodyOX 所有。
+All source code, documentation and related creative content in this repository
+(collectively, "this project") are copyrighted by MelodyOX.
+
+未经版权所有者事先书面许可，任何人不得：
+Without prior written permission from the copyright holder, no person may:
+
+1. 复制、转载、镜像或分发本项目的全部或部分源代码；
+   copy, reproduce, mirror or distribute all or any part of the source code of this project;
+2. 修改、翻译、反向工程或基于本项目创作衍生作品；
+   modify, translate, reverse engineer or create derivative works based on this project;
+3. 将本项目的全部或部分用于商业用途；
+   use all or any part of this project for commercial purposes;
+4. 移除或修改本文件及源代码中的版权声明。
+   remove or alter the copyright notices in this file or in the source code.
+
+允许的行为 / Permitted:
+- 在 GitHub 上浏览、克隆本仓库，用于阅读和评估；
+  view and clone this repository on GitHub for reading and evaluation;
+- 在遵守 GitHub 服务条款的前提下使用 GitHub 的 Fork 功能创建副本，
+  但不得将副本用于分发或商业用途。
+  create copies using GitHub's Fork feature in compliance with GitHub's Terms of
+  Service, provided such copies are not used for distribution or commercial purposes.
+
+第三方内容 / Third-party content:
+- 本项目在运行时下载或调用的 Terracotta、authlib-injector、SakuraFrp 等第三方组件，
+  分别遵循其各自的许可证；
+  third-party components such as Terracotta, authlib-injector and SakuraFrp that
+  this project downloads or invokes at runtime are governed by their respective licenses;
+- 项目中的第三方商标、图标、背景图等素材，版权归各自权利人所有。
+  third-party trademarks, icons, background images and other assets remain the
+  property of their respective owners.
+
+免责声明 / Disclaimer:
+本项目按“现状”提供，不附带任何明示或暗示的担保，包括但不限于适销性、
+特定用途适用性和不侵权的担保。因使用或无法使用本项目造成的任何直接或
+间接损失，版权所有者不承担责任。
+
+THIS PROJECT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY DIRECT OR INDIRECT DAMAGES ARISING FROM
+THE USE OR INABILITY TO USE THIS PROJECT.
