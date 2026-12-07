@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -1325,11 +1326,54 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 ? null
                 : SelectedGameVersion;
 
+            // 中文关键词先经 MC百科换成英文名，再检索资源站；否则资源站按中文检索不到结果。
+            var query = SearchText?.Trim() ?? string.Empty;
+            McmodSearchItem? mcmodMatch = null;
+            var mcmodLinks = McmodProjectLinks.Empty;
+            var mcmodMatched = false;
+
+            if (_kind is ResourceKind.Mod or ResourceKind.Modpack && McmodService.ContainsChinese(query))
+            {
+                StatusText = "正在通过 MC百科匹配中文名…";
+                var mcmodMatches = await _stack.Mcmod.SearchAsync(query, cts.Token).ConfigureAwait(true);
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var expectedKind = _kind == ResourceKind.Modpack ? "modpack" : "class";
+                mcmodMatch = mcmodMatches.FirstOrDefault(item =>
+                    string.Equals(item.Kind, expectedKind, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(item.EnglishName));
+
+                if (mcmodMatch is null)
+                {
+                    Results.Clear();
+                    StatusText = mcmodMatches.Count == 0
+                        ? "MC百科没有找到匹配的项目，请换个关键词。"
+                        : "MC百科匹配到的项目没有英文名，无法在资源站检索。";
+                    return;
+                }
+
+                // 抓一次项目页拿到 CurseForge / Modrinth slug，避免同名项目被一起改名。
+                StatusText = "正在匹配 MC百科项目链接…";
+                mcmodLinks = await _stack.Mcmod
+                    .GetProjectLinksAsync(mcmodMatch, cts.Token)
+                    .ConfigureAwait(true);
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                query = mcmodMatch.EnglishName;
+                mcmodMatched = true;
+            }
+
             if (source == ResourceSource.Modrinth)
             {
                 var page = await _stack.Modrinth.SearchAsync(
                     _kind,
-                    SearchText,
+                    query,
                     gameVersion,
                     SelectedSort?.ModrinthIndex ?? "relevance",
                     _loaderName,
@@ -1346,16 +1390,23 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 _totalCount = page.TotalCount;
                 _totalPages = page.TotalPages;
 
+                var mcmodTitleApplied = false;
                 foreach (var project in page.Projects)
                 {
                     var row = DownloadProjectRow.FromModrinth(project);
+                    if (!mcmodTitleApplied)
+                    {
+                        mcmodTitleApplied = ApplyMcmodTitle(
+                            row, project.Name, project.Slug, ResourceSource.Modrinth, mcmodMatch, mcmodLinks);
+                    }
+
                     Results.Add(row);
                     _ = LoadIconAsync(row, cts.Token);
                 }
 
                 StatusText = page.Projects.Count == 0
                     ? "没有找到结果，换个关键词或把游戏版本切到「全部」试试。"
-                    : $"共 {_totalCount} 个结果。";
+                    : $"共 {_totalCount} 个结果。" + (mcmodMatched ? $"（MC百科匹配：{query}）" : string.Empty);
             }
             else
             {
@@ -1372,7 +1423,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
                 var page = await _stack.CurseForge.SearchAsync(
                     _kind,
-                    SearchText,
+                    query,
                     gameVersion,
                     SelectedSort?.CurseForgeSort ?? CurseForgeSort.Popularity,
                     categoryIds,
@@ -1389,16 +1440,23 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 _totalCount = page.TotalCount;
                 _totalPages = page.TotalPages;
 
+                var mcmodTitleApplied = false;
                 foreach (var project in page.Projects)
                 {
                     var row = DownloadProjectRow.FromCurseForge(project);
+                    if (!mcmodTitleApplied)
+                    {
+                        mcmodTitleApplied = ApplyMcmodTitle(
+                            row, project.Name, project.Slug, ResourceSource.CurseForge, mcmodMatch, mcmodLinks);
+                    }
+
                     Results.Add(row);
                     _ = LoadIconAsync(row, cts.Token);
                 }
 
                 StatusText = page.Projects.Count == 0
                     ? "没有找到结果，换个关键词或把游戏版本切到「全部」试试。"
-                    : $"共 {_totalCount} 个结果。";
+                    : $"共 {_totalCount} 个结果。" + (mcmodMatched ? $"（MC百科匹配：{query}）" : string.Empty);
             }
         }
         catch (OperationCanceledException)
@@ -1422,6 +1480,86 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanPage));
             _previousPageCommand.RaiseCanExecuteChanged();
             _nextPageCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    // 同名项目很多，只按 MC百科给出的 slug 精确匹配；拿不到链接时只认第一个完全同名项目。
+    private static bool ApplyMcmodTitle(
+        DownloadProjectRow row,
+        string projectName,
+        string projectSlug,
+        ResourceSource source,
+        McmodSearchItem? match,
+        McmodProjectLinks links)
+    {
+        if (match is null)
+        {
+            return false;
+        }
+
+        if (links.HasAnySlug)
+        {
+            var expectedSlug = source == ResourceSource.Modrinth
+                ? links.ModrinthSlug
+                : links.CurseForgeSlug;
+
+            if (!string.IsNullOrWhiteSpace(expectedSlug)
+                && string.Equals(projectSlug, expectedSlug, StringComparison.OrdinalIgnoreCase))
+            {
+                row.Name = match.Title;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (NamesEqual(projectName, match.EnglishName))
+        {
+            row.Name = match.Title;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool NamesEqual(string left, string right) =>
+        string.Equals(NormalizeName(left), NormalizeName(right), StringComparison.Ordinal);
+
+    private static string NormalizeName(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                builder.Append(char.ToLowerInvariant(ch));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    // 详情页只在用户主动打开时补一次中文名，优先复用搜索结果缓存。
+    private async Task LocalizeDetailNameAsync(ResourceProjectSummary project, CancellationToken ct)
+    {
+        try
+        {
+            if (!_stack.Mcmod.TryGetCached(project.Name, out var items))
+            {
+                items = await _stack.Mcmod.SearchAsync(project.Name, ct).ConfigureAwait(true);
+            }
+
+            var match = items.FirstOrDefault(item =>
+                item.EnglishName.Length > 0 && NamesEqual(project.Name, item.EnglishName));
+
+            // 用户可能已经切到别的项目，标题被改过就不要再覆盖。
+            if (match is not null && !ct.IsCancellationRequested && DetailName == project.Name)
+            {
+                DetailName = match.Title;
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
         }
     }
 
@@ -1579,6 +1717,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 return;
             }
 
+            _ = LocalizeDetailNameAsync(project, cts.Token);
             await LoadProjectAsync(project, pushHistory: false, cts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)

@@ -110,8 +110,13 @@ public sealed class DownloadSortOption
 public sealed class DownloadProjectRow : ViewModelBase
 {
     private ImageSource? _icon;
+    private string _name = string.Empty;
 
-    public required string Name { get; init; }
+    public required string Name
+    {
+        get => _name;
+        set => SetProperty(ref _name, value);
+    }
 
     public required string Summary { get; init; }
 

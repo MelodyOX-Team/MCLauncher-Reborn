@@ -806,7 +806,9 @@ public sealed class ConnectViewModel : ViewModelBase
 
     public bool TcShowError => _tcPhase == TerracottaPhase.Exception;
 
-    public bool TcShowDifficulty => !string.IsNullOrWhiteSpace(_tcDifficulty);
+    // 陶瓦在 guest-starting 阶段会返回 UNKNOWN，此时没有对应文案，
+    // 只按原始值判断会留下一个空白提示框。
+    public bool TcShowDifficulty => !string.IsNullOrWhiteSpace(TcDifficultyText);
 
     public bool TcDifficultyWarning => _tcDifficulty is "MEDIUM" or "TOUGH";
 

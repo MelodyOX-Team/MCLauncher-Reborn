@@ -108,6 +108,8 @@ public sealed class LauncherStack : IDisposable
 
     public required ModrinthService Modrinth { get; init; }
 
+    public required McmodService Mcmod { get; init; }
+
     public required ResourceDownloadService ResourceDownloads { get; init; }
 
     public required ResourceUpdateService ResourceUpdates { get; init; }
@@ -175,6 +177,7 @@ public sealed class LauncherStack : IDisposable
         var curseForge = new CurseForgeService(
             downloader, resolver, config.ResolveCurseForgeApiKey(), log);
         var modrinth = new ModrinthService(downloader, resolver, log);
+        var mcmod = new McmodService(log);
         var instances = new InstanceService(repository, config, manifests, log);
         var modLoaders = new ModLoaderService(downloader, resolver, repository, installer, forgeInstaller, log);
         // 单个文件下载时用设置里的线程数，多余连接交给分片并行下载
@@ -215,6 +218,7 @@ public sealed class LauncherStack : IDisposable
             ServerList = new ServerListService(log),
             CurseForge = curseForge,
             Modrinth = modrinth,
+            Mcmod = mcmod,
             ResourceDownloads = resourceDownloads,
             ResourceUpdates = resourceUpdates,
             ResourceDependencies = resourceDependencies,

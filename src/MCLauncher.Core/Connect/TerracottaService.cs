@@ -396,6 +396,11 @@ public sealed class TerracottaService : IDisposable
 
         var epoch = ++_epoch;
 
+        // 每次创建/加入都换一个新的轮询令牌，旧房间的后台刷新会随旧令牌一起取消。
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+        _pollCts = new CancellationTokenSource();
+
         try
         {
             if (!IsBinaryReady())
@@ -424,6 +429,16 @@ public sealed class TerracottaService : IDisposable
             }
 
             Publish(ready);
+
+            // 就绪后成员列表和难度还会继续变化，启动低频刷新直到返回主页或停止房间。
+            if (ready.Phase is TerracottaPhase.HostReady or TerracottaPhase.GuestReady
+                && _localHttp is { } monitorHttp
+                && _pollCts is { } monitorCts)
+            {
+                var mode = ready.Phase == TerracottaPhase.HostReady ? "host" : "join";
+                _ = MonitorReadyAsync(monitorHttp, mode, epoch, monitorCts.Token);
+            }
+
             return ready;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -460,6 +475,133 @@ public sealed class TerracottaService : IDisposable
                 Interlocked.Exchange(ref _busy, 0);
             }
         }
+    }
+
+    // 房间就绪后继续低频轮询：成员列表和网络难度在加入之后才会补齐，
+    // 只读取一次会让界面停留在刚就绪时的快照（通常只有自己）。
+    private async Task MonitorReadyAsync(
+        HttpClient http,
+        string mode,
+        int epoch,
+        CancellationToken ct)
+    {
+        var expectedState = mode == "host" ? "host-ok" : "guest-ok";
+        var consecutiveFailures = 0;
+
+        while (epoch == _epoch)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (epoch != _epoch)
+            {
+                return;
+            }
+
+            try
+            {
+                var body = await GetAsync(http, "/state", ct).ConfigureAwait(false);
+                var parsed = ParseState(body);
+                if (parsed is null)
+                {
+                    continue;
+                }
+
+                consecutiveFailures = 0;
+
+                // 房间已经回到主页：同步界面并结束刷新。
+                if (parsed.State == "waiting")
+                {
+                    Publish(new TerracottaState
+                    {
+                        Phase = TerracottaPhase.Waiting,
+                        BinaryReady = IsBinaryReady(),
+                        Running = true,
+                    });
+                    return;
+                }
+
+                if (parsed.State is "exception" or "fatal" or "failed")
+                {
+                    Publish(new TerracottaState
+                    {
+                        Phase = TerracottaPhase.Exception,
+                        Error = "陶瓦房间已结束，请重试。",
+                        BinaryReady = IsBinaryReady(),
+                        Running = true,
+                    });
+                    return;
+                }
+
+                // 只关心本模式的就绪状态，中间状态保持当前界面继续等。
+                if (parsed.State != expectedState)
+                {
+                    continue;
+                }
+
+                var changed = !string.Equals(parsed.Difficulty, _state.Difficulty, StringComparison.Ordinal)
+                    || !SameProfiles(parsed.Profiles, _state.Profiles)
+                    || (!string.IsNullOrWhiteSpace(parsed.Room) && parsed.Room != _state.Room)
+                    || (mode == "join"
+                        && !string.IsNullOrWhiteSpace(parsed.Url)
+                        && parsed.Url != _state.Url);
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                Publish(_state with
+                {
+                    StateRaw = parsed.State,
+                    Index = parsed.Index,
+                    Difficulty = parsed.Difficulty,
+                    Profiles = parsed.Profiles,
+                    Room = string.IsNullOrWhiteSpace(parsed.Room) ? _state.Room : parsed.Room,
+                    Url = string.IsNullOrWhiteSpace(parsed.Url) ? _state.Url : parsed.Url,
+                    Running = true,
+                });
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException
+                                           or ObjectDisposedException or OperationCanceledException)
+            {
+                if (epoch != _epoch || ++consecutiveFailures >= 5)
+                {
+                    _log.Warn("陶瓦房间状态刷新已停止", ex);
+                    return;
+                }
+            }
+        }
+    }
+
+    private static bool SameProfiles(
+        IReadOnlyList<TerracottaProfile> left,
+        IReadOnlyList<TerracottaProfile> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (left[i] != right[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<HttpClient> EnsureSessionAsync(CancellationToken ct)

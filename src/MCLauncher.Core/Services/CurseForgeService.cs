@@ -568,7 +568,7 @@ public sealed class CurseForgeService
         ModId = dto.ModId,
         DisplayName = dto.DisplayName ?? dto.FileName ?? string.Empty,
         FileName = dto.FileName ?? string.Empty,
-        DownloadUrl = string.IsNullOrWhiteSpace(dto.DownloadUrl) ? null : dto.DownloadUrl,
+        DownloadUrl = ResolveDownloadUrl(dto),
         FileLength = dto.FileLength,
         ReleaseType = dto.ReleaseType,
         FileDate = dto.FileDate,
@@ -585,6 +585,23 @@ public sealed class CurseForgeService
             .FirstOrDefault(hash => hash.Algo == 1)?
             .Value,
     };
+
+    // 作者在 CurseForge 关闭第三方分发时接口不返回 downloadUrl，
+    // 但文件仍在 CDN 上，可以按文件 ID 拼出地址（HMCL 也这样做）。
+    private static string? ResolveDownloadUrl(FileDto dto)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.DownloadUrl))
+        {
+            return dto.DownloadUrl;
+        }
+
+        if (dto.Id <= 0 || string.IsNullOrWhiteSpace(dto.FileName))
+        {
+            return null;
+        }
+
+        return $"https://edge.forgecdn.net/files/{dto.Id / 1000}/{dto.Id % 1000}/{Uri.EscapeDataString(dto.FileName)}";
+    }
 
     private static bool MatchesExtension(ResourceKind kind, string fileName)
     {

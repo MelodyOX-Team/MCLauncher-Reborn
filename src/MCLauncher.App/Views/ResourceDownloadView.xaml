@@ -233,11 +233,28 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBox Grid.Column="0" Height="26" FontSize="12" Padding="6,0"
-                             VerticalContentAlignment="Center"
-                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="按项目名称搜索，支持中英文">
-                    </TextBox>
+                    <Grid Grid.Column="0">
+                        <TextBox Height="26" FontSize="12" Padding="6,0"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="按项目名称搜索，支持中英文">
+                        </TextBox>
+                        <TextBlock Text="支持中英文搜索"
+                                   Margin="9,0,0,0" VerticalAlignment="Center"
+                                   FontSize="12" Foreground="#9AA0A6"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SearchText}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
 
                     <ComboBox Grid.Column="1" Width="104" Height="26" FontSize="12" Margin="8,0,0,0"
                               ItemsSource="{Binding Sources}"
