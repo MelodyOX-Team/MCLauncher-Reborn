@@ -63,8 +63,11 @@ public sealed class FileLogSink : ILogSink, IDisposable
                     Rotate();
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                // 不能写文件（磁盘满/文件被独占/目录被删）时至少留一条 Trace，
+                // 否则表现是"日志突然没有新内容"，没有任何线索。
+                Trace.TraceWarning($"日志写入失败：{ex.Message}");
             }
         }
     }

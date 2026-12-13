@@ -39,22 +39,7 @@ public partial class App : Application
             args.SetObserved();
         };
 
-        if (!TryAcquireSingleInstance())
-        {
-            MessageBox.Show(
-                "启动器已经在运行。为避免两个实例同时改写配置和账号文件，本次启动将退出。",
-                "MCLauncher-Reborn",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            Shutdown();
-            return;
-        }
-
-        _fileSink = new FileLogSink(GetLogDirectory());
-        Log.Default.AttachSink(_fileSink);
         var log = Log.Default;
-
-        AsyncCommandErrors.Handler = exception => log.Error("界面命令执行失败", exception);
 
         SplashWindow? splash = null;
 
@@ -64,12 +49,36 @@ public partial class App : Application
 
         try
         {
+            if (!TryAcquireSingleInstance())
+            {
+                MessageBox.Show(
+                    "启动器已经在运行。为避免两个实例同时改写配置和账号文件，本次启动将退出。",
+                    "MCLauncher-Reborn",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                Shutdown();
+                return;
+            }
+
+            // 拿到互斥体后立刻改为显式退出：后续任何启动失败都不能留下无窗口的残留进程。
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            // 日志目录可能是只读盘 / 无权限（便携版放 Program Files），必须放进统一失败处理。
+            _fileSink = new FileLogSink(GetLogDirectory());
+            Log.Default.AttachSink(_fileSink);
+
+            AsyncCommandErrors.Handler = exception => log.Error("界面命令执行失败", exception);
+
             log.Info("================ MCLauncher-Reborn 启动 ================");
             log.Info($"运行目录：{AppContext.BaseDirectory}");
 
             var store = new JsonConfigStore(GetConfigDirectory(), log);
             var config = new ConfigService(store, log);
             config.Load();
+
+            // 主题要在建窗口之前定下来，否则深色系统会先闪一下浅色
+            ThemeService.Initialize(config.Settings.Theme);
+
             config.EnsureKnownGameFolders(AppContext.BaseDirectory);
             ApplyFirstRunGameWindowSize(config, log);
 
@@ -96,7 +105,9 @@ public partial class App : Application
             LauncherUpdater.CleanupLeftovers(log);
             var updater = new LauncherUpdater(stack.Downloader, log, AppContext.BaseDirectory);
 
-            var setup = new SetupViewModel(stack, needsSetup: !config.Settings.SetupCompleted);
+            // 账号页与初始化向导必须共用同一个实例，否则会重复订阅 stack.Changed。
+            var accounts = new AccountsViewModel(stack);
+            var setup = new SetupViewModel(stack, needsSetup: !config.Settings.SetupCompleted, accounts);
             config.Save();
 
             var account = stack.Accounts.Selected;
@@ -104,7 +115,7 @@ public partial class App : Application
 
             _ = PrefetchManifestAsync(stack, log);
 
-            var pageFactory = new PageFactory(stack);
+            var pageFactory = new PageFactory(stack, accounts);
             var homePage = pageFactory.Create(PageFactory.HomePageId);
             var crashOverlay = new CrashOverlayViewModel(stack);
 
@@ -197,14 +208,31 @@ public partial class App : Application
             ApplyStartupContent(shellViewModel, noticeTask.Result, updateTask.Result, log);
 
             // 启动阶段只用预取结果，没拿到就保持默认底图，别让主窗口先默认后换图。
+            var prefetchedBackground = backgroundTask.Result;
             BackgroundPicker.Apply(
                 window,
                 config.Settings,
                 AppContext.BaseDirectory,
                 stack.Downloader,
                 log,
-                backgroundTask.Result,
+                prefetchedBackground,
                 allowNetworkLoad: false);
+
+            // 预取失败/超时 / 用户跳过时启动阶段不会联网，窗口显示后再允许一次，
+            // 否则弱网用户整个会话都停在默认底图。
+            if (prefetchedBackground is null
+                && config.Settings.BackgroundMode == BackgroundMode.Network
+                && !string.IsNullOrWhiteSpace(config.Settings.BackgroundUrl))
+            {
+                window.Loaded += (_, _) => BackgroundPicker.Apply(
+                    window,
+                    config.Settings,
+                    AppContext.BaseDirectory,
+                    stack.Downloader,
+                    log,
+                    preloadedNetworkImage: null,
+                    allowNetworkLoad: true);
+            }
 
             // Width/Height 绑定受 DataContext 赋值时序影响，这里直接赋值并钳到最小尺寸。
             window.Width = Math.Max(shellViewModel.InitialWidth, window.MinWidth);
@@ -224,6 +252,9 @@ public partial class App : Application
         catch (Exception ex)
         {
             log.Error("启动失败", ex);
+
+            // 日志目录不可写时（本次失败的常见原因）文件日志也是空的，至少往 %TEMP% 留一份。
+            WriteEmergencyLog(ex);
 
             // 关闭启动页会再次触发 Closing→Cancel；这里绝不能让它的异常挡住 Shutdown。
             try
@@ -256,6 +287,21 @@ public partial class App : Application
             catch (ObjectDisposedException)
             {
             }
+        }
+    }
+
+    private static void WriteEmergencyLog(Exception ex)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), "MCLauncher-Reborn-startup-error.log");
+            File.AppendAllText(
+                path,
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 启动失败：{ex}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+            // 应急日志本身失败（临时目录不可用等）不能再抛，否则会盖掉真正的启动错误。
         }
     }
 
@@ -309,7 +355,19 @@ public partial class App : Application
             System.Security.Cryptography.SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes(GetConfigDirectory())))[..16];
 
-        var mutex = new Mutex(initiallyOwned: true, $"Local\\MCLauncher-Reborn-{key}", out var createdNew);
+        Mutex mutex;
+        bool createdNew;
+        try
+        {
+            // Global：多用户 / 远程桌面会话也不能同时写同一份配置与账号文件。
+            mutex = new Mutex(initiallyOwned: true, $"Global\\MCLauncher-Reborn-{key}", out createdNew);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // 没有跨会话权限时退回当前会话内互斥，至少挡住同一用户的重复启动。
+            mutex = new Mutex(initiallyOwned: true, $"Local\\MCLauncher-Reborn-{key}", out createdNew);
+        }
+
         if (!createdNew)
         {
             mutex.Dispose();

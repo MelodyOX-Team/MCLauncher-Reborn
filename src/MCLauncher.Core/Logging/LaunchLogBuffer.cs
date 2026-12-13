@@ -38,14 +38,15 @@ public sealed class LaunchLogBuffer
             {
                 _lines.Dequeue();
             }
-        }
 
-        try
-        {
-            LineAdded?.Invoke(line);
-        }
-        catch
-        {
+            // 在同一把锁内派发，避免与 Clear 交错成"清空后又冒出一行"。
+            try
+            {
+                LineAdded?.Invoke(line);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -55,14 +56,14 @@ public sealed class LaunchLogBuffer
         {
             _lines.Clear();
             Generation++;
-        }
 
-        try
-        {
-            Cleared?.Invoke();
-        }
-        catch
-        {
+            try
+            {
+                Cleared?.Invoke();
+            }
+            catch
+            {
+            }
         }
     }
 

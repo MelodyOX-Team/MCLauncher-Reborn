@@ -138,7 +138,25 @@ public static class CrashAnalyzer
     {
         try
         {
-            return File.ReadAllText(path);
+            using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+
+            // 模组刷屏可能写出几百 MB 的报告，只保留前 MaxLogChars 个字符。
+            var buffer = new char[MaxLogChars];
+            var total = 0;
+
+            int read;
+            while (total < buffer.Length
+                   && (read = reader.Read(buffer, total, buffer.Length - total)) > 0)
+            {
+                total += read;
+            }
+
+            return new string(buffer, 0, total);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

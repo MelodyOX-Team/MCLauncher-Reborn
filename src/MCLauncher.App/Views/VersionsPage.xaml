@@ -9,7 +9,7 @@
     <UserControl.Resources>
 
         <Style x:Key="FolderItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -20,11 +20,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#BBD9F2"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -33,21 +33,21 @@
         </Style>
 
         <Style x:Key="InstanceItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd" Background="Transparent"
-                                BorderBrush="#F0F0F0" BorderThickness="0,0,0,1">
+                                BorderBrush="{DynamicResource SubtleSurfaceBrush}" BorderThickness="0,0,0,1">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F5F9FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -56,7 +56,7 @@
         </Style>
 
         <Style x:Key="AddFolderButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -68,7 +68,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -80,22 +80,22 @@
             <Setter Property="Margin" Value="4"/>
             <Setter Property="Height" Value="84"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" CornerRadius="6" Padding="8"
-                                Background="#FAFBFC" BorderBrush="#E2E6EC" BorderThickness="1">
+                                Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#2F6FB6"/>
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#2F6FB6"/>
-                                <Setter TargetName="Bd" Property="Background" Value="#EAF3FB"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </DataTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.55"/>
@@ -111,7 +111,7 @@
             <Setter Property="Height" Value="26"/>
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Foreground" Value="#5A5A5A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -121,7 +121,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EEF3F9"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -131,17 +131,17 @@
 
         <Style x:Key="DangerIconActionButton" TargetType="Button"
                BasedOn="{StaticResource IconActionButton}">
-            <Setter Property="Foreground" Value="#C0392B"/>
+            <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
         </Style>
 
         <Style x:Key="ModpackOptionButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="#FAFBFC" BorderBrush="#E2E6EC" BorderThickness="1"
+                        <Border x:Name="Bd" Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                                 CornerRadius="5" Padding="14,10">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -150,17 +150,17 @@
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter Grid.Column="0" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="1" Text="&#xE76C;" FontFamily="Segoe MDL2 Assets"
-                                           FontSize="12" Foreground="#6A6A6A" VerticalAlignment="Center"
+                                           FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"
                                            Margin="10,0,2,0"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#2F6FB6"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -185,8 +185,8 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="White" CornerRadius="6"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="0" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="8,8,8,10">
                         <Button Style="{StaticResource SkinButton}" Content="安装新游戏"
@@ -208,13 +208,13 @@
                             Margin="8,0,8,2" Command="{Binding AddFolderCommand}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="15"
-                                       Foreground="#2F6FB6" VerticalAlignment="Center"/>
+                                       Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                             <TextBlock Text="添加游戏文件夹" FontSize="13" Margin="10,0,0,0"
                                        VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <TextBlock DockPanel.Dock="Top" Text="游戏目录" FontSize="12" Foreground="#6A6A6A"
+                    <TextBlock DockPanel.Dock="Top" Text="游戏目录" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                Margin="12,12,0,4"/>
 
                     <ListBox ItemsSource="{Binding Folders}"
@@ -233,19 +233,19 @@
                                     </Grid.ColumnDefinitions>
 
                                     <TextBlock Grid.Column="0" Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets"
-                                               FontSize="15" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                                               FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
 
                                     <StackPanel Grid.Column="1" Margin="9,0,4,0">
                                         <TextBlock Text="{Binding Name}" FontSize="13"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#6A6A6A"
+                                        <TextBlock Text="{Binding Path}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                                    Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
 
                                     <Button Grid.Column="2" Content="✕"
                                             ToolTip="从列表移除这个目录"
                                             Width="24" Height="24" FontSize="11"
-                                            Foreground="#6A6A6A" Background="Transparent" BorderThickness="0"
+                                            Foreground="{DynamicResource TextTertiaryBrush}" Background="Transparent" BorderThickness="0"
                                             Cursor="Hand"
                                             Visibility="{Binding CanRemove, Converter={StaticResource BoolToVis}}"
                                             Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -257,8 +257,8 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Column="2" Background="White" CornerRadius="6"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="2" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <Grid DockPanel.Dock="Top" Margin="10,10,10,6">
                         <Grid.ColumnDefinitions>
@@ -279,12 +279,12 @@
                                  ToolTip="按实例名 / 游戏版本 / 加载器搜索"/>
 
                         <TextBlock Grid.Column="2" VerticalAlignment="Center"
-                                   FontSize="12" Foreground="#6A6A6A"
+                                   FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                    Text="{Binding Instances.Count, StringFormat=共 {0} 个实例}"/>
                     </Grid>
 
-                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="#F7F7F7"
-                            BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0">
+                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -293,7 +293,7 @@
                             </Grid.ColumnDefinitions>
 
                             <TextBlock Grid.Column="0" Text="{Binding StatusText}"
-                                       FontSize="12" Foreground="#5A5A5A"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
                                        ToolTip="{Binding StatusText}"/>
@@ -332,13 +332,13 @@
                                                  VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <Ellipse.Style>
                                                 <Style TargetType="Ellipse">
-                                                    <Setter Property="Stroke" Value="#8A8A8A"/>
+                                                    <Setter Property="Stroke" Value="{DynamicResource TextTertiaryBrush}"/>
                                                     <Setter Property="StrokeThickness" Value="1.2"/>
                                                     <Setter Property="Fill" Value="Transparent"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                            <Setter Property="Fill" Value="#4C9A55"/>
-                                                            <Setter Property="Stroke" Value="#4C9A55"/>
+                                                            <Setter Property="Fill" Value="{DynamicResource SuccessTextBrush}"/>
+                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessTextBrush}"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -353,7 +353,7 @@
                                             <TextBlock Text="{Binding Display}" FontSize="14"
                                                        TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding Subtitle}" FontSize="11"
-                                                       Foreground="#5A5A5A" Margin="0,3,0,0"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
 
@@ -402,10 +402,10 @@
 
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Visibility="{Binding ShowEmptyHint, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="这个目录里还没有实例" FontSize="14" Foreground="#5A5A5A"
+                            <TextBlock Text="这个目录里还没有实例" FontSize="14" Foreground="{DynamicResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center"/>
                             <TextBlock Text="点左下角「安装新游戏」开始，或添加其它游戏文件夹。"
-                                       FontSize="12" Foreground="#6A6A6A" Margin="0,6,0,0"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,6,0,0"
                                        HorizontalAlignment="Center"/>
                         </StackPanel>
                     </Grid>
@@ -419,9 +419,9 @@
             <!-- 内容可滚动、按钮固定底部，窗口再小也能点到安装 -->
             <Grid Margin="24">
 
-                <Border Width="640" Background="White" CornerRadius="8" Padding="18,16"
+                <Border Width="640" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                        BorderBrush="#D8D8D8" BorderThickness="1"
+                        BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                         MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}"
                         MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Grid}}"
                         Visibility="{Binding IsInstallDialogOpen, Converter={StaticResource BoolToVis}}">
@@ -438,7 +438,7 @@
                                 <TextBlock Text="原版、加载器与实例名可以一次配好；同一时间只能选一个加载器。"
                                            Margin="0,4,0,0" Style="{StaticResource BodyText}"/>
                                 <TextBlock Text="本启动器仅作为下载与安装工具，与 Mojang Studios、Microsoft 无隶属、授权或认可关系；不包含、不存储、不分发游戏本体、资源文件或任何官方版权内容。安装时仅从官方或第三方公开镜像获取文件，相关版权归各自权利人所有。请通过官方渠道购买正版并遵守最终用户许可协议；第三方镜像的内容与可用性由提供方负责，使用风险由使用者自行承担。"
-                                           Margin="0,4,0,0" FontSize="11" Foreground="#6A6A6A"
+                                           Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                            TextWrapping="Wrap"/>
 
                                 <Grid Margin="0,12,0,0">
@@ -446,7 +446,7 @@
                                         <ColumnDefinition Width="86"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="实例名称" FontSize="13" Foreground="#5A5A5A"
+                                    <TextBlock Text="实例名称" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" Height="30" FontSize="13" Padding="6,0"
                                              VerticalContentAlignment="Center"
@@ -462,30 +462,30 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Minecraft" FontSize="13" Foreground="#5A5A5A"
+                                    <TextBlock Grid.Column="0" Text="Minecraft" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" Width="220" Height="28" FontSize="13"
                                               ItemsSource="{Binding MinecraftVersions}"
                                               SelectedItem="{Binding SelectedMinecraftVersion, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="2" Content="正式版" FontSize="12"
-                                              Foreground="#1A1A1A" Margin="12,0,2,0"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="12,0,2,0"
                                               VerticalAlignment="Center"
                                               IsChecked="{Binding IncludeReleases, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="3" Content="快照版" FontSize="12"
-                                              Foreground="#1A1A1A" Margin="2,0,2,0"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="2,0,2,0"
                                               VerticalAlignment="Center"
                                               IsChecked="{Binding IncludeSnapshots, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="4" Content="愚人节版" FontSize="12"
-                                              Foreground="#1A1A1A" Margin="2,0,2,0"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="2,0,2,0"
                                               VerticalAlignment="Center"
                                               IsChecked="{Binding IncludeAprilFools, Mode=TwoWay}"/>
                                     <CheckBox Grid.Column="5" Content="远古版" FontSize="12"
-                                              Foreground="#1A1A1A" Margin="2,0,0,0"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="2,0,0,0"
                                               VerticalAlignment="Center"
                                               IsChecked="{Binding IncludeOldVersions, Mode=TwoWay}"/>
                                 </Grid>
 
-                                <TextBlock Text="模组加载器（可选）" FontSize="12" Foreground="#6A6A6A"
+                                <TextBlock Text="模组加载器（可选）" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                            Margin="0,12,0,2"/>
 
                                 <ItemsControl ItemsSource="{Binding LoaderCards}">
@@ -502,7 +502,7 @@
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
                                                                HorizontalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding Status}" FontSize="11" Foreground="#5A5A5A"
+                                                    <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                                                Margin="0,5,0,0" HorizontalAlignment="Center"
                                                                TextWrapping="Wrap" TextAlignment="Center"
                                                                MaxWidth="130"/>
@@ -519,14 +519,14 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="加载器版本" FontSize="13" Foreground="#5A5A5A"
+                                    <TextBlock Text="加载器版本" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" Width="220" Height="28" FontSize="13"
                                               ItemsSource="{Binding LoaderVersions}"
                                               SelectedItem="{Binding SelectedLoaderVersion, Mode=TwoWay}"
                                               DisplayMemberPath="Display"/>
                                     <TextBlock Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center"
-                                               FontSize="11" Foreground="#6A6A6A"
+                                               FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                                Text="同一时间只能选一个，点其它卡片会直接切换"/>
                                 </Grid>
                             </StackPanel>
@@ -534,13 +534,13 @@
 
                         <StackPanel Grid.Row="1">
                             <TextBlock Text="{Binding InstallStatus}" Margin="0,12,0,0"
-                                       FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap" MinHeight="16"/>
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MinHeight="16"/>
 
                             <ItemsControl ItemsSource="{Binding InstallFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
 
-                            <TextBlock Text="{Binding InstallSpeedText}" FontSize="11" Foreground="#6A6A6A"
+                            <TextBlock Text="{Binding InstallSpeedText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                        Margin="0,4,0,0" HorizontalAlignment="Right"
                                        Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVis}}"/>
 
@@ -560,9 +560,9 @@
                     </Grid>
                 </Border>
 
-                <Border Width="520" Background="White" CornerRadius="8" Padding="18,16"
+                <Border Width="520" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                        BorderBrush="#D8D8D8" BorderThickness="1"
+                        BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                         MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Grid}}"
                         Visibility="{Binding IsModpackPickerOpen, Converter={StaticResource BoolToVis}}">
                     <Grid>
@@ -582,7 +582,7 @@
                                     <StackPanel>
                                         <TextBlock Text="导入本地整合包文件" FontSize="13.5" FontWeight="SemiBold"/>
                                         <TextBlock Text="选择本地的 .zip / .mrpack 整合包并安装" FontSize="11.5"
-                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
+                                                   Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
 
@@ -592,7 +592,7 @@
                                     <StackPanel>
                                         <TextBlock Text="从互联网下载整合包" FontSize="13.5" FontWeight="SemiBold"/>
                                         <TextBlock Text="需要提供整合包的下载链接" FontSize="11.5"
-                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
+                                                   Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
 
@@ -603,7 +603,7 @@
                                         <TextBlock Text="从 CurseForge / Modrinth 下载整合包" FontSize="13.5"
                                                    FontWeight="SemiBold"/>
                                         <TextBlock Text="可直接在跳转到的页面安装整合包" FontSize="11.5"
-                                                   Foreground="#6A6A6A" Margin="0,3,0,0"/>
+                                                   Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
@@ -617,9 +617,9 @@
                     </Grid>
                 </Border>
 
-                <Border Width="500" Background="White" CornerRadius="8" Padding="18,16"
+                <Border Width="500" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                        BorderBrush="#D8D8D8" BorderThickness="1"
+                        BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                         MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Grid}}"
                         Visibility="{Binding IsModpackUrlDialogOpen, Converter={StaticResource BoolToVis}}">
                     <Grid>
@@ -634,7 +634,7 @@
                                 <TextBlock Text="粘贴整合包的下载链接（.zip / .mrpack），下载完成后自动进入安装确认。"
                                            Margin="0,4,0,0" Style="{StaticResource BodyText}" TextWrapping="Wrap"/>
 
-                                <TextBlock Text="下载链接" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                                <TextBlock Text="下载链接" Margin="0,14,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <TextBox Height="30" FontSize="13" Padding="6,0" VerticalContentAlignment="Center"
                                          AutomationProperties.AutomationId="ModpackUrlBox"
                                          Text="{Binding ModpackUrl, UpdateSourceTrigger=PropertyChanged}"
@@ -645,7 +645,7 @@
 
                         <StackPanel Grid.Row="1">
                             <TextBlock Text="{Binding ModpackUrlStatus}" Margin="0,10,0,0"
-                                       FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap" MinHeight="16"/>
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MinHeight="16"/>
                             <ItemsControl ItemsSource="{Binding ModpackFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsModpackDownloading, Converter={StaticResource BoolToVis}}"/>
@@ -667,9 +667,9 @@
                     </Grid>
                 </Border>
 
-                <Border Width="560" Background="White" CornerRadius="8" Padding="18,16"
+                <Border Width="560" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                        BorderBrush="#D8D8D8" BorderThickness="1"
+                        BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                         MaxHeight="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Grid}}"
                         Visibility="{Binding IsModpackDialogOpen, Converter={StaticResource BoolToVis}}">
                     <Grid>
@@ -686,10 +686,10 @@
                                 <TextBlock Text="{Binding ModpackDetail}" Margin="0,4,0,0"
                                            Style="{StaticResource BodyText}" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding ModpackNote}" Margin="0,6,0,0"
-                                           FontSize="12" Foreground="#B26A00" TextWrapping="Wrap"
+                                           FontSize="12" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap"
                                            Visibility="{Binding HasModpackNote, Converter={StaticResource BoolToVis}}"/>
 
-                                <TextBlock Text="实例名称" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                                <TextBlock Text="实例名称" Margin="0,14,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <TextBox Height="30" FontSize="13" Padding="6,0" VerticalContentAlignment="Center"
                                          Text="{Binding ModpackInstanceName, UpdateSourceTrigger=PropertyChanged}"
                                          IsReadOnly="{Binding IsModpackInstanceNameReadOnly}"/>
@@ -699,7 +699,7 @@
                                     <ItemsControl ItemsSource="{Binding ParallelPhases}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Background="#F7F8FA" CornerRadius="5" Padding="10,8"
+                                                <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="5" Padding="10,8"
                                                         Margin="0,0,0,6"
                                                         Visibility="{Binding IsVisible, Converter={StaticResource BoolToVis}}">
                                                     <StackPanel>
@@ -709,17 +709,17 @@
                                                                 <ColumnDefinition Width="*"/>
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock Text="{Binding Title}" FontSize="12.5"
-                                                                       FontWeight="SemiBold" Foreground="#2A2A2A"/>
+                                                                       FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                             <TextBlock Grid.Column="1" Text="{Binding StatusText}"
                                                                        HorizontalAlignment="Right" FontSize="10.5"
-                                                                       Foreground="#6A6A6A" Margin="10,0,0,0"
+                                                                       Foreground="{DynamicResource TextTertiaryBrush}" Margin="10,0,0,0"
                                                                        TextTrimming="CharacterEllipsis"/>
                                                         </Grid>
                                                         <ProgressBar Height="5" Margin="0,6,0,0"
                                                                      Minimum="0" Maximum="1"
                                                                      Value="{Binding Progress, Mode=OneWay}"/>
                                                         <TextBlock Text="{Binding SpeedText}" FontSize="11"
-                                                                   Foreground="#3A6EA5" Margin="0,3,0,0"
+                                                                   Foreground="{DynamicResource AccentTextBrush}" Margin="0,3,0,0"
                                                                    Visibility="{Binding HasSpeed, Converter={StaticResource BoolToVis}}"/>
                                                         <ItemsControl ItemsSource="{Binding Files}" Margin="0,4,0,0"
                                                                       ItemTemplate="{StaticResource DownloadFileRowTemplate}"
@@ -735,16 +735,16 @@
 
                         <StackPanel Grid.Row="1">
                             <TextBlock Text="{Binding ModpackStatus}" Margin="0,10,0,0"
-                                       FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap" MinHeight="16"/>
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" MinHeight="16"/>
                             <StackPanel Margin="0,8,0,0"
                                         Visibility="{Binding HasModpackFailures, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="下载失败的资源" FontSize="11.5" Foreground="#A15C00"/>
+                                <TextBlock Text="处理失败的资源" FontSize="11.5" Foreground="{DynamicResource WarningTextBrush}"/>
                                 <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled" Margin="0,3,0,0">
                                     <ItemsControl ItemsSource="{Binding ModpackFailures}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <TextBlock Text="{Binding}" FontSize="11.5" Foreground="#A15C00"
+                                                <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource WarningTextBrush}"
                                                            TextWrapping="Wrap" Margin="0,1,0,0"/>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -754,7 +754,7 @@
                             <ItemsControl ItemsSource="{Binding ModpackFiles}" Margin="0,4,0,0"
                                           ItemTemplate="{StaticResource DownloadFileRowTemplate}"
                                           Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
-                            <TextBlock Text="总进度" Margin="0,8,0,3" FontSize="11" Foreground="#6A6A6A"
+                            <TextBlock Text="总进度" Margin="0,8,0,3" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                        Visibility="{Binding IsModpackInstalling, Converter={StaticResource BoolToVis}}"/>
                             <ProgressBar Height="6" Margin="0,0,0,0" Minimum="0" Maximum="1"
                                          Value="{Binding ModpackProgress, Mode=OneWay}"

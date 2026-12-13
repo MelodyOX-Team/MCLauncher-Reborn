@@ -340,21 +340,30 @@ public sealed class GameInstaller
             }
 
             var request = BuildLibraryRequest(gameDirectory, library, out var classifier);
-            if (request is null)
+            if (request is not null)
             {
-                continue;
+                requests.Add(request);
             }
 
-            requests.Add(request);
-
+            // 解压计划不能依赖"这次是否需要下载"：旧格式版本的 natives 没有下载元数据，
+            // jar 已在本地时 BuildLibraryRequest 会返回 null，但 DLL 仍可能缺失，必须照常解压。
             if (options.ExtractNatives && library.IsNativeLibrary && classifier is not null)
             {
-                nativesPlans.Add(new NativePlan
+                var jarPath = request?.TargetPath;
+                if (jarPath is null && ResolveArtifactPath(library, classifier) is { } relativePath)
                 {
-                    Library = library,
-                    Classifier = classifier,
-                    JarPath = request.TargetPath,
-                });
+                    jarPath = LibraryFilePath(gameDirectory, relativePath);
+                }
+
+                if (jarPath is not null)
+                {
+                    nativesPlans.Add(new NativePlan
+                    {
+                        Library = library,
+                        Classifier = classifier,
+                        JarPath = jarPath,
+                    });
+                }
             }
         }
 
@@ -386,11 +395,21 @@ public sealed class GameInstaller
             };
         }
 
+        var nativeFailures = new List<string>();
         if (options.ExtractNatives && nativesPlans.Count > 0)
         {
             Report(progress, "解压 natives", 0, nativesPlans.Count, 0, 0, null);
-            ExtractNatives(gameDirectory, versionId, nativesPlans);
-            Report(progress, "解压 natives", nativesPlans.Count, nativesPlans.Count, 0, 0, null);
+            nativeFailures = ExtractNatives(gameDirectory, versionId, nativesPlans);
+            Report(progress, "解压 natives", nativesPlans.Count - nativeFailures.Count, nativesPlans.Count, 0, 0, null);
+
+            if (nativeFailures.Count > 0)
+            {
+                // natives 失败不代表整个版本不可用：上层会据此删实例、回滚加载器或阻断启动，
+                // 这里只记录明细并按完成返回，交给调用方提示用户重试校验。
+                _log.Error(
+                    $"版本 {versionId} 有 {nativeFailures.Count} 个库的 natives 解压失败，游戏可能缺少 DLL："
+                    + string.Join("；", nativeFailures));
+            }
         }
 
         if (indexInfo is not null && options.DownloadAssets)
@@ -412,9 +431,25 @@ public sealed class GameInstaller
         CleanupManagedDirectory(gameDirectory);
 
         Report(progress, "完成", downloaded, downloaded, totalBytes, totalBytes, null);
+
         _log.Info($"版本 {versionId} 安装完成：新下载 {downloaded} 个文件，已存在 {skipped} 个");
 
-        return InstallReport.Ok(downloaded, skipped, totalBytes);
+        if (nativeFailures.Count == 0)
+        {
+            return InstallReport.Ok(downloaded, skipped, totalBytes);
+        }
+
+        return new InstallReport
+        {
+            Success = true,
+            Downloaded = downloaded,
+            Skipped = skipped,
+            Failed = nativeFailures.Count,
+            TotalBytes = totalBytes,
+            Failures = nativeFailures
+                .Select(name => new DownloadFailure(name, name, "natives 解压失败"))
+                .ToArray(),
+        };
     }
 
     public async Task<InstallReport> VerifyAsync(
@@ -616,6 +651,12 @@ public sealed class GameInstaller
         };
     }
 
+    private static string? ResolveArtifactPath(Library library, string? classifier)
+    {
+        var info = library.GetDownloadInfo(classifier);
+        return string.IsNullOrWhiteSpace(info?.Path) ? library.ArtifactPath(classifier) : info!.Path!;
+    }
+
     private DownloadRequest? BuildLibraryRequest(string gameDirectory, Library library, out string? classifier)
     {
         classifier = library.IsNativeLibrary ? library.ResolveNativeClassifier() : null;
@@ -627,9 +668,7 @@ public sealed class GameInstaller
         }
 
         var info = library.GetDownloadInfo(classifier);
-        var artifactPath = string.IsNullOrWhiteSpace(info?.Path)
-            ? library.ArtifactPath(classifier)
-            : info!.Path!;
+        var artifactPath = ResolveArtifactPath(library, classifier);
 
         if (artifactPath is null)
         {
@@ -656,13 +695,35 @@ public sealed class GameInstaller
         }
 
         var kind = IsModLoaderLibrary(library) ? DownloadUrlKind.ModLoaderLibrary : DownloadUrlKind.Library;
+        var targetPath = LibraryFilePath(gameDirectory, artifactPath);
+
+        // NeoForge 26.3 的补丁游戏 jar 不在 classpath 里，只能被 VersionTypePatchService 原地改写
+        // version.json；改写后哈希与元数据必然不符。这类 jar 旁边会留一份原始 version.json 备份，
+        // 见到备份就降级为"存在即可"，否则每次启动都会重下、更新检查永远报本体不完整。
+        // 备份只能说明「曾被改写」，目标文件还得非空，避免把下载中断留下的空文件当成已就绪。
+        var patchedLocally = false;
+        if (File.Exists(targetPath + PatchedJarSidecarSuffix) && File.Exists(targetPath))
+        {
+            try
+            {
+                patchedLocally = new FileInfo(targetPath).Length > 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                patchedLocally = false;
+            }
+        }
+
+        var checker = patchedLocally
+            ? FileChecker.ExistenceOnly
+            : MakeChecker(info?.Sha1, info?.Size ?? -1, true);
 
         return new DownloadRequest
         {
             Name = artifactPath,
             Candidates = _resolver.Resolve(url, kind),
-            TargetPath = LibraryFilePath(gameDirectory, artifactPath),
-            Checker = MakeChecker(info?.Sha1, info?.Size ?? -1, true),
+            TargetPath = targetPath,
+            Checker = checker,
         };
     }
 
@@ -734,7 +795,7 @@ public sealed class GameInstaller
         return requests;
     }
 
-    private AssetIndexInfo? ResolveAssetIndexInfo(GameVersionJson version)
+    public AssetIndexInfo? ResolveAssetIndexInfo(GameVersionJson version)
     {
         var assetIndex = version.AssetIndex;
         if (assetIndex?.Url is { Length: > 0 })
@@ -798,16 +859,19 @@ public sealed class GameInstaller
         }
     }
 
-    private void ExtractNatives(string gameDirectory, string versionId, IReadOnlyList<NativePlan> plans)
+    // 返回解压失败的库名列表：natives 缺失会让游戏启动时直接崩，不能静默当成安装成功。
+    private List<string> ExtractNatives(string gameDirectory, string versionId, IReadOnlyList<NativePlan> plans)
     {
         var nativesDirectory = VersionRepository.NativesDirectory(gameDirectory, versionId);
         PathUtil.EnsureDirectory(nativesDirectory);
+        var failures = new List<string>();
 
         foreach (var plan in plans)
         {
             if (!File.Exists(plan.JarPath))
             {
                 _log.Warn($"natives 源文件缺失，跳过解压：{plan.JarPath}");
+                failures.Add(plan.Library.Name ?? plan.JarPath);
                 continue;
             }
 
@@ -837,8 +901,11 @@ public sealed class GameInstaller
             catch (Exception ex)
             {
                 _log.Warn($"natives 解压失败：{plan.Library.Name}", ex);
+                failures.Add(plan.Library.Name ?? plan.JarPath);
             }
         }
+
+        return failures;
     }
 
     public int MaterializeLegacyAssets(string gameDirectory, AssetIndexInfo indexInfo, AssetIndex index)
@@ -936,6 +1003,9 @@ public sealed class GameInstaller
             return false;
         }
     }
+
+    // 被本地改写过的 jar 会带这份备份，安装侧与 VersionTypePatchService 共用同一后缀。
+    public const string PatchedJarSidecarSuffix = ".mclauncher-original.json";
 
     private static FileChecker MakeChecker(string? sha1, long size, bool verifyHashes = true) =>
         verifyHashes ? FileChecker.Of(sha1, size) : FileChecker.OfSize(size);

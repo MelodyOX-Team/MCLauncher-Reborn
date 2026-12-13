@@ -6,9 +6,11 @@ using MCLauncher.Core.Utils;
 
 namespace MCLauncher.Core.Tests;
 
-public sealed class InstanceServiceTests
+public sealed class InstanceServiceTests : IDisposable
 {
-    private static InstanceService Create(TempDirectory temp, out VersionRepository repository)
+    private readonly List<HttpDownloader> _downloaders = new();
+
+    private InstanceService Create(TempDirectory temp, out VersionRepository repository)
     {
         var log = new TestLog();
         repository = new VersionRepository(new VersionResolver(log), log);
@@ -19,13 +21,25 @@ public sealed class InstanceServiceTests
             includeBuiltInSecrets: false);
         config.Load();
 
+        // 用例不联网，但 HttpDownloader 持有连接池，必须登记到 Dispose 统一释放。
+        var downloader = new HttpDownloader(log);
+        _downloaders.Add(downloader);
+
         var manifests = new VersionManifestService(
-            new HttpDownloader(log),
+            downloader,
             new DownloadSourceResolver(log),
             log,
             Path.Combine(temp.Path, "cache"));
 
         return new InstanceService(repository, config, manifests, log);
+    }
+
+    public void Dispose()
+    {
+        foreach (var downloader in _downloaders)
+        {
+            downloader.Dispose();
+        }
     }
 
     [Fact]

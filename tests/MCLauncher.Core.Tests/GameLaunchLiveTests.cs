@@ -12,19 +12,15 @@ public sealed class GameLaunchLiveTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(12);
 
-    [Fact]
+    [JavaFact]
     public async Task 真实版本的JVM参数能被java接受且classpath全部存在()
     {
         using var temp = new TempDirectory();
         using var stack = LiveTestStack.Create(Path.Combine(temp.Path, ".cache"));
         using var cts = new CancellationTokenSource(Timeout);
 
-        var java = stack.Java.Detect(ct: cts.Token).FirstOrDefault(j => j.MajorVersion >= 8);
-        if (java is null)
-        {
-            // xunit 2.9.3 无 Assert.Skip，没有 Java 时只能直接返回
-            return;
-        }
+        var java = stack.Java.Detect(ct: cts.Token).FirstOrDefault(j => j.MajorVersion >= 8)
+                   ?? throw new InvalidOperationException("JavaFact 已通过，但实例栈没有探测到可用的 Java");
 
         const string versionId = "1.13.2";
         var version = await stack.FetchVersionAsync(versionId, cts.Token);

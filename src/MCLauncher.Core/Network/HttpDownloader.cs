@@ -35,9 +35,46 @@ public sealed class HttpDownloader : IDisposable
     private readonly object _gateLock = new();
     private bool _disposed;
 
-    // 同一目标文件可能被不同批次同时下载，按规范化路径串行化，避免两个流程同时写坏 .part
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> TargetLocks =
-        new(StringComparer.OrdinalIgnoreCase);
+    // 同一目标文件可能被不同批次同时下载，按规范化路径串行化，避免两个流程同时写坏 .part。
+    // 用引用计数管理：最后一个使用者离开时移除并释放，避免长期运行按历史文件数累积。
+    private static readonly Dictionary<string, TargetLockEntry> TargetLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object TargetLocksGate = new();
+
+    private sealed class TargetLockEntry
+    {
+        public readonly SemaphoreSlim Semaphore = new(1, 1);
+        public int Users;
+    }
+
+    private static TargetLockEntry AcquireTargetLock(string key)
+    {
+        lock (TargetLocksGate)
+        {
+            if (!TargetLocks.TryGetValue(key, out var entry))
+            {
+                entry = new TargetLockEntry();
+                TargetLocks[key] = entry;
+            }
+
+            entry.Users++;
+            return entry;
+        }
+    }
+
+    private static void ReleaseTargetLock(string key, TargetLockEntry entry)
+    {
+        lock (TargetLocksGate)
+        {
+            if (--entry.Users > 0)
+            {
+                return;
+            }
+
+            // Users 归零说明既没有持有者也没有排队者，此时释放信号量不会影响他人。
+            TargetLocks.Remove(key);
+            entry.Semaphore.Dispose();
+        }
+    }
 
     public HttpDownloader(ILogger log, HttpMessageHandler? handler = null)
     {
@@ -142,13 +179,23 @@ public sealed class HttpDownloader : IDisposable
         {
             using var gate = await EnterHostAsync(url, ct).ConfigureAwait(false);
             using var request = new HttpRequestMessage(HttpMethod.Head, url);
+
+            // 与其它请求保持一致：_http.Timeout 是无限，这里必须自己兜响应头超时，否则对端不回包会挂死。
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(HeaderTimeout);
+
             using var response = await _http
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException)
         {
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // 响应头超时按「不可达」处理，保持 ProbeAsync 只返回 bool 的契约。
             return false;
         }
     }
@@ -315,17 +362,25 @@ public sealed class HttpDownloader : IDisposable
         int maxConnections = 1)
     {
         var key = PathUtil.Normalize(targetPath);
-        var gate = TargetLocks.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var entry = AcquireTargetLock(key);
+        var acquired = false;
 
         try
         {
+            await entry.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+            acquired = true;
+
             return await DownloadCoreAsync(candidates, targetPath, checker, progress, ct, maxConnections)
                 .ConfigureAwait(false);
         }
         finally
         {
-            gate.Release();
+            if (acquired)
+            {
+                entry.Semaphore.Release();
+            }
+
+            ReleaseTargetLock(key, entry);
         }
     }
 
@@ -346,6 +401,7 @@ public sealed class HttpDownloader : IDisposable
 
         Exception? lastError = null;
         var attempts = 0;
+        var abort = false;
 
         foreach (var candidate in candidates)
         {
@@ -367,6 +423,13 @@ public sealed class HttpDownloader : IDisposable
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     throw;
+                }
+                catch (TargetFileBusyException ex)
+                {
+                    // 内容已经下好并校验通过，只是搬不进目标文件；换源重下没有意义，直接收工。
+                    lastError = ex;
+                    abort = true;
+                    _log.Warn($"分片已下载完成，但目标文件无法写入：{Path.GetFileName(targetPath)}", ex);
                 }
                 catch (RangeUnsupportedException)
                 {
@@ -396,6 +459,13 @@ public sealed class HttpDownloader : IDisposable
                 {
                     throw;
                 }
+                catch (TargetFileBusyException ex)
+                {
+                    lastError = ex;
+                    abort = true;
+                    _log.Warn($"文件已下载完成，但目标文件无法写入：{Path.GetFileName(targetPath)}", ex);
+                    break;
+                }
                 catch (HttpRequestException ex) when (IsPermanentClientError(ex))
                 {
                     // 4xx 重试没用，换下一个候选源。
@@ -424,6 +494,11 @@ public sealed class HttpDownloader : IDisposable
                         await Task.Delay(TimeSpan.FromMilliseconds(300 * attempt), ct).ConfigureAwait(false);
                     }
                 }
+            }
+
+            if (abort)
+            {
+                break;
             }
         }
 
@@ -508,7 +583,7 @@ public sealed class HttpDownloader : IDisposable
 
             if (hasHash && lengthMatches && checker.Check(partPath))
             {
-                File.Move(partPath, targetPath, overwrite: true);
+                await CommitPartFileAsync(partPath, targetPath).ConfigureAwait(false);
                 progress?.Report(new DownloadProgress(total.Value, total.Value));
                 return true;
             }
@@ -562,9 +637,14 @@ public sealed class HttpDownloader : IDisposable
                 throw new InvalidDataException($"校验不通过：期望 {checker}，实际 {GetLengthText(partPath)}");
             }
 
-            File.Move(partPath, targetPath, overwrite: true);
+            await CommitPartFileAsync(partPath, targetPath).ConfigureAwait(false);
             progress?.Report(new DownloadProgress(total.Value, total.Value));
             return true;
+        }
+        catch (TargetFileBusyException)
+        {
+            // 内容已完整且校验通过，只是目标文件被占用：保留分片，下次直接复用。
+            throw;
         }
         catch
         {
@@ -671,13 +751,14 @@ public sealed class HttpDownloader : IDisposable
             var written = 0L;
             await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
             try
             {
                 while (position <= end)
                 {
                     var want = (int)Math.Min(BufferSize, end - position + 1);
-                    var read = await ReadWithTimeoutAsync(stream, buffer.AsMemory(0, want), ct)
+                    var read = await ReadWithTimeoutAsync(stream, buffer.AsMemory(0, want), readCts, ct)
                         .ConfigureAwait(false);
                     if (read <= 0)
                     {
@@ -739,12 +820,32 @@ public sealed class HttpDownloader : IDisposable
 
         using (response)
         {
-            // 本地分片比远端文件还长（远端换过文件）会吃到 416，清空重下。
+            // 本地分片比远端文件还长（远端换过文件）会吃到 416。
+            // 但分片也可能是上一轮"已经下完、只是没搬进目标文件"的完整文件，先校验再决定丢弃。
             if (existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
             {
-                _log.Warn($"{candidate.SourceName} 拒绝了续传范围（416），已清空本地分片");
+                // ExistenceOnly 的 Check 恒真、Size-only 只比长度，都不能证明分片内容正确：
+                // 预分配过的空洞分片长度同样正确。只有带哈希的校验通过才允许直接落盘。
+                var hasHash = !string.IsNullOrWhiteSpace(checker.Sha1)
+                              || !string.IsNullOrWhiteSpace(checker.Sha256);
+                if (hasHash && checker.Check(partPath))
+                {
+                    _log.Info(
+                        $"{candidate.SourceName} 回 416，但本地分片已通过校验，直接落盘：{Path.GetFileName(targetPath)}");
+                    await CommitPartFileAsync(partPath, targetPath).ConfigureAwait(false);
+                    progress?.Report(new DownloadProgress(
+                        File.Exists(targetPath) ? new FileInfo(targetPath).Length : 0, checker.Size));
+                    return;
+                }
+
+                // 416 是正常的恢复路径：删掉分片后重下即可，不要用 Warn 制造"下载失败"的错觉。
+                _log.Info($"{candidate.SourceName} 拒绝了续传范围（416），将丢弃本地分片重新下载");
                 TryDelete(partPath);
-                throw new HttpRequestException("HTTP 416：断点续传范围无效，已重置本地分片");
+                var cleared = !File.Exists(partPath);
+                throw new HttpRequestException(
+                    cleared
+                        ? "HTTP 416：断点续传范围无效，已重置本地分片"
+                        : "HTTP 416：断点续传范围无效，本地分片删除失败");
             }
 
             // 回 200 说明服务端根本不支持续传，已下载的分片作废，从头下。
@@ -822,8 +923,42 @@ public sealed class HttpDownloader : IDisposable
             throw new InvalidDataException($"校验不通过：期望 {checker}，实际 {actual}");
         }
 
-        File.Move(partPath, targetPath, overwrite: true);
+        await CommitPartFileAsync(partPath, targetPath).ConfigureAwait(false);
         progress?.Report(new DownloadProgress(File.Exists(targetPath) ? new FileInfo(targetPath).Length : 0, checker.Size));
+    }
+
+    // 下载完成后的落盘：目标文件可能被游戏本体或杀毒软件占用。
+    // 这里只重试"移动"本身——把它混进网络重试会导致 416 分支删掉已校验完整的分片、整文件重下。
+    private static async Task CommitPartFileAsync(string partPath, string targetPath)
+    {
+        const int maxAttempts = 4;
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(partPath, targetPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= maxAttempts)
+                {
+                    throw new TargetFileBusyException(
+                        $"下载已完成，但目标文件无法写入（可能被其它程序占用）：{targetPath}", ex);
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt)).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // 落盘阶段的不可重试错误：内容已经下好并通过校验，换源重下没有意义。
+    private sealed class TargetFileBusyException : IOException
+    {
+        public TargetFileBusyException(string message, Exception inner) : base(message, inner)
+        {
+        }
     }
 
     private async Task<long> CopyWithProgressAsync(
@@ -835,6 +970,7 @@ public sealed class HttpDownloader : IDisposable
         CancellationToken ct)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
             var received = alreadyBytes;
@@ -845,7 +981,7 @@ public sealed class HttpDownloader : IDisposable
 
             while (true)
             {
-                var read = await ReadWithTimeoutAsync(source, buffer.AsMemory(0, BufferSize), ct)
+                var read = await ReadWithTimeoutAsync(source, buffer.AsMemory(0, BufferSize), readCts, ct)
                     .ConfigureAwait(false);
                 if (read <= 0)
                 {
@@ -876,9 +1012,10 @@ public sealed class HttpDownloader : IDisposable
     private static async ValueTask<int> ReadWithTimeoutAsync(
         Stream stream,
         Memory<byte> buffer,
+        CancellationTokenSource readCts,
         CancellationToken ct)
     {
-        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // 复用同一个 CTS：每次读之前重置截止时间，避免每个数据块都新建 CTS 与定时器。
         readCts.CancelAfter(ReadTimeout);
 
         try

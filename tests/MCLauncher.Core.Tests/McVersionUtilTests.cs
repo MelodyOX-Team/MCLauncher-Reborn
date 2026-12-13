@@ -45,6 +45,23 @@ public sealed class McVersionUtilTests
     }
 
     [Fact]
+    public void 解析快照年份与周数()
+    {
+        Assert.True(McVersionUtil.TryParseSnapshot("23w14a", out var year, out var week));
+        Assert.Equal((23, 14), (year, week));
+
+        Assert.True(McVersionUtil.TryParseSnapshot("23w03a", out year, out week));
+        Assert.Equal((23, 3), (year, week));
+
+        Assert.True(McVersionUtil.TryParseSnapshot("24w01a", out year, out week));
+        Assert.Equal((24, 1), (year, week));
+
+        Assert.False(McVersionUtil.TryParseSnapshot("1.20.4", out _, out _));
+        Assert.False(McVersionUtil.TryParseSnapshot("23w14", out _, out _));
+        Assert.False(McVersionUtil.TryParseSnapshot(null, out _, out _));
+    }
+
+    [Fact]
     public void 版本号比较()
     {
         Assert.True(McVersionUtil.IsAtMost("1.7.10", 1, 7, 10));

@@ -627,6 +627,13 @@ public sealed class AccountsViewModel : ViewModelBase
             foreach (var account in targets)
             {
                 var result = await _stack.AccountHealth.CheckAsync(account);
+
+                // 检查期间被删除的账号已经不在列表里，别再算进"暂时无法检查"。
+                if (string.Equals(result.Message, AccountHealthService.AccountDeletedMessage, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 switch (result.Health)
                 {
                     case AccountHealth.Usable:
@@ -653,7 +660,8 @@ public sealed class AccountsViewModel : ViewModelBase
         finally
         {
             IsCheckingAccounts = false;
-            Refresh();
+
+            // RaiseChanged 会触发本页订阅的 Refresh，再显式调用一次会重复探测头像。
             _stack.RaiseChanged();
         }
     }
@@ -686,7 +694,8 @@ public sealed class AccountsViewModel : ViewModelBase
         finally
         {
             IsCheckingAccounts = false;
-            Refresh();
+
+            // RaiseChanged 会触发本页订阅的 Refresh，再显式调用一次会重复探测头像。
             _stack.RaiseChanged();
         }
     }
@@ -854,7 +863,6 @@ public sealed class AccountsViewModel : ViewModelBase
             _stack.Config.Save();
             StatusText = $"已添加离线账号：{account.Name}";
             CloseDialogs();
-            Refresh();
             _stack.RaiseChanged();
         }
         catch (Exception ex)
@@ -874,7 +882,6 @@ public sealed class AccountsViewModel : ViewModelBase
         {
             _stack.Config.Save();
             StatusText = $"已删除账号：{item.Account.Name}";
-            Refresh();
             _stack.RaiseChanged();
         }
     }
@@ -900,7 +907,6 @@ public sealed class AccountsViewModel : ViewModelBase
             ? "已销毁本地账号凭据，并释放 TPM/DPAPI 本机密钥。"
             : "账号文件删除失败，请查看日志后重试。";
 
-        Refresh();
         _stack.RaiseChanged();
     }
 

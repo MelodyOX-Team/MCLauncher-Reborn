@@ -479,7 +479,8 @@ public sealed class CurseForgeService
                     lastError = ex;
                     _log.Warn($"CurseForge 请求失败（{candidate.SourceName}）：HTTP {(int)ex.StatusCode} {url}", ex);
 
-                    if ((int)ex.StatusCode == 429)
+                    // 429 是限流，5xx 是服务端抖动：都属于可重试错误，有限次指数退避。
+                    if ((int)ex.StatusCode == 429 || (int)ex.StatusCode >= 500)
                     {
                         if (attempt < 2)
                         {

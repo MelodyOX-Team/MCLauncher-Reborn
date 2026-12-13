@@ -545,7 +545,7 @@ public static class VersionTypePatchService
     // 新位置与 jar 同目录；旧版本按 jar 绝对路径 hash 存在配置目录，新位置不存在时迁移过来。
     private static string LoaderJarSidecarPath(string configDirectory, string jarPath)
     {
-        var path = jarPath + ".mclauncher-original.json";
+        var path = jarPath + GameInstaller.PatchedJarSidecarSuffix;
         if (File.Exists(path))
         {
             return path;

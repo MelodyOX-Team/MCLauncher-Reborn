@@ -119,6 +119,7 @@ public sealed class AccountStore
         catch (Exception ex)
         {
             _blockOverwrite = true;
+            _lastSaveError = "无法备份解不开的账号文件，已拒绝覆盖";
             _log.Error("保留无法解密的账号文件失败，本次不写入账号文件以免覆盖", ex);
             return false;
         }
@@ -128,8 +129,9 @@ public sealed class AccountStore
     {
         if (_blockOverwrite)
         {
-            _lastSaveError = "上次无法解密的账号文件没能备份，已拒绝覆盖";
-            _log.Error($"上次无法解密的账号文件没能备份，拒绝覆盖：{FilePath}");
+            // 保留加载/备份阶段记录的真实原因，别再覆盖成统一文案。
+            _lastSaveError ??= "账号文件处于保护状态，已拒绝覆盖";
+            _log.Error($"账号文件处于保护状态，拒绝覆盖：{FilePath}（{_lastSaveError}）");
             return false;
         }
 
@@ -195,6 +197,13 @@ public sealed class AccountStore
         _accounts.Clear();
         _config.Settings.SelectedAccountUuid = null;
         _config.Save();
+
+        // 清空是用户主动销毁凭据：即使文件没删掉，后续保存覆盖旧内容也符合销毁意图。
+        // 继续保留「读不懂就不许覆盖」的保护只会让本次会话所有保存都失败，且 TPM 密钥
+        // 随后就会被释放，残留文件本来也解不开了。
+        _loadFailed = false;
+        _blockOverwrite = false;
+        _lastSaveError = null;
 
         // 文件删失败也要释放 TPM 密钥，残留的 accounts.json 反正也解不开了
         var tpmReleased = releaseMachineKey && MachineKey.DeleteTpmKey();

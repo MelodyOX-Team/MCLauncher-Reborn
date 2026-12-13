@@ -181,6 +181,12 @@ public sealed class LaunchArgumentBuilderTests
             Assert.Contains("-XstartOnFirstThread", command.JvmArguments);
             Assert.DoesNotContain("-XX:HeapDumpPath=foo.heapdump", command.JvmArguments);
         }
+        else
+        {
+            // Linux 也要断言，否则这条用例在 CI 上零覆盖通过。
+            Assert.DoesNotContain("-XX:HeapDumpPath=foo.heapdump", command.JvmArguments);
+            Assert.DoesNotContain("-XstartOnFirstThread", command.JvmArguments);
+        }
     }
 
     [Fact]
@@ -450,6 +456,25 @@ public sealed class LaunchArgumentBuilderTests
 
         Assert.Equal(-1, IndexOf(game, "--quickPlaySingleplayer"));
         Assert.Equal(-1, IndexOf(game, "--quickPlayRealms"));
+    }
+
+    [Theory]
+    [InlineData("23w14a", true)]
+    [InlineData("23w45a", true)]
+    [InlineData("23w13a", false)]
+    [InlineData("1.19.4", false)]
+    public void 快照按23w14a判断是否支持快速游玩(string gameVersion, bool supported)
+    {
+        var options = new LaunchOptions
+        {
+            QuickPlayMode = QuickPlayMode.Singleplayer,
+            QuickPlayWorld = "world",
+            GameVersion = gameVersion,
+        };
+
+        var game = Build(ModernJson, options).GameArguments;
+
+        Assert.Equal(supported, IndexOf(game, "--quickPlaySingleplayer") >= 0);
     }
 
     [Fact]

@@ -173,8 +173,11 @@ public partial class MainWindow : Window
 
         try
         {
-            // 最大化时记录的是最大化尺寸，不能写回配置。
-            if (WindowState == WindowState.Normal)
+            // 最大化时记录的是最大化尺寸，不能写回配置；启动页阶段窗口尚未显示，0×0 也不能落盘。
+            if (WindowState == WindowState.Normal
+                && IsLoaded
+                && ActualWidth > 0
+                && ActualHeight > 0)
             {
                 config.Settings.WindowWidth = (int)Math.Round(ActualWidth);
                 config.Settings.WindowHeight = (int)Math.Round(ActualHeight);

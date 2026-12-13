@@ -26,6 +26,9 @@ public sealed class InstalledModSnapshot
     // 至少有一个来源的匹配请求成功完成；全失败时本地页面不要缓存「没匹配到」的结果
     public bool LookupCompleted { get; set; }
 
+    // 本地扫到的全部模组，哈希匹配不上时按名称兜底判断前置装没装
+    public IReadOnlyList<LocalResource> LocalMods { get; set; } = Array.Empty<LocalResource>();
+
     public bool IsInstalled(ResourceDependency dependency) =>
         dependency.Source == ResourceSource.Modrinth
             ? dependency.ModrinthProjectId is { Length: > 0 } id && ModrinthProjectIds.Contains(id)
@@ -108,7 +111,7 @@ public sealed class ResourceDependencyService
         ResourceSource preferredSource,
         CancellationToken ct)
     {
-        var snapshot = new InstalledModSnapshot();
+        var snapshot = new InstalledModSnapshot { LocalMods = mods };
         var matchedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var attempted = false;
         var failed = false;
@@ -273,6 +276,9 @@ public sealed class ResourceDependencyService
 
             if (item is null)
             {
+                // 没有适配当前版本/加载器的文件，或缺少下载地址时不能静默丢弃：
+                // 少一条就会让界面显示"前置已齐全"，启动后照样崩。
+                _log.Warn($"前置 {key} 没有可下载的匹配文件，未计入缺失列表");
                 continue;
             }
 
@@ -326,15 +332,29 @@ public sealed class ResourceDependencyService
                 curseForgeProjects.TryGetValue(item.CurseForgeProjectId, out curseForgeProject);
             }
 
+            var name = project?.Name
+                       ?? curseForgeProject?.Name
+                       ?? item.File.DisplayName
+                       ?? Path.GetFileNameWithoutExtension(item.File.FileName);
+
+            // 文件被改过、来自另一个源或镜像时，指纹/SHA-1 匹配不上，项目 ID 对不上就会误报缺失；
+            // 再用项目名、slug 和本地 modId、显示名、文件名核对一遍。
+            if (IsLikelyInstalled(
+                    installed,
+                    name,
+                    project?.Slug ?? curseForgeProject?.Slug,
+                    ResourceName.FromFileName(item.File.FileName)))
+            {
+                _log.Info($"本地已存在 {name}，不再提示安装前置");
+                continue;
+            }
+
             result.Add(new MissingDependencyInfo
             {
                 Source = item.Source,
                 ModrinthProjectId = item.ModrinthProjectId,
                 CurseForgeProjectId = item.CurseForgeProjectId,
-                Name = project?.Name
-                       ?? curseForgeProject?.Name
-                       ?? item.File.DisplayName
-                       ?? Path.GetFileNameWithoutExtension(item.File.FileName),
+                Name = name,
                 Summary = project?.Summary ?? curseForgeProject?.Summary,
                 IconUrl = project?.IconUrl ?? curseForgeProject?.LogoUrl,
                 File = item.File,
@@ -628,6 +648,74 @@ public sealed class ResourceDependencyService
         }
 
         return result;
+    }
+
+    // 项目名、slug、待下载文件名只要和某个已启用模组的 modId/显示名/文件名对得上，就认为前置已装
+    private static bool IsLikelyInstalled(
+        InstalledModSnapshot installed,
+        params string?[] projectNames)
+    {
+        if (installed.LocalMods.Count == 0)
+        {
+            return false;
+        }
+
+        var remote = new List<string>();
+        foreach (var value in projectNames)
+        {
+            var key = ResourceName.Normalize(value);
+            if (key.Length > 0)
+            {
+                remote.Add(key);
+            }
+        }
+
+        if (remote.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var mod in installed.LocalMods)
+        {
+            if (mod.Kind != ResourceKind.Mod || !mod.Enabled)
+            {
+                continue;
+            }
+
+            foreach (var local in LocalNameKeys(mod))
+            {
+                foreach (var key in remote)
+                {
+                    if (ResourceName.LooksSame(local, key))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> LocalNameKeys(LocalResource mod)
+    {
+        var modId = ResourceName.Normalize(mod.ModId);
+        if (modId.Length > 0)
+        {
+            yield return modId;
+        }
+
+        var title = ResourceName.Normalize(mod.DisplayName);
+        if (title.Length > 0)
+        {
+            yield return title;
+        }
+
+        var fileName = ResourceName.FromFileName(mod.FileName);
+        if (fileName.Length > 0)
+        {
+            yield return fileName;
+        }
     }
 
     private static string? DependencyKey(ResourceDependency dependency) => dependency.Source switch

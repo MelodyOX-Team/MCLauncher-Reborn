@@ -292,6 +292,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
     private readonly ObservableCollection<ResourceUpdateItem> _updateItems = new();
     private int _scanVersion;
     private int _updateCheckVersion;
+    private CancellationTokenSource? _updateCheckCts;
     private CancellationTokenSource? _applyUpdatesCts;
     private IReadOnlyDictionary<string, ResourceUpdateInfo> _updatesByPath =
         new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
@@ -766,6 +767,8 @@ public sealed class InstanceManageViewModel : ViewModelBase
         // 旧实例的检查一律作废：递增代号让在途请求回包后自行丢弃，并复位忙碌标记，
         // 否则新实例的检查会被旧的「正在检查」挡住。
         _updateCheckVersion++;
+        _updateCheckCts?.Cancel();
+        _updateCheckCts = null;
         IsCheckingUpdates = false;
 
         _instanceId = versionId;
@@ -1296,6 +1299,8 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
         var check = ++_updateCheckVersion;
         var instanceId = _instanceId;
+        var checkCts = new CancellationTokenSource();
+        _updateCheckCts = checkCts;
 
         _updatesByPath = new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
         ApplyFilter();
@@ -1309,6 +1314,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
         {
             var progress = new Progress<string>(message =>
             {
+                // 切换实例后旧检查仍可能在跑，进度文案不能再落到新实例的界面上。
+                if (check != _updateCheckVersion)
+                {
+                    return;
+                }
+
                 UpdateDialogStatus = message;
                 StatusText = message;
             });
@@ -1319,7 +1330,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
                 _instance?.LoaderName,
                 _stack.Config.Settings.DefaultContentSource,
                 progress,
-                CancellationToken.None);
+                checkCts.Token);
 
             // 被新检查接手了，旧结果直接丢。
             if (check != _updateCheckVersion)
@@ -1354,6 +1365,10 @@ public sealed class InstanceManageViewModel : ViewModelBase
             StatusText = UpdateDialogStatus;
             RefreshUpdateState();
         }
+        catch (OperationCanceledException)
+        {
+            // 切实例时主动取消，不是失败。
+        }
         catch (Exception ex)
         {
             _stack.Log.Error("检查资源更新失败", ex);
@@ -1370,7 +1385,14 @@ public sealed class InstanceManageViewModel : ViewModelBase
             if (check == _updateCheckVersion)
             {
                 IsCheckingUpdates = false;
+
+                if (ReferenceEquals(_updateCheckCts, checkCts))
+                {
+                    _updateCheckCts = null;
+                }
             }
+
+            checkCts.Dispose();
         }
     }
 
@@ -1491,6 +1513,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
         _updatesByPath = new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
         _updateItems.Clear();
+        RefreshUpdateState();
         HasUpdateCheckResult = false;
         HasUpdateResult = true;
         UpdateResultFailed = failures.Count > 0;
@@ -1542,6 +1565,8 @@ public sealed class InstanceManageViewModel : ViewModelBase
         }
 
         var title = row.Title;
+        var instanceId = _instanceId;
+        var instanceDirectory = _instanceDirectory;
         var success = false;
 
         IsBusy = true;
@@ -1557,11 +1582,17 @@ public sealed class InstanceManageViewModel : ViewModelBase
                 {
                     Kind = row.Kind,
                     File = file,
-                    InstanceDirectory = _instanceDirectory,
+                    InstanceDirectory = instanceDirectory,
                     ReplacePath = row.Resource.FilePath,
                 },
                 new Progress<InstallProgress>(progress =>
                 {
+                    // 更新途中切了实例，旧实例的进度不能再刷到新实例的状态栏。
+                    if (!string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
                     StatusText = progress.Stage;
                     DownloadSpeedText = InstallFileItem.FormatSpeed(progress.BytesPerSecond);
                     _downloadRows.Update(progress.ActiveFiles);
@@ -1573,7 +1604,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
                 success = true;
                 _stack.Log.Info($"更新资源 {title} → {file.FileName}");
             }
-            else
+            else if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
             {
                 StatusText = result.Error ?? "更新失败。";
             }
@@ -1581,7 +1612,10 @@ public sealed class InstanceManageViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Error("更新资源失败", ex);
-            StatusText = "更新失败：" + ex.Message;
+            if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText = "更新失败：" + ex.Message;
+            }
         }
         finally
         {
@@ -1593,8 +1627,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
         if (success)
         {
-            await RefreshAsync();
-            StatusText = $"已更新 {title}：{file.FileName}";
+            // 更新期间切了实例：不能拿新实例的列表冒充旧实例的结果。
+            if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            {
+                await RefreshAsync();
+                StatusText = $"已更新 {title}：{file.FileName}";
+            }
         }
     }
 

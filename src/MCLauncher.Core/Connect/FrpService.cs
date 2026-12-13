@@ -63,6 +63,8 @@ public sealed class FrpService : IDisposable
     private readonly string _directory;
     private readonly HttpDownloader _downloader;
     private readonly bool _ownsDownloader;
+    private readonly string _expectedSha256;
+    private readonly long _expectedSize;
     private readonly List<string> _logs = new();
     private readonly object _logLock = new();
     private readonly JobObject _job;
@@ -77,12 +79,19 @@ public sealed class FrpService : IDisposable
     private int _epoch;
     private bool _binaryVerified;
 
-    public FrpService(ILogger log, string configDirectory, HttpDownloader? downloader = null)
+    public FrpService(
+        ILogger log,
+        string configDirectory,
+        HttpDownloader? downloader = null,
+        string? expectedSha256 = null,
+        long expectedSize = 0)
     {
         _log = log;
         _directory = Path.Combine(configDirectory, "frp");
         _downloader = downloader ?? new HttpDownloader(log);
         _ownsDownloader = downloader is null;
+        _expectedSha256 = expectedSha256 ?? FrpcSha256;
+        _expectedSize = expectedSize > 0 ? expectedSize : FrpcSize;
         _job = new JobObject();
     }
 
@@ -100,7 +109,7 @@ public sealed class FrpService : IDisposable
 
         if (!File.Exists(BinaryPath)
             || !IsLikelyFrpc(BinaryPath)
-            || !HashUtil.VerifySha256(BinaryPath, FrpcSha256))
+            || !HashUtil.VerifySha256(BinaryPath, _expectedSha256))
         {
             return false;
         }
@@ -133,7 +142,7 @@ public sealed class FrpService : IDisposable
                 .DownloadAsync(
                     new[] { new DownloadCandidate(FrpcUrl, "SakuraFrp 官方") },
                     path,
-                    FileChecker.OfSize(FrpcSize),
+                    FileChecker.OfSize(_expectedSize),
                     null,
                     ct)
                 .ConfigureAwait(false);
@@ -143,7 +152,7 @@ public sealed class FrpService : IDisposable
                 throw new InvalidDataException(outcome.Error ?? "下载没有成功");
             }
 
-            if (!IsLikelyFrpc(path) || !HashUtil.VerifySha256(path, FrpcSha256))
+            if (!IsLikelyFrpc(path) || !HashUtil.VerifySha256(path, _expectedSha256))
             {
                 TryDelete(path);
                 throw new InvalidDataException("frpc 完整性校验失败（SHA-256 与固定值不符）");
@@ -261,7 +270,7 @@ public sealed class FrpService : IDisposable
                 continue;
             }
 
-            var process = CreateProcess(key, tunnelId, epoch);
+            var process = CreateProcess(key, tunnelId);
 
             try
             {
@@ -303,7 +312,7 @@ public sealed class FrpService : IDisposable
                 }
                 catch (InvalidOperationException)
                 {
-                    // Exited 回调已经 Dispose 了进程
+                    // 进程对象已被回收，按已退出处理
                     alive = false;
                 }
 
@@ -315,6 +324,8 @@ public sealed class FrpService : IDisposable
 
             if (!alive)
             {
+                // Exited 回调早于登记时不会被记录（那时字典里还没有它），这里补一条退出原因。
+                AppendLog($"[隧道 #{tunnelId}] frpc 启动后立即退出（code={TryReadExitCode(process)}）");
                 process.Dispose();
                 continue;
             }
@@ -412,7 +423,7 @@ public sealed class FrpService : IDisposable
         return _state;
     }
 
-    private Process CreateProcess(string accessKey, string tunnelId, int epoch)
+    private Process CreateProcess(string accessKey, string tunnelId)
     {
         var startInfo = new ProcessStartInfo(BinaryPath)
         {
@@ -430,22 +441,32 @@ public sealed class FrpService : IDisposable
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
 
-        process.OutputDataReceived += (_, args) => HandleLine(accessKey, tunnelId, epoch, args.Data);
-        process.ErrorDataReceived += (_, args) => HandleLine(accessKey, tunnelId, epoch, args.Data);
-        process.Exited += (_, _) => HandleExit(epoch, tunnelId, process);
+        // 进程回调不能挂在 epoch 上：epoch 只用来作废"本次启动尝试"，
+        // 一旦再次点开始，仍在运行的旧进程就会变成既不解析状态也不回收的僵尸条目。
+        // 回调带上 process 本身，旧进程晚到的输出/退出事件不能污染新进程的状态。
+        process.OutputDataReceived += (_, args) => HandleLine(accessKey, tunnelId, process, args.Data);
+        process.ErrorDataReceived += (_, args) => HandleLine(accessKey, tunnelId, process, args.Data);
+        process.Exited += (_, _) => HandleExit(tunnelId, process);
 
         return process;
     }
 
-    private void HandleLine(string accessKey, string tunnelId, int epoch, string? raw)
+    private void HandleLine(string accessKey, string tunnelId, Process process, string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return;
+
+        // 只接受当前登记在册的那个进程的输出，避免已停止的旧进程刷新地址或状态。
+        lock (_processLock)
+        {
+            if (!_processes.TryGetValue(tunnelId, out var current) || !ReferenceEquals(current, process))
+            {
+                return;
+            }
+        }
 
         var line = AnsiPattern.Replace(raw, string.Empty).Trim();
         var sanitized = line.Replace(accessKey, MaskKey(accessKey), StringComparison.Ordinal);
         AppendLog($"[隧道 #{tunnelId}] {sanitized}");
-
-        if (epoch != _epoch) return;
 
         var status = ParseStatus(line);
         var address = ParseAddress(line);
@@ -467,20 +488,18 @@ public sealed class FrpService : IDisposable
         RebuildState(status);
     }
 
-    private void HandleExit(int epoch, string tunnelId, Process process)
+    private void HandleExit(string tunnelId, Process process)
     {
-        if (epoch != _epoch) return;
-
         var code = TryReadExitCode(process);
-        AppendLog($"[隧道 #{tunnelId}] frpc 已退出（code={code}）");
-        _log.Info($"隧道 #{tunnelId} frpc 已退出（code={code}）");
 
         // 旧进程的退出事件可能晚到，不校验引用会把刚起的新进程误删。
+        var removed = false;
         lock (_processLock)
         {
             if (_processes.TryGetValue(tunnelId, out var current) && ReferenceEquals(current, process))
             {
                 _processes.Remove(tunnelId);
+                removed = true;
                 if (int.TryParse(tunnelId, out var n))
                 {
                     _remoteAddresses.Remove(n);
@@ -488,8 +507,17 @@ public sealed class FrpService : IDisposable
             }
         }
 
+        // 被停止流程摘除的进程由 StopOneAsync 负责 Dispose 和「已停止」日志；
+        // 这里再 Dispose 会让它正在等待的 WaitForExitAsync 抛 InvalidOperationException。
+        if (!removed)
+        {
+            return;
+        }
+
         try { process.Dispose(); } catch { }
 
+        AppendLog($"[隧道 #{tunnelId}] frpc 已退出（code={code}）");
+        _log.Info($"隧道 #{tunnelId} frpc 已退出（code={code}）");
         RebuildState();
     }
 
@@ -521,7 +549,8 @@ public sealed class FrpService : IDisposable
             {
                 Status = finalStatus,
                 Message = finalMessage,
-                RemoteAddress = remoteAddrs.Values.FirstOrDefault(),
+                // 没有存活进程时残留的地址不该再展示给用户
+                RemoteAddress = null,
                 RemoteAddresses = remoteAddrs,
                 RunningTunnelCount = 0,
                 Logs = SnapshotLogs(),
@@ -529,10 +558,14 @@ public sealed class FrpService : IDisposable
             return;
         }
 
-        var remote = remoteAddrs.Values.FirstOrDefault();
+        // 多隧道时字典无序，取第一个值可能把另一条隧道的地址当成这条展示/复制给好友。
+        var remote = total == 1 ? remoteAddrs.Values.FirstOrDefault() : null;
         var hasConnected = remoteAddrs.Count > 0;
 
-        var status = forceStatus ?? (hasConnected ? FrpStatusKind.Running : FrpStatusKind.Starting);
+        // 进程还在跑的时候整体状态只能是 Starting / Running：forceStatus 来自单条日志
+        // （例如某条隧道 start proxy error），拿它覆盖整体状态会让界面把「停止」禁用，
+        // 而 frpc 其实仍在后台运行、只能重启启动器才能关掉。
+        var status = hasConnected ? FrpStatusKind.Running : FrpStatusKind.Starting;
 
         var message = status switch
         {
@@ -545,6 +578,19 @@ public sealed class FrpService : IDisposable
                 ? "正在连接樱花穿透…"
                 : $"正在连接樱花穿透（{total} 条隧道）…",
         };
+
+        // 单条隧道的错误不改变整体状态，但仍要让用户知道日志里有异常。
+        // 只对错误类状态追加提示：proxy success 也会作为 forceStatus 传进来，不能报成错误。
+        if ((forceStatus is FrpStatusKind.AuthFailed or FrpStatusKind.TunnelOffline or FrpStatusKind.Error)
+            && status != FrpStatusKind.Running)
+        {
+            message += forceStatus switch
+            {
+                FrpStatusKind.AuthFailed => "（访问密钥无效或已失效，详情见日志）",
+                FrpStatusKind.TunnelOffline => "（某些隧道不存在或已被禁用，详情见日志）",
+                _ => "（有隧道报告错误，详情见日志）",
+            };
+        }
 
         SetStateSafe(new FrpState
         {

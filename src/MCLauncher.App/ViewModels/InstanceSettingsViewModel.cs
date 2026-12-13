@@ -75,8 +75,6 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
 
     public void Show(string versionId)
     {
-        var changed = !string.Equals(_instanceId, versionId, StringComparison.OrdinalIgnoreCase);
-
         _instanceId = versionId;
         _instance = _stack.GetInstalledVersions()
             .FirstOrDefault(version => string.Equals(version.Id, versionId, StringComparison.OrdinalIgnoreCase));
@@ -85,10 +83,8 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
         InstanceDirectory = _stack.GetInstanceDirectory(versionId, _stack.IsIsolated(versionId));
         OnPropertyChanged(nameof(GlobalMemoryHint));
 
-        if (changed || _loadedInstanceId is null)
-        {
-            LoadFields();
-        }
+        // 每次进入都按磁盘值重读：上次未保存的编辑不能跨页面残留，否则保存会写入陈旧值。
+        LoadFields();
 
         Status = DefaultStatus;
     }

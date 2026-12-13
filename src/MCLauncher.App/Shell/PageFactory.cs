@@ -27,9 +27,10 @@ public sealed class PageFactory
     private AccountsViewModel? _accounts;
     private LaunchLogViewModel? _launchLog;
 
-    public PageFactory(LauncherStack stack)
+    public PageFactory(LauncherStack stack, AccountsViewModel? accounts = null)
     {
         _stack = stack;
+        _accounts = accounts;
     }
 
     public static IReadOnlyList<NavItem> NavItems { get; } = new[]

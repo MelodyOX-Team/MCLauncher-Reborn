@@ -93,6 +93,9 @@ public sealed class VersionRepository
 
     public bool Delete(string gameDirectory, string versionId)
     {
+        // 与 DeleteAsync 保持一致：空 id 会被归一成 versions 根目录，而 IsParentOf 认为相等路径在内部。
+        EnsureValidId(versionId);
+
         var directory = VersionDirectory(gameDirectory, versionId);
         if (!PathUtil.IsParentOf(VersionsDirectory(gameDirectory), directory) || !Directory.Exists(directory))
         {

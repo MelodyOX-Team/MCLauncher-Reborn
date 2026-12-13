@@ -60,9 +60,10 @@ public sealed class SetupViewModel : ViewModelBase
     private int _accountCountAtDialogOpen;
     private bool _closeAfterAccountAdded;
 
-    public SetupViewModel(LauncherStack stack, bool needsSetup)
+    public SetupViewModel(LauncherStack stack, bool needsSetup, AccountsViewModel? accounts = null)
     {
         _stack = stack;
+        _accounts = accounts;
         _totalMemoryMb = GetTotalPhysicalMemoryMb();
         _maxMemoryText = RecommendedMaxMemoryMb(_totalMemoryMb).ToString();
         _javaPath = stack.Config.Settings.JavaPath ?? string.Empty;

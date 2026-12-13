@@ -27,6 +27,16 @@ public enum LauncherVisibilityMode
     HideAndReopen = 3,
 }
 
+// 外观：跟随系统时按 Windows 的浅色/深色设置自动切换
+public enum AppTheme
+{
+    System = 0,
+
+    Light = 1,
+
+    Dark = 2,
+}
+
 public sealed class AppSettings
 {
     public bool SetupCompleted { get; set; }
@@ -36,6 +46,9 @@ public sealed class AppSettings
     public int WindowHeight { get; set; } = 450;
 
     public BackgroundMode BackgroundMode { get; set; } = BackgroundMode.None;
+
+    // 外观模式，默认跟随系统
+    public AppTheme Theme { get; set; } = AppTheme.System;
 
     // 没选过背景模式时才按 bgskin 目录自动切换
     public bool BackgroundModeConfigured { get; set; }

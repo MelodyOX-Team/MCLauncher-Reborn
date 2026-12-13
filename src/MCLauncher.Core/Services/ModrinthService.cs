@@ -483,6 +483,7 @@ public sealed class ModrinthService
         {
             Source = ResourceSource.Modrinth,
             ModrinthId = dto.Id,
+            Slug = slug.Length == 0 ? null : slug,
             Name = string.IsNullOrWhiteSpace(dto.Title) ? slug : dto.Title!,
             Summary = dto.Description ?? string.Empty,
             IconUrl = string.IsNullOrWhiteSpace(dto.IconUrl) ? null : dto.IconUrl,

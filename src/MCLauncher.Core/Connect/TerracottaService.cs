@@ -79,6 +79,12 @@ public sealed class TerracottaService : IDisposable
 
     private static readonly HttpClient DownloadHttp = CreateDownloadClient();
 
+    // 启动等待循环里每 500ms 探测一次端口，必须静态复用，否则会不断堆积连接与 handler。
+    private static readonly HttpClient ProbeHttp = new(CreateLocalHandler())
+    {
+        Timeout = Timeout.InfiniteTimeSpan,
+    };
+
     private readonly ILogger _log;
     private readonly string _directory;
     private readonly JobObject _job;
@@ -729,6 +735,9 @@ public sealed class TerracottaService : IDisposable
                 if (!_ownsProcess && ReferenceEquals(_process, process))
                 {
                     _process = null;
+
+                    // 复用的这个进程已经退出，句柄只能在这里释放：之后再没人持有它。
+                    try { process.Dispose(); } catch { }
                 }
 
                 _log.Info($"陶瓦 HTTP 端口：{value}（{(_ownsProcess ? "新实例" : "复用已有实例")}）");
@@ -1055,9 +1064,11 @@ public sealed class TerracottaService : IDisposable
     {
         try
         {
-            using var http = new HttpClient(CreateLocalHandler()) { Timeout = TimeSpan.FromSeconds(2) };
-            using var response = await http
-                .GetAsync($"http://127.0.0.1:{port}/meta", ct)
+            using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            probeCts.CancelAfter(TimeSpan.FromSeconds(2));
+
+            using var response = await ProbeHttp
+                .GetAsync($"http://127.0.0.1:{port}/meta", probeCts.Token)
                 .ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }

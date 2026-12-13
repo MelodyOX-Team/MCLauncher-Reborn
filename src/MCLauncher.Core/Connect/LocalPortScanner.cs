@@ -42,8 +42,10 @@ public static class LocalPortScanner
                     break;
                 }
 
-                Marshal.FreeHGlobal(buffer);
+                // 先分配成功再释放旧指针：分配失败时 buffer 仍是有效内存，否则 finally 会二次释放。
+                var previous = buffer;
                 buffer = Marshal.AllocHGlobal(size);
+                Marshal.FreeHGlobal(previous);
             }
 
             if (result != 0)

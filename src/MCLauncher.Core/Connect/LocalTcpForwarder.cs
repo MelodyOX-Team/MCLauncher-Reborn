@@ -14,6 +14,8 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
     private readonly int _targetPort;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
+    private readonly List<Task> _handlers = new();
+    private readonly object _handlersGate = new();
     private int _connections;
     private int _disposed;
 
@@ -104,7 +106,23 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
             }
 
             Interlocked.Increment(ref _connections);
-            _ = HandleAsync(client);
+
+            // 记录在途连接：关闭时必须等它们收尾，否则会用到已释放的 CTS。
+            var handler = HandleAsync(client);
+            lock (_handlersGate)
+            {
+                _handlers.Add(handler);
+            }
+
+            _ = handler.ContinueWith(
+                completed =>
+                {
+                    lock (_handlersGate)
+                    {
+                        _handlers.Remove(completed);
+                    }
+                },
+                TaskScheduler.Default);
         }
     }
 
@@ -147,7 +165,8 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
                 {
                 }
             }
-            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException
+                                           or ObjectDisposedException)
             {
             }
             finally
@@ -229,6 +248,22 @@ public sealed class LocalTcpForwarder : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
+        }
+
+        Task[] pending;
+        lock (_handlersGate)
+        {
+            pending = _handlers.ToArray();
+        }
+
+        if (pending.Length > 0)
+        {
+            // Cancel 之后给在途连接一个有界收尾时间，再释放 CTS。
+            var all = Task.WhenAll(pending);
+            await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+
+            // 观察异常，避免变成未观察任务异常
+            _ = all.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
         }
 
         _cts.Dispose();

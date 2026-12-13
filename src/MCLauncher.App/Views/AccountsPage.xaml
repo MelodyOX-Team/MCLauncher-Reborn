@@ -9,7 +9,7 @@
     <UserControl.Resources>
 
         <Style x:Key="AddAccountButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -21,10 +21,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -33,7 +33,7 @@
         </Style>
 
         <Style x:Key="DialogLinkButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#0078D7"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -46,7 +46,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Txt" Property="Foreground" Value="#0B5FA5"/>
+                                <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -55,7 +55,7 @@
         </Style>
 
         <Style x:Key="ServerRemoveButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#6A6A6A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -66,8 +66,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FDECEC"/>
-                                <Setter Property="Foreground" Value="#C62828"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -76,23 +76,23 @@
         </Style>
 
         <Style x:Key="CapeTileButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" Width="52" Padding="5,4"
-                                Background="#FAFBFC" BorderBrush="#E2E6EC" BorderThickness="1" CornerRadius="4">
+                                Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" CornerRadius="4">
                             <ContentPresenter HorizontalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#2F6FB6"/>
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#4C9A55"/>
-                                <Setter TargetName="Bd" Property="Background" Value="#EEF7EF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource SuccessTextBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SuccessSoftBrush}"/>
                             </DataTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.55"/>
@@ -104,7 +104,7 @@
         </Style>
 
         <Style x:Key="AccountRowStyle" TargetType="ListViewItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -113,7 +113,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ListViewItem">
                         <Border x:Name="Bd" Background="Transparent"
-                                BorderBrush="#F0F0F0" BorderThickness="0,0,0,1">
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                             <GridViewRowPresenter Content="{TemplateBinding Content}"
                                                   Columns="{TemplateBinding GridView.ColumnCollection}"
                                                   VerticalAlignment="Center"
@@ -121,14 +121,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F5F9FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
 
                             <DataTrigger Binding="{Binding IsDisabled}" Value="True">
-                                <Setter Property="Foreground" Value="#9A9A9A"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
                                 <Setter Property="Opacity" Value="0.55"/>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
@@ -143,7 +143,7 @@
         </Style>
 
         <Style x:Key="AccountIconButton" TargetType="Button">
-            <Setter Property="Foreground" Value="#6A6A6A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextTertiaryBrush}"/>
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -155,14 +155,14 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
-                                <Setter Property="Foreground" Value="#2F6FB6"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#C0C0C0"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextDisabledBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -171,12 +171,12 @@
         </Style>
 
         <Style TargetType="GridViewColumnHeader">
-            <Setter Property="Background" Value="#F7F7F7"/>
-            <Setter Property="Foreground" Value="#5A5A5A"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Padding" Value="10,7"/>
-            <Setter Property="BorderBrush" Value="#E2E2E2"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}"/>
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Template">
@@ -220,8 +220,8 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="White" CornerRadius="6" Margin="0,0,12,0"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="0" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6" Margin="0,0,12,0"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <Button DockPanel.Dock="Bottom"
                             Style="{StaticResource AddAccountButton}"
@@ -229,22 +229,22 @@
                             ToolTip="添加 authlib-injector 认证服务器">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                       Foreground="#2F6FB6" VerticalAlignment="Center"/>
+                                       Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                             <StackPanel Margin="10,0,0,0">
                                 <TextBlock Text="添加认证服务器" FontSize="13"/>
-                                <TextBlock Text="外置登录" FontSize="11" Foreground="#6A6A6A"/>
+                                <TextBlock Text="外置登录" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
                             </StackPanel>
                         </StackPanel>
                     </Button>
 
                     <StackPanel>
-                        <TextBlock Text="添加账户" FontSize="12" Foreground="#6A6A6A" Margin="10,10,10,6"/>
+                        <TextBlock Text="添加账户" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}" Margin="10,10,10,6"/>
 
                         <Button Style="{StaticResource AddAccountButton}"
                                 Command="{Binding OpenMicrosoftDialogCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                           Foreground="#2F6FB6" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                 <TextBlock Text="微软账户" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
@@ -253,7 +253,7 @@
                                 Command="{Binding OpenOfflineDialogCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE716;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                           Foreground="#2F6FB6" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                 <TextBlock Text="离线模式" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
@@ -271,10 +271,10 @@
                                                 CommandParameter="{Binding}">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                                           Foreground="#2F6FB6" VerticalAlignment="Center"/>
+                                                           Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                                 <StackPanel Margin="10,0,0,0">
                                                     <TextBlock Text="{Binding Name}" FontSize="13"/>
-                                                    <TextBlock Text="{Binding Host}" FontSize="11" Foreground="#6A6A6A"/>
+                                                    <TextBlock Text="{Binding Host}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
                                                 </StackPanel>
                                             </StackPanel>
                                         </Button>
@@ -292,11 +292,11 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Column="1" Background="White" CornerRadius="6"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="1" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
-                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="#F7F7F7"
-                            BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0">
+                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0">
                         <DockPanel>
                             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                                 <Button Style="{StaticResource SkinButton}"
@@ -325,7 +325,7 @@
                                         ToolTip="检查所有外置登录与微软账号是否可用；离线账号不需要检查"/>
                             </StackPanel>
                             <TextBlock Text="{Binding StatusText}"
-                                       FontSize="12" Foreground="#5A5A5A"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                        VerticalAlignment="Center"
                                        Margin="12,0,0,0"
                                        TextTrimming="CharacterEllipsis"
@@ -386,7 +386,7 @@
                                             <TextBlock Text="{Binding CurrentMark}" Margin="10,0"
                                                        VerticalAlignment="Center"
                                                        FontSize="14" FontWeight="Bold"
-                                                       Foreground="#2E7D32"/>
+                                                       Foreground="{DynamicResource SuccessTextBrush}"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -414,9 +414,9 @@
         <Grid Grid.RowSpan="3"
               Visibility="{Binding IsDialogOpen, Converter={StaticResource BoolToVis}}"
               Background="#66000000" Panel.ZIndex="20">
-            <Border Width="440" Background="White" CornerRadius="8" Padding="18,16"
+            <Border Width="440" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1">
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <Grid>
 
                     <StackPanel Visibility="{Binding IsOfflineDialogOpen, Converter={StaticResource BoolToVis}}">
@@ -425,16 +425,16 @@
                                    Style="{StaticResource BodyText}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0" HorizontalAlignment="Left">
                             <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="12"
-                                       Foreground="#0078D7" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                       Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
                             <Button Style="{StaticResource DialogLinkButton}" Content="购买 Minecraft"
                                     Command="{Binding OpenBuyMinecraftCommand}"/>
                         </StackPanel>
-                        <TextBlock Text="玩家名" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                        <TextBlock Text="玩家名" Margin="0,14,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <TextBox Text="{Binding NewAccountName, UpdateSourceTrigger=PropertyChanged}"
                                  Height="30" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"
                                  ToolTip="不超过 16 个字符"/>
                         <TextBlock Text="{Binding OfflineError}" Margin="0,6,0,0"
-                                   FontSize="12" Foreground="#C62828" TextWrapping="Wrap"/>
+                                   FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                             <Button Style="{StaticResource SkinButton}" Content="取消"
                                     Width="76" Height="28" FontSize="13"
@@ -454,7 +454,7 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="认证服务器" FontSize="13" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                            <TextBlock Text="认证服务器" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="{Binding SelectedAuthServerName}"
                                        FontSize="13" VerticalAlignment="Center"/>
                             <StackPanel Grid.Column="2" Orientation="Horizontal">
@@ -467,16 +467,16 @@
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="用户名" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                        <TextBlock Text="用户名" Margin="0,14,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <TextBox Text="{Binding ExternalUsername, UpdateSourceTrigger=PropertyChanged}"
                                  Height="30" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
 
-                        <TextBlock Text="密码" Margin="0,10,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                        <TextBlock Text="密码" Margin="0,10,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <PasswordBox x:Name="ExternalPasswordBox"
                                      Height="30" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
 
                         <TextBlock Text="{Binding ExternalError}" Margin="0,6,0,0"
-                                   FontSize="12" Foreground="#C62828" TextWrapping="Wrap"/>
+                                   FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"/>
 
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                             <Button Style="{StaticResource SkinButton}" Content="取消"
@@ -507,15 +507,15 @@
                                    Visibility="{Binding HasMsClientId, Converter={StaticResource BoolToVis}}"/>
 
                         <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="6"
-                                Background="#FFF8E6" BorderBrush="#E8D9A8" BorderThickness="1"
+                                Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
                                 Visibility="{Binding HasDeviceCode, Converter={StaticResource BoolToVis}}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="验证码" VerticalAlignment="Center" FontSize="13" Foreground="#6B5B1E"/>
+                                <TextBlock Text="验证码" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource WarningTextBrush}"/>
                                 <TextBox Text="{Binding DeviceCodeText, Mode=OneWay}" IsReadOnly="True"
                                          IsReadOnlyCaretVisible="False" BorderThickness="0" Background="Transparent"
                                          Margin="12,0,0,0" Padding="0" VerticalContentAlignment="Center"
                                          FontFamily="Consolas, Courier New" FontSize="22" FontWeight="Bold"
-                                         Foreground="#1A1A1A" ToolTip="可直接选中复制"/>
+                                         Foreground="{DynamicResource TextPrimaryBrush}" ToolTip="可直接选中复制"/>
                                 <Button Style="{StaticResource SkinButton}" Command="{Binding CopyDeviceCodeCommand}"
                                         Content="复制" Width="60" Height="26" FontSize="12" Margin="12,0,0,0"/>
                                 <Button Style="{StaticResource SkinButton}" Command="{Binding OpenDeviceCodePageCommand}"
@@ -538,16 +538,16 @@
                         <TextBlock Text="填写 authlib-injector 的 API 根地址，例如 https://littleskin.cn/api/yggdrasil"
                                    Margin="0,6,0,0" Style="{StaticResource BodyText}"/>
 
-                        <TextBlock Text="名称（可选）" Margin="0,14,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                        <TextBlock Text="名称（可选）" Margin="0,14,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <TextBox Text="{Binding NewServerName, UpdateSourceTrigger=PropertyChanged}"
                                  Height="30" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
 
-                        <TextBlock Text="API 根地址" Margin="0,10,0,4" FontSize="13" Foreground="#5A5A5A"/>
+                        <TextBlock Text="API 根地址" Margin="0,10,0,4" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <TextBox Text="{Binding NewServerUrl, UpdateSourceTrigger=PropertyChanged}"
                                  Height="30" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
 
                         <TextBlock Text="{Binding ServerError}" Margin="0,6,0,0"
-                                   FontSize="12" Foreground="#C62828" TextWrapping="Wrap"/>
+                                   FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"/>
 
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                             <Button Style="{StaticResource SkinButton}" Content="取消"
@@ -561,9 +561,9 @@
                 </Grid>
             </Border>
 
-            <Border Width="580" Background="White" CornerRadius="8" Padding="18,14"
+            <Border Width="580" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,14"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                     MaxHeight="{Binding ActualHeight, ElementName=PageRoot}"
                     Visibility="{Binding IsSkinDialogOpen, Converter={StaticResource BoolToVis}}">
                 <DockPanel>
@@ -593,7 +593,7 @@
                     </Grid>
 
                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding SkinStatusText}" Margin="0,8,0,0"
-                               FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
                                MinHeight="16"/>
 
                     <ScrollViewer Margin="0,10,0,0" VerticalScrollBarVisibility="Visible"
@@ -607,14 +607,14 @@
 
                         <StackPanel Grid.Column="0">
                             <Grid>
-                                <TextBlock Text="皮肤" FontSize="13" Foreground="#5A5A5A"/>
-                                <TextBlock Text="拖动旋转 · 滚轮缩放" FontSize="10" Foreground="#8A9099"
+                                <TextBlock Text="皮肤" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="拖动旋转 · 滚轮缩放" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                            HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
                             <Border Height="250" Margin="0,4,0,0" CornerRadius="6" Background="#F2F5F9"
-                                    BorderBrush="#E2E6EC" BorderThickness="1">
+                                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                                 <Grid>
-                                    <TextBlock Text="暂无预览" FontSize="12" Foreground="#6A6A6A"
+                                    <TextBlock Text="暂无预览" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Visibility="{Binding ShowSkinPlaceholder, Converter={StaticResource BoolToVis}}"/>
                                     <controls:SkinPreview3D Margin="4"
@@ -625,7 +625,7 @@
                             </Border>
 
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="模型" FontSize="12" Foreground="#5A5A5A"
+                                <TextBlock Text="模型" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                            VerticalAlignment="Center"/>
                                 <ComboBox Width="134" Height="26" Margin="8,0,0,0" FontSize="12"
                                           ItemsSource="{Binding SkinModels}"
@@ -645,7 +645,7 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="披风" FontSize="13" Foreground="#5A5A5A"/>
+                            <TextBlock Text="披风" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <Grid Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="90"/>
@@ -653,9 +653,9 @@
                                 </Grid.ColumnDefinitions>
 
                                 <Border Width="90" Height="144" CornerRadius="6" Background="#F2F5F9"
-                                        BorderBrush="#E2E6EC" BorderThickness="1">
+                                        BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                                     <Grid>
-                                        <TextBlock Text="无披风" FontSize="12" Foreground="#6A6A6A"
+                                        <TextBlock Text="无披风" FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Visibility="{Binding ShowCapePlaceholder, Converter={StaticResource BoolToVis}}"/>
                                         <Image Source="{Binding CapePreview}" Margin="3" Stretch="Uniform"
@@ -665,11 +665,11 @@
 
                                 <StackPanel Grid.Column="1" Margin="12,0,0,0">
                                     <TextBlock Text="{Binding CapeSummary}" FontSize="12"
-                                               Foreground="#5A5A5A" TextWrapping="Wrap"/>
+                                               Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                                     <TextBlock Text="点击下方披风立即更换" FontSize="11"
-                                               Foreground="#6A6A6A" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                               Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="该账号暂无可用披风" FontSize="11"
-                                               Foreground="#6A6A6A" Margin="0,4,0,0"
+                                               Foreground="{DynamicResource TextTertiaryBrush}" Margin="0,4,0,0"
                                                Visibility="{Binding ShowCapeListPlaceholder, Converter={StaticResource BoolToVis}}"/>
 
                                     <ItemsControl ItemsSource="{Binding Capes}" Margin="0,6,0,0">

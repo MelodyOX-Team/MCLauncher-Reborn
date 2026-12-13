@@ -1085,14 +1085,18 @@ public sealed class VersionsViewModel : ViewModelBase
             return;
         }
 
+        var directory = _stack.GetInstanceDirectory(row.Id, _stack.IsIsolated(row.Id));
+
         try
         {
-            var directory = _stack.GetInstanceDirectory(row.Id, _stack.IsIsolated(row.Id));
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{directory}\"") { UseShellExecute = true });
+            Directory.CreateDirectory(directory);
+
+            // 直接把目录交给外壳打开；用 ShellExecute 启动 explorer.exe 会在部分环境被拒绝访问（Win32 5）
+            Process.Start(new ProcessStartInfo { FileName = directory, UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            _stack.Log.Warn("打开实例目录失败", ex);
+            _stack.Log.Warn($"打开实例目录失败：{directory}", ex);
             StatusText = "打开目录失败：" + ex.Message;
         }
     }
@@ -1185,9 +1189,11 @@ public sealed class VersionsViewModel : ViewModelBase
                         : p.Stage;
                 }));
 
-            StatusText = report.Success
-                ? $"补全完成：新下载 {report.Downloaded} 个，跳过 {report.Skipped} 个"
-                : $"补全失败：{report.Failed} 个文件未能下载";
+            StatusText = !report.Success
+                ? $"补全失败：{report.Failed} 个文件未能下载"
+                : report.Failures.Count > 0
+                    ? $"补全完成，但 {report.Failures.Count} 个 natives 解压失败，游戏可能缺少 DLL"
+                    : $"补全完成：新下载 {report.Downloaded} 个，跳过 {report.Skipped} 个";
         }
         catch (Exception ex)
         {
@@ -1576,7 +1582,9 @@ public sealed class VersionsViewModel : ViewModelBase
 
                 _stack.Config.Settings.SelectedInstanceId = gameVersion;
                 _stack.Config.Save();
-                InstallStatus = $"已安装原版 {gameVersion}，并设为当前实例。";
+                InstallStatus = vanillaReport.Failures.Count > 0
+                    ? $"已安装原版 {gameVersion}，但 {vanillaReport.Failures.Count} 个 natives 解压失败，游戏可能缺少 DLL。"
+                    : $"已安装原版 {gameVersion}，并设为当前实例。";
             }
             else
             {
@@ -1594,6 +1602,7 @@ public sealed class VersionsViewModel : ViewModelBase
 
                 var baseVersion = await _stack.GetBaseVersionJsonAsync(gameVersion!, ct);
                 GameVersionJson? loaderProfile = null;
+                InstallReport? report = null;
 
                 try
                 {
@@ -1614,7 +1623,7 @@ public sealed class VersionsViewModel : ViewModelBase
                                 ct);
                     }
 
-                    var report = await _stack.Installer.InstallInstanceAsync(
+                    report = await _stack.Installer.InstallInstanceAsync(
                         _stack.GameRoot, instanceId, baseVersion, loaderProfile,
                         _stack.BuildInstallOptions(), progress, ct);
 
@@ -1643,7 +1652,10 @@ public sealed class VersionsViewModel : ViewModelBase
 
                 _stack.Config.Settings.SelectedInstanceId = instanceId;
                 _stack.Config.Save();
-                InstallStatus = $"已安装实例 {instanceId}。";
+                var nativeFailureCount = report?.Failures.Count ?? 0;
+                InstallStatus = nativeFailureCount > 0
+                    ? $"已安装实例 {instanceId}，但 {nativeFailureCount} 个 natives 解压失败，游戏可能缺少 DLL。"
+                    : $"已安装实例 {instanceId}。";
             }
 
             // 对话框已关闭并开始新会话时，旧任务的结果作废。
@@ -2093,7 +2105,7 @@ public sealed class VersionsViewModel : ViewModelBase
             {
                 _pendingModpackState = state;
                 SetModpackFailures(failures);
-                ModpackStatus = $"安装完成，但有 {failures.Count} 个资源下载失败。可以重试失败项，或忽略后直接使用。";
+                ModpackStatus = $"安装完成，但有 {failures.Count} 个资源处理失败。可以重试失败项，或忽略后直接使用。";
                 RaiseModpackRetryUi();
             }
         }
@@ -2188,7 +2200,7 @@ public sealed class VersionsViewModel : ViewModelBase
             {
                 _pendingModpackState = state;
                 SetModpackFailures(failures);
-                ModpackStatus = $"仍有 {failures.Count} 个资源下载失败。可以再次重试，或忽略后直接使用。";
+                ModpackStatus = $"仍有 {failures.Count} 个资源处理失败。可以再次重试，或忽略后直接使用。";
                 RaiseModpackRetryUi();
             }
         }
@@ -2303,6 +2315,8 @@ public sealed class VersionsViewModel : ViewModelBase
 
                 if (report.Success)
                 {
+                    // natives 是否解压成功留给最终合并阶段判断：那里会再解压一次，
+                    // 在这里记失败只会留下每次重试都消不掉的"幽灵失败项"。
                     state.GameDone = true;
                 }
                 else
@@ -2442,6 +2456,13 @@ public sealed class VersionsViewModel : ViewModelBase
                 if (state.LoaderProfile is not null)
                 {
                     state.LoaderDone = true;
+                }
+
+                // 合并阶段是最后一次解压机会：natives 失败就在这里报出来，让用户能重试。
+                if (finalReport.Failures.Count > 0)
+                {
+                    state.GameDone = false;
+                    AddReportFailures(finalReport, "游戏文件");
                 }
             }
             else
@@ -2629,7 +2650,7 @@ public sealed class VersionsViewModel : ViewModelBase
         // 有失败项时点「忽略」：保留已经装好的实例，只关闭对话框。
         if (_pendingModpackState is { } pending && HasModpackFailures)
         {
-            StatusText = $"已忽略 {_modpackFailures.Count} 个下载失败的资源，实例 {pending.InstanceId} 仍可使用。";
+            StatusText = $"已忽略 {_modpackFailures.Count} 个处理失败的资源，实例 {pending.InstanceId} 仍可使用。";
         }
 
         _pendingModpackState = null;

@@ -28,9 +28,27 @@ public partial class SetupView : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender is not SetupViewModel viewModel)
+        {
+            return;
+        }
+
+        // 关闭对话框时也清空：重开换账号时不能把上次的旧密码发给新账号 / 新服务器。
+        if (e.PropertyName == nameof(SetupViewModel.IsOpen) && !viewModel.IsOpen)
+        {
+            ExternalPasswordBox.Password = string.Empty;
+            return;
+        }
+
+        // 「添加账户」弹窗是主路径，关闭时同样不能把上一次输入的密码留在框里。
+        if (e.PropertyName == nameof(SetupViewModel.IsAddAccountOpen) && !viewModel.IsAddAccountOpen)
+        {
+            ExternalPasswordBox.Password = string.Empty;
+            return;
+        }
+
         // 切到微软/离线登录后清空，避免把上一个外置账号的密码提交给新账号。
-        if (e.PropertyName == nameof(SetupViewModel.IsExternalMode)
-            && sender is SetupViewModel { IsExternalMode: false })
+        if (e.PropertyName == nameof(SetupViewModel.IsExternalMode) && !viewModel.IsExternalMode)
         {
             ExternalPasswordBox.Password = string.Empty;
         }

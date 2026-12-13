@@ -36,6 +36,9 @@ public sealed class AccountUnavailableException : Exception
 // 只有服务器明确拒绝才算失效；网络错误、限流一律算「未知」，断网一次不能把账号永久禁用
 public sealed class AccountHealthService
 {
+    // 检查/刷新期间账号被删除时的统一文案：既用于异常，也用于结果展示。
+    public const string AccountDeletedMessage = "账号已被删除，请重新选择账号后再试";
+
     private readonly AccountService _accounts;
     private readonly MicrosoftAuthService _msAuth;
     private readonly AuthlibAuthService _authlib;
@@ -91,6 +94,19 @@ public sealed class AccountHealthService
         }
         catch (AccountUnavailableException ex)
         {
+            // 检查期间账号被删除：别再标记"已失效，请删除后重新登录"，它已经不在列表里了。
+            var stillExists = _accounts.Accounts.Any(a =>
+                string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase));
+            if (!stillExists)
+            {
+                return new AccountCheckResult
+                {
+                    Account = account,
+                    Health = AccountHealth.Unknown,
+                    Message = AccountDeletedMessage,
+                };
+            }
+
             _accounts.SetDisabled(account, true, ex.Message);
             _config.Save();
 
@@ -174,10 +190,34 @@ public sealed class AccountHealthService
         try
         {
             var latest = _accounts.Accounts.FirstOrDefault(a =>
-                             string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase))
-                         ?? account;
+                string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase));
+
+            // 账号可能在等锁期间被删除：此时既不该刷新，更不能把令牌写回去"复活"它。
+            if (latest is null)
+            {
+                throw new AccountUnavailableException(AccountDeletedMessage);
+            }
 
             var refreshed = await refresh(latest).ConfigureAwait(false);
+
+            // 刷新期间账号可能被删除，或被登录/编辑等其它路径更新：不要用旧快照盲写。
+            var current = _accounts.Accounts.FirstOrDefault(a =>
+                string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase));
+
+            // 刷新期间账号被删除：不能把刷新结果交回去，否则调用方会拿已删账号的令牌继续用。
+            if (current is null)
+            {
+                _log.Warn($"账号 {account.Name} 在刷新期间被删除，已放弃刷新结果");
+                throw new AccountUnavailableException(AccountDeletedMessage);
+            }
+
+            // 被登录/编辑等其它路径更新过：放弃写回旧快照，但仍可返回刚刷新好的令牌。
+            if (!ReferenceEquals(current, latest))
+            {
+                _log.Warn($"账号 {account.Name} 在刷新期间被修改，已放弃写回刷新结果");
+                return refreshed;
+            }
+
             _accounts.Update(refreshed);
             _config.Save();
             return refreshed;

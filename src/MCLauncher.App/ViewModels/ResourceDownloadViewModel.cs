@@ -1558,8 +1558,10 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 DetailName = match.Title;
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            // 这是 fire-and-forget 调用：网络异常漏出去会变成未观察任务，也不能让标题一直无提示。
+            _stack.Log.Warn("补全项目中文名失败", ex);
         }
     }
 

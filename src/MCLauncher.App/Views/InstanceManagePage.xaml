@@ -9,7 +9,7 @@
     <UserControl.Resources>
 
         <Style x:Key="ManageTabItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -21,10 +21,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -34,7 +34,7 @@
 
         <Style x:Key="SidebarButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -46,7 +46,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F2F7FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -58,7 +58,7 @@
             <Setter Property="Width" Value="28"/>
             <Setter Property="Height" Value="24"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="#5A5A5A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -68,7 +68,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EEF3F9"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -77,21 +77,21 @@
         </Style>
 
         <Style x:Key="ResourceItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd" Background="Transparent"
-                                BorderBrush="#F0F0F0" BorderThickness="0,0,0,1">
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F5F9FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -117,12 +117,12 @@
                         Margin="0,0,12,0"/>
                 <TextBlock Text="实例管理" Style="{StaticResource PageTitle}"/>
                 <TextBlock Text="{Binding InstanceDisplay}" FontSize="15" FontWeight="SemiBold"
-                           Foreground="#2F6FB6" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource AccentTextBrush}" Margin="10,0,0,0" VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" MaxWidth="240"/>
             </StackPanel>
             <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
                        Margin="12,0,0,0"
-                       Text="{Binding InstanceSubtitle}" FontSize="11" Foreground="#6A6A6A"
+                       Text="{Binding InstanceSubtitle}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                        TextTrimming="CharacterEllipsis" MaxWidth="200"/>
         </Grid>
 
@@ -133,11 +133,11 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="White" CornerRadius="6"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="0" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{Binding InstanceDirectory}"
-                               Margin="12,10,12,4" FontSize="10" Foreground="#6A6A6A"
+                               Margin="12,10,12,4" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding InstanceDirectory}"/>
 
@@ -147,8 +147,8 @@
                             <Style TargetType="Button" BasedOn="{StaticResource SidebarButtonStyle}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsSettingsMode}" Value="True">
-                                        <Setter Property="Background" Value="#E3F0FA"/>
-                                        <Setter Property="Foreground" Value="#2F6FB6"/>
+                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -166,8 +166,8 @@
                             <Style TargetType="Button" BasedOn="{StaticResource SidebarButtonStyle}">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsEngineMode}" Value="True">
-                                        <Setter Property="Background" Value="#E3F0FA"/>
-                                        <Setter Property="Foreground" Value="#2F6FB6"/>
+                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -180,7 +180,7 @@
                     </Button>
 
                     <TextBlock DockPanel.Dock="Top" Text="管理" Margin="12,8,0,4"
-                               FontSize="11" Foreground="#6A6A6A"/>
+                               FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"/>
 
                     <ListBox ItemsSource="{Binding Tabs}"
                              SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
@@ -192,7 +192,7 @@
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets"
-                                               FontSize="15" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                                               FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                     <TextBlock Text="{Binding Label}" Margin="10,0,0,0"
                                                VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -202,8 +202,8 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Column="2" Background="White" CornerRadius="6"
-                    BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1">
+            <Border Grid.Column="2" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <Grid>
                 <DockPanel>
                     <DockPanel.Style>
@@ -279,8 +279,8 @@
                                AllowsTransparency="True"
                                StaysOpen="True"
                                PopupAnimation="Fade">
-                            <Border Width="280" MaxHeight="400" Background="White" CornerRadius="6"
-                                    BorderBrush="#D8D8D8" BorderThickness="1" Padding="10,8">
+                            <Border Width="280" MaxHeight="400" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="6"
+                                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1" Padding="10,8">
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.18"/>
                                 </Border.Effect>
@@ -289,14 +289,14 @@
                                         <TextBlock Text="筛选" FontSize="12" FontWeight="SemiBold"
                                                    VerticalAlignment="Center"/>
                                         <Button HorizontalAlignment="Right" Content="全部" FontSize="11"
-                                                Foreground="#3F628E" Background="Transparent"
+                                                Foreground="{DynamicResource AccentTextBrush}" Background="Transparent"
                                                 BorderThickness="0" Cursor="Hand" Padding="2,0"
                                                 Command="{Binding ClearFiltersCommand}"
                                                 ToolTip="清空分类和运行环境筛选"/>
                                     </Grid>
 
                                     <TextBlock DockPanel.Dock="Bottom" Text="{Binding CategoryStatusText}"
-                                               Margin="0,6,0,0" FontSize="10.5" Foreground="#6A6A6A"
+                                               Margin="0,6,0,0" FontSize="10.5" Foreground="{DynamicResource TextTertiaryBrush}"
                                                TextWrapping="Wrap">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -314,7 +314,7 @@
                                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel>
                                             <TextBlock Text="从 Modrinth 分类" FontSize="11" FontWeight="SemiBold"
-                                                       Foreground="#5A5A5A" Margin="2,2,0,3"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,2,0,3"
                                                        Visibility="{Binding HasModrinthCategoryFilters, Converter={StaticResource BoolToVis}}"/>
                                             <ItemsControl ItemsSource="{Binding ModrinthCategoryFilters}">
                                                 <ItemsControl.ItemTemplate>
@@ -328,7 +328,7 @@
                                             </ItemsControl>
 
                                             <TextBlock Text="从 CurseForge 分类" FontSize="11" FontWeight="SemiBold"
-                                                       Foreground="#5A5A5A" Margin="2,8,0,3"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,8,0,3"
                                                        Visibility="{Binding HasCurseForgeCategoryFilters, Converter={StaticResource BoolToVis}}"/>
                                             <ItemsControl ItemsSource="{Binding CurseForgeCategoryFilters}">
                                                 <ItemsControl.ItemTemplate>
@@ -342,7 +342,7 @@
                                             </ItemsControl>
 
                                             <TextBlock Text="运行环境" FontSize="11" FontWeight="SemiBold"
-                                                       Foreground="#5A5A5A" Margin="2,8,0,3"/>
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,8,0,3"/>
                                             <ListBox ItemsSource="{Binding EnvironmentFilters}"
                                                      SelectedItem="{Binding SelectedEnvironmentFilter, Mode=TwoWay}"
                                                      Background="Transparent" BorderThickness="0"
@@ -351,7 +351,7 @@
                                                     <Style TargetType="ListBoxItem">
                                                         <Setter Property="Padding" Value="2,1"/>
                                                         <Setter Property="Cursor" Value="Hand"/>
-                                                        <Setter Property="Foreground" Value="#1A1A1A"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                                                         <Setter Property="Template">
                                                             <Setter.Value>
                                                                 <ControlTemplate TargetType="ListBoxItem">
@@ -362,11 +362,11 @@
                                                                     <ControlTemplate.Triggers>
                                                                         <Trigger Property="IsMouseOver" Value="True">
                                                                             <Setter TargetName="Bd" Property="Background"
-                                                                                    Value="#F2F6FC"/>
+                                                                                    Value="{DynamicResource AccentSoftBrush}"/>
                                                                         </Trigger>
                                                                         <Trigger Property="IsSelected" Value="True">
                                                                             <Setter TargetName="Bd" Property="Background"
-                                                                                    Value="#E3F0FA"/>
+                                                                                    Value="{DynamicResource AccentSoftBrush}"/>
                                                                         </Trigger>
                                                                     </ControlTemplate.Triggers>
                                                                 </ControlTemplate>
@@ -393,18 +393,18 @@
                                  ToolTip="按名称 / 文件名 / 版本搜索"/>
 
                         <TextBlock Grid.Column="7" VerticalAlignment="Center"
-                                   FontSize="11" Foreground="#6A6A6A"
+                                   FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                    Text="{Binding Items.Count, StringFormat=共 {0} 项}"/>
                     </Grid>
 
-                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="#F7F7F7"
-                            BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0">
-                        <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#5A5A5A"
+                    <Border DockPanel.Dock="Bottom" Padding="10,8" Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0">
+                        <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}"/>
                     </Border>
 
-                    <Border DockPanel.Dock="Bottom" Padding="10,6" Background="#FBFBFB"
-                            BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0"
+                    <Border DockPanel.Dock="Bottom" Padding="10,6" Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0"
                             Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <ItemsControl ItemsSource="{Binding DownloadFiles}"
@@ -441,7 +441,7 @@
                                                   CommandParameter="{Binding}"/>
 
                                         <Grid Grid.Column="1" Width="30" Height="30" VerticalAlignment="Center">
-                                            <Border Background="#F1F5F9" CornerRadius="5">
+                                            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Visibility" Value="Visible"/>
@@ -453,7 +453,7 @@
                                                     </Style>
                                                 </Border.Style>
                                                 <TextBlock Text="{Binding IconGlyph}" FontFamily="Segoe MDL2 Assets"
-                                                           FontSize="15" Foreground="#4A6FA5"
+                                                           FontSize="15" Foreground="{DynamicResource AccentTextBrush}"
                                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
                                             <Image Source="{Binding Icon}" Stretch="UniformToFill"
@@ -466,36 +466,36 @@
                                                 <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
                                                            TextTrimming="CharacterEllipsis" MaxWidth="240"
                                                            ToolTip="{Binding ToolTipText}"/>
-                                                <Border Background="#E8EEF7" CornerRadius="3"
+                                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="3"
                                                         Padding="5,1" Margin="8,0,0,0"
                                                         VerticalAlignment="Center"
                                                         Visibility="{Binding HasVersion, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding VersionText}" FontSize="10"
-                                                               Foreground="#3F628E"/>
+                                                               Foreground="{DynamicResource AccentTextBrush}"/>
                                                 </Border>
-                                                <Border Background="#EDE7F6" CornerRadius="3"
+                                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="3"
                                                         Padding="5,1" Margin="4,0,0,0"
                                                         VerticalAlignment="Center"
                                                         Visibility="{Binding HasLoader, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding LoaderText}" FontSize="10"
-                                                               Foreground="#6A4C93"/>
+                                                               Foreground="{DynamicResource AccentTextBrush}"/>
                                                 </Border>
-                                                <Border Background="#E7F3EA" CornerRadius="3"
+                                                <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="3"
                                                         Padding="5,1" Margin="4,0,0,0"
                                                         VerticalAlignment="Center"
                                                         Visibility="{Binding HasEnvironmentTag, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding EnvironmentText}" FontSize="10"
-                                                               Foreground="#3F7A46"/>
+                                                               Foreground="{DynamicResource SuccessTextBrush}"/>
                                                 </Border>
-                                                <Border Background="#FFF1D6" CornerRadius="3"
+                                                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="3"
                                                         Padding="5,1" Margin="4,0,0,0"
                                                         VerticalAlignment="Center"
                                                         Visibility="{Binding UpdateAvailable, Converter={StaticResource BoolToVis}}">
                                                     <TextBlock Text="{Binding UpdateVersionText, StringFormat=可更新 → {0}}"
-                                                               FontSize="10" Foreground="#A05A00"/>
+                                                               FontSize="10" Foreground="{DynamicResource WarningTextBrush}"/>
                                                 </Border>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="#6A6A6A"
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                                        Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
 
@@ -531,7 +531,7 @@
 
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Visibility="{Binding ShowEmptyHint, Converter={StaticResource BoolToVis}}">
-                            <TextBlock Text="{Binding EmptyHint}" FontSize="13" Foreground="#5A5A5A"
+                            <TextBlock Text="{Binding EmptyHint}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="360"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
@@ -555,14 +555,14 @@
 
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="20"
               Visibility="{Binding IsDetailOpen, Converter={StaticResource BoolToVis}}">
-            <Border Width="520" MaxHeight="460" Background="White" CornerRadius="8" Padding="18,16"
+            <Border Width="520" MaxHeight="460" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1">
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="{Binding DetailTitle}" FontSize="15" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding DetailSubtitle}" FontSize="11" Foreground="#6A6A6A"
+                        <TextBlock Text="{Binding DetailSubtitle}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                    Margin="0,4,0,0"/>
                     </StackPanel>
 
@@ -579,7 +579,7 @@
                     <TextBox Margin="0,10,0,0" Height="240" IsReadOnly="True"
                              Text="{Binding DetailText, Mode=OneWay}"
                              TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                             Background="#F7F8FA" BorderBrush="#E2E6EC" BorderThickness="1"
+                             Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                              Padding="8" FontSize="12" FontFamily="Microsoft YaHei UI, Segoe UI"/>
                 </DockPanel>
             </Border>
@@ -587,16 +587,16 @@
 
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="25"
               Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}">
-            <Border Width="480" MaxHeight="560" Background="White" CornerRadius="8" Padding="18,16"
+            <Border Width="480" MaxHeight="560" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1">
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <StackPanel>
-                    <TextBlock Text="检查更新" FontSize="15" FontWeight="SemiBold" Foreground="#1A1A1A"/>
+                    <TextBlock Text="检查更新" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBlock Text="{Binding UpdateDialogSubtitle}" Margin="0,4,0,0"
-                               FontSize="11" Foreground="#6A6A6A" TextTrimming="CharacterEllipsis"/>
+                               FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis"/>
 
                     <TextBlock Text="{Binding UpdateDialogStatus}" Margin="0,12,0,0"
-                               FontSize="12" Foreground="#5A5A5A" TextWrapping="Wrap"/>
+                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
 
                     <ScrollViewer MaxHeight="280" Margin="0,10,0,0"
                                   VerticalScrollBarVisibility="Auto"
@@ -604,22 +604,22 @@
                         <ItemsControl ItemsSource="{Binding UpdateItems}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="#F6F7F9" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+                                    <Border Background="{DynamicResource SubtleSurfaceBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
                                         <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                                   VerticalAlignment="Center">
                                             <StackPanel Margin="2,0,0,0">
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="#1A1A1A" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"
                                                                MaxWidth="300"/>
-                                                    <Border Background="#E8EEF7" CornerRadius="3" Padding="5,1"
+                                                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="3" Padding="5,1"
                                                             Margin="8,0,0,0" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding SourceText}" FontSize="10"
-                                                                   Foreground="#3F628E"/>
+                                                                   Foreground="{DynamicResource AccentTextBrush}"/>
                                                     </Border>
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding VersionText}" Margin="0,3,0,0"
-                                                           FontSize="10.5" Foreground="#6A6A6A"
+                                                           FontSize="10.5" Foreground="{DynamicResource TextTertiaryBrush}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </CheckBox>
@@ -641,10 +641,10 @@
                                Visibility="{Binding HasUpdateResult, Converter={StaticResource BoolToVis}}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="#2F6FB6"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding UpdateResultFailed}" Value="True">
-                                        <Setter Property="Foreground" Value="#C0392B"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>

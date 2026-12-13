@@ -6,7 +6,10 @@ namespace MCLauncher.Core.Services;
 public sealed class JsonConfigStore : IConfigStore
 {
     private readonly ILogger _log;
-    private bool _blockOverwrite;
+
+    // 按文件名记录，避免某个文件备份失败后连累其它配置文件无法保存。
+    private readonly HashSet<string> _blockedFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _blockGate = new();
 
     public JsonConfigStore(string configDirectory, ILogger log)
     {
@@ -36,7 +39,7 @@ public sealed class JsonConfigStore : IConfigStore
             _log.Error($"配置文件中的敏感字段无法解密，已备份原文件：{path}", ex);
             if (!PreserveUnreadableFile(path))
             {
-                _blockOverwrite = true;
+                BlockOverwrite(fileName);
             }
 
             return createDefault();
@@ -47,7 +50,7 @@ public sealed class JsonConfigStore : IConfigStore
             _log.Warn($"配置文件解析失败，已备份原文件：{path}", ex);
             if (!PreserveUnreadableFile(path))
             {
-                _blockOverwrite = true;
+                BlockOverwrite(fileName);
             }
 
             return createDefault();
@@ -56,7 +59,7 @@ public sealed class JsonConfigStore : IConfigStore
 
     public bool Save<T>(string fileName, T value) where T : class
     {
-        if (_blockOverwrite)
+        if (IsBlocked(fileName))
         {
             _log.Error($"上次配置文件没能备份，已拒绝覆盖：{Path.Combine(ConfigDirectory, fileName)}");
             return false;
@@ -72,6 +75,22 @@ public sealed class JsonConfigStore : IConfigStore
         {
             _log.Error($"配置文件写入失败：{path}", ex);
             return false;
+        }
+    }
+
+    private void BlockOverwrite(string fileName)
+    {
+        lock (_blockGate)
+        {
+            _blockedFiles.Add(fileName);
+        }
+    }
+
+    private bool IsBlocked(string fileName)
+    {
+        lock (_blockGate)
+        {
+            return _blockedFiles.Contains(fileName);
         }
     }
 

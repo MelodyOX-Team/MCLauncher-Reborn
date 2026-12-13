@@ -16,7 +16,22 @@
         <ScrollViewer x:Name="PageScroll" Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto">
             <StackPanel>
 
-                <TextBlock Text="游戏目录" Style="{StaticResource SectionTitle}" Margin="0,10,0,8"/>
+                <TextBlock Text="外观" Style="{StaticResource SectionTitle}" Margin="0,10,0,8"/>
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Content="跟随系统" GroupName="Theme"
+                                 IsChecked="{Binding IsThemeSystem, Mode=TwoWay}"
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <RadioButton Content="浅色" GroupName="Theme" Margin="20,0,0,0"
+                                 IsChecked="{Binding IsThemeLight, Mode=TwoWay}"
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <RadioButton Content="深色" GroupName="Theme" Margin="20,0,0,0"
+                                 IsChecked="{Binding IsThemeDark, Mode=TwoWay}"
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
+                           Text="默认跟随 Windows 的浅色/深色设置，系统切换时自动跟着变；也可以固定为浅色或深色。"/>
+
+                <TextBlock Text="游戏目录" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -43,7 +58,7 @@
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="版本列表源"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <ComboBox Grid.Row="0" Grid.Column="1" Width="180" Height="26" Margin="12,0,0,0"
                               HorizontalAlignment="Right" FontSize="13"
                               ItemsSource="{Binding DownloadSourceChoices}"
@@ -53,7 +68,7 @@
                               ToolTip="版本清单与版本 JSON 的获取源"/>
 
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="下载源" Margin="0,8,0,0"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <ComboBox Grid.Row="1" Grid.Column="1" Width="180" Height="26" Margin="12,8,0,0"
                               HorizontalAlignment="Right" FontSize="13"
                               ItemsSource="{Binding DownloadSourceChoices}"
@@ -63,7 +78,7 @@
                               ToolTip="客户端、依赖库与资源对象的下载源"/>
 
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="附加内容默认下载源" Margin="0,8,0,0"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <ComboBox Grid.Row="2" Grid.Column="1" Width="180" Height="26" Margin="12,8,0,0"
                               HorizontalAlignment="Right" FontSize="13"
                               ItemsSource="{Binding ContentSourceChoices}"
@@ -79,7 +94,7 @@
                 <RadioButton Content="自动选择线程数"
                              GroupName="DownloadThreads"
                              IsChecked="{Binding AutoDownloadThreads, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <Grid Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -89,7 +104,7 @@
                     <RadioButton Grid.Column="0" Content="自定义线程数"
                                  GroupName="DownloadThreads"
                                  IsChecked="{Binding CustomDownloadThreads, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A" VerticalAlignment="Center"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <Slider Grid.Column="1" Margin="16,0,12,0"
                             Minimum="1" Maximum="64"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -97,7 +112,7 @@
                             IsEnabled="{Binding CustomDownloadThreads}"
                             VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Width="110" TextAlignment="Right"
-                               VerticalAlignment="Center" FontSize="12" Foreground="#5A5A5A"
+                               VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                Text="{Binding DownloadThreadsText}"/>
                 </Grid>
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
@@ -107,16 +122,16 @@
                 <RadioButton Content="默认底图"
                              GroupName="BackgroundMode"
                              IsChecked="{Binding IsBackgroundDefault, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <RadioButton Content="目录模式（bgskin）" Margin="0,6,0,0"
                              GroupName="BackgroundMode"
                              IsChecked="{Binding IsBackgroundFolder, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Margin="24,3,0,0" Style="{StaticResource BodyText}"
                            Text="选择后自动创建该目录；把图片放进去，每次启动随机显示一张。"/>
                 <StackPanel Margin="24,4,0,0" Orientation="Horizontal"
                             Visibility="{Binding IsBackgroundFolder, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="{Binding BackgroundFolderPath}" FontSize="11" Foreground="#6A6A6A"
+                    <TextBlock Text="{Binding BackgroundFolderPath}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                VerticalAlignment="Center" MaxWidth="400" TextTrimming="CharacterEllipsis"/>
                     <Button Content="打开目录" Style="{StaticResource SkinButton}"
                             Command="{Binding OpenBackgroundFolderCommand}"
@@ -126,7 +141,7 @@
                 <RadioButton Content="自定义模式（目录或图片文件）" Margin="0,8,0,0"
                              GroupName="BackgroundMode"
                              IsChecked="{Binding IsBackgroundCustom, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <Grid Margin="24,4,0,0" IsEnabled="{Binding IsBackgroundCustom}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -148,7 +163,7 @@
                 <RadioButton Content="网络模式（图片 URL）" Margin="0,8,0,0"
                              GroupName="BackgroundMode"
                              IsChecked="{Binding IsBackgroundNetwork, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBox Margin="24,4,0,0" Height="26" FontSize="12"
                          VerticalContentAlignment="Center" Padding="6,0"
                          IsEnabled="{Binding IsBackgroundNetwork}"
@@ -177,13 +192,13 @@
                 <ListBox x:Name="JavaListBox"
                          ItemsSource="{Binding Javas}" SelectedItem="{Binding SelectedJava, Mode=TwoWay}"
                          Height="96" Margin="0,8,0,0"
-                         Background="White" BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="1"
+                         Background="{DynamicResource InsetSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                          PreviewMouseWheel="JavaList_PreviewMouseWheel">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Margin="6,4">
                                 <TextBlock Text="{Binding Display}" FontSize="12"/>
-                                <TextBlock Text="{Binding Path}" FontSize="11" Foreground="#6A6A6A"
+                                <TextBlock Text="{Binding Path}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DataTemplate>
@@ -194,16 +209,16 @@
 
                 <TextBlock Text="内存" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="最大" VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                    <TextBlock Text="最大" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBox Text="{Binding MaxMemoryMb, UpdateSourceTrigger=LostFocus}"
                              Width="90" Margin="8,0,0,0"
                              Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
-                    <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
-                    <TextBlock Text="初始" VerticalAlignment="Center" Margin="24,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
+                    <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock Text="初始" VerticalAlignment="Center" Margin="24,0,0,0" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBox Text="{Binding MinMemoryMb, UpdateSourceTrigger=LostFocus}"
                              Width="90" Margin="8,0,0,0"
                              Height="26" VerticalContentAlignment="Center" Padding="6,0" FontSize="13"/>
-                    <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="#1A1A1A"/>
+                    <TextBlock Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </StackPanel>
 
                 <TextBlock Text="游戏窗口" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
@@ -221,7 +236,7 @@
                     <RadioButton Grid.Row="0" Grid.Column="0" Content="窗口化"
                                  GroupName="GameWindow"
                                  IsChecked="{Binding IsWindowed, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A" VerticalAlignment="Center"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <ComboBox Grid.Row="0" Grid.Column="1"
                               Margin="16,0,0,0" Width="160" Height="26"
                               HorizontalAlignment="Left"
@@ -235,11 +250,11 @@
                     <RadioButton Grid.Row="1" Grid.Column="0" Content="全屏" Margin="0,8,0,0"
                                  GroupName="GameWindow"
                                  IsChecked="{Binding IsFullscreen, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <RadioButton Grid.Row="2" Grid.Column="0" Content="最大化" Margin="0,8,0,0"
                                  GroupName="GameWindow"
                                  IsChecked="{Binding IsMaximized, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </Grid>
                 <TextBlock Margin="0,8,0,0" Style="{StaticResource BodyText}"
                            TextWrapping="Wrap"
@@ -249,7 +264,7 @@
                 <RadioButton Content="不自动进入"
                              GroupName="QuickPlay"
                              IsChecked="{Binding IsQuickPlayNone, Mode=TwoWay}"
-                             FontSize="13" Foreground="#1A1A1A"/>
+                             FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -258,7 +273,7 @@
                     <RadioButton Grid.Column="0" Content="进入多人游戏"
                                  GroupName="QuickPlay"
                                  IsChecked="{Binding IsQuickPlayMultiplayer, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A" VerticalAlignment="Center"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <TextBox Grid.Column="1" Margin="12,0,0,0" Height="26"
                              VerticalContentAlignment="Center" Padding="6,0" FontSize="13"
                              IsEnabled="{Binding IsQuickPlayMultiplayer}"
@@ -273,7 +288,7 @@
                     <RadioButton Grid.Column="0" Content="进入单人存档"
                                  GroupName="QuickPlay"
                                  IsChecked="{Binding IsQuickPlaySingleplayer, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A" VerticalAlignment="Center"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <TextBox Grid.Column="1" Margin="12,0,0,0" Height="26"
                              VerticalContentAlignment="Center" Padding="6,0" FontSize="13"
                              IsEnabled="{Binding IsQuickPlaySingleplayer}"
@@ -288,7 +303,7 @@
                     <RadioButton Grid.Column="0" Content="进入 Realms"
                                  GroupName="QuickPlay"
                                  IsChecked="{Binding IsQuickPlayRealms, Mode=TwoWay}"
-                                 FontSize="13" Foreground="#1A1A1A" VerticalAlignment="Center"/>
+                                 FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                     <TextBox Grid.Column="1" Margin="12,0,0,0" Height="26"
                              VerticalContentAlignment="Center" Padding="6,0" FontSize="13"
                              IsEnabled="{Binding IsQuickPlayRealms}"
@@ -344,21 +359,21 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="游戏进程优先级"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <ComboBox Grid.Row="0" Grid.Column="1" Width="220" Height="26" Margin="12,0,0,0"
                               HorizontalAlignment="Left" FontSize="13"
                               ItemsSource="{Binding ProcessPriorityChoices}"
                               DisplayMemberPath="Label" SelectedValuePath="Value"
                               SelectedValue="{Binding ProcessPriority, Mode=TwoWay}"/>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="游戏启动后" Margin="0,8,0,0"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <ComboBox Grid.Row="1" Grid.Column="1" Width="220" Height="26" Margin="12,8,0,0"
                               HorizontalAlignment="Left" FontSize="13"
                               ItemsSource="{Binding LauncherVisibilityChoices}"
                               DisplayMemberPath="Label" SelectedValuePath="Value"
                               SelectedValue="{Binding LauncherVisibility, Mode=TwoWay}"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="主菜单版本类型" Margin="0,8,0,0"
-                               VerticalAlignment="Center" FontSize="13" Foreground="#1A1A1A"/>
+                               VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                     <TextBox Grid.Row="2" Grid.Column="1" Width="220" Height="26" Margin="12,8,0,0"
                              HorizontalAlignment="Left" FontSize="13"
                              VerticalContentAlignment="Center" Padding="6,0"
@@ -372,7 +387,7 @@
                 <TextBlock Text="启动前检查" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <CheckBox Content="跳过完整性与缺失文件检查（启动更快，缺文件时可能直接启动失败）"
                           IsChecked="{Binding SkipIntegrityCheck}"
-                          FontSize="13" Foreground="#1A1A1A"/>
+                          FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
 
                 <TextBlock Text="自定义命令" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <TextBlock Style="{StaticResource BodyText}" Text="包装命令（放在 java 命令前面，可选）"/>
@@ -391,7 +406,7 @@
                 <TextBlock Text="版本隔离" Style="{StaticResource SectionTitle}" Margin="0,18,0,8"/>
                 <CheckBox Content="默认启用版本隔离（mods / 存档与其它版本分开）"
                           IsChecked="{Binding DefaultIsolation}"
-                          FontSize="13" Foreground="#1A1A1A"/>
+                          FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyText}"
                            Text="实例设置里可以单独覆盖，选择「跟随全局」时就按这里的值。"/>
 

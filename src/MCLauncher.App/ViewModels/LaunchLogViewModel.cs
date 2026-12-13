@@ -19,6 +19,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
     private string _logText = string.Empty;
     private string _sourceText = "尚未读取日志文件";
     private bool _hasProcessOutput;
+    private int _rebuildPending;
 
     public LaunchLogViewModel(LauncherStack stack)
     {
@@ -232,7 +233,31 @@ public sealed class LaunchLogViewModel : ViewModelBase
             }
         }
 
-        RebuildText();
+        ScheduleRebuild();
+    }
+
+    // 每来一行都整串重建最多 3000 行是 O(n²)，合并成每个 UI 周期最多重建一次。
+    private void ScheduleRebuild()
+    {
+        if (Interlocked.Exchange(ref _rebuildPending, 1) != 0)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            Interlocked.Exchange(ref _rebuildPending, 0);
+            RebuildText();
+            return;
+        }
+
+        // 必须排队到下一个 UI 周期：即使当前就在 UI 线程上，也不能同步重建，否则节流形同虚设。
+        dispatcher.BeginInvoke(() =>
+        {
+            Interlocked.Exchange(ref _rebuildPending, 0);
+            RebuildText();
+        });
     }
 
     private void RebuildText()

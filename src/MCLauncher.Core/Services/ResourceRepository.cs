@@ -288,7 +288,23 @@ public sealed class ResourceRepository
                 return false;
             }
 
-            File.Copy(sourcePath, Path.Combine(directory, name), overwrite: true);
+            var fileTarget = Path.Combine(directory, name);
+
+            // 同名文件可能以 .disabled 形式存在（已禁用），直接覆盖会留下两份同名资源。
+            var disabledTarget = fileTarget + DisabledSuffix;
+            if (File.Exists(disabledTarget))
+            {
+                try
+                {
+                    File.Delete(disabledTarget);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _log.Warn($"导入覆盖时删除禁用副本失败：{disabledTarget}", ex);
+                }
+            }
+
+            File.Copy(sourcePath, fileTarget, overwrite: true);
             _log.Info($"已导入 {DisplayName(kind)}：{name}");
             return true;
         }
@@ -422,6 +438,7 @@ public sealed class ResourceRepository
             if (mod is not null)
             {
                 resource.DisplayName = mod.Name ?? mod.Id ?? resource.DisplayName;
+                resource.ModId = mod.Id;
                 resource.Version = mod.Version;
                 resource.Description = mod.Description;
                 resource.Loader = "Fabric";
@@ -443,6 +460,7 @@ public sealed class ResourceRepository
             if (quilt?.Loader is { } quiltLoader)
             {
                 resource.DisplayName = quiltLoader.Metadata?.Name ?? quiltLoader.Id ?? resource.DisplayName;
+                resource.ModId = quiltLoader.Id;
                 resource.Version = quiltLoader.Version;
                 resource.Description = quiltLoader.Metadata?.Description;
                 resource.Loader = "Quilt";
@@ -492,6 +510,11 @@ public sealed class ResourceRepository
             else if (trimmed.StartsWith("logoFile", StringComparison.OrdinalIgnoreCase))
             {
                 logoFile = ExtractTomlValue(trimmed);
+            }
+            else if (resource.ModId is null && trimmed.StartsWith("modId", StringComparison.OrdinalIgnoreCase))
+            {
+                // [[mods]] 里第一个 modId 是 jar 自己的 ID，后面 [[dependencies]] 的 modId 是别人的
+                resource.ModId = ExtractTomlValue(trimmed);
             }
         }
 

@@ -269,7 +269,8 @@ public sealed class McmodService
     {
         slug = string.Empty;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || !uri.Host.Contains("curseforge.com", StringComparison.OrdinalIgnoreCase))
+            || !(uri.Host.Equals("curseforge.com", StringComparison.OrdinalIgnoreCase)
+                 || uri.Host.EndsWith(".curseforge.com", StringComparison.OrdinalIgnoreCase)))
         {
             return false;
         }

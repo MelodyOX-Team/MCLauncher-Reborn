@@ -238,7 +238,7 @@ public sealed class AccountTests
 
             File.WriteAllText(
                 path,
-                "{\"version\":1,\"protector\":\"tpm2\","
+                "{\"version\":1,\"protector\":\"bogus\","
                 + "\"machineKey\":\"MCLauncherReborn-Accounts-v1\",\"outer\":\"AAAA\",\"payload\":\"AAAA\"}");
 
             var service = new AccountService(config, log);
@@ -251,6 +251,30 @@ public sealed class AccountTests
             service.AddOffline("重新添加");
             Assert.True(File.Exists(path));
             Assert.Equal("重新添加", Assert.Single(new AccountService(config, log).Accounts).Name);
+        });
+    }
+
+    [Fact]
+    public void TPM不可用时不隔离账号文件且不清空指向()
+    {
+        WithConfig((config, log, dir) =>
+        {
+            var path = Path.Combine(config.ConfigDirectory, AccountStore.FileName);
+            config.Settings.SelectedAccountUuid = "d958d2314b274db180f07c59a04ec611";
+            config.Save();
+
+            File.WriteAllText(
+                path,
+                "{\"version\":1,\"protector\":\"tpm2\","
+                + "\"machineKey\":\"MCLauncherReborn-Accounts-v1\",\"outer\":\"AAAA\",\"payload\":\"AAAA\"}");
+
+            var service = new AccountService(config, log);
+
+            // TPM 打不开/解不开属于「暂不可用」：原文件必须原样留下，下次启动还能重试。
+            Assert.Empty(service.Accounts);
+            Assert.True(File.Exists(path));
+            Assert.Empty(Directory.GetFiles(config.ConfigDirectory, "accounts-unreadable-*.json"));
+            Assert.Equal("d958d2314b274db180f07c59a04ec611", config.Settings.SelectedAccountUuid);
         });
     }
 

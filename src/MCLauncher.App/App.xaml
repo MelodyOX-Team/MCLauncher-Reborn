@@ -1,10 +1,12 @@
-﻿<Application x:Class="MCLauncher.App.App"
+<Application x:Class="MCLauncher.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:MCLauncher.App">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <!-- 第一个是主题字典，ThemeService 在运行时整份替换为 Theme.Dark.xaml -->
+                <ResourceDictionary Source="Themes/Theme.Light.xaml"/>
                 <ResourceDictionary Source="Themes/Skin.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

@@ -42,6 +42,7 @@ public static class ArchiveUtil
         using var archive = ZipFile.OpenRead(archivePath);
         var extracted = new List<string>();
         var totalBytes = 0L;
+        var actualBytes = 0L;
         var entryCount = 0;
 
         try
@@ -54,7 +55,7 @@ public static class ArchiveUtil
                 }
 
                 GuardLimits(entry, ref entryCount, ref totalBytes);
-                extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite));
+                extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite, ref actualBytes));
             }
         }
         catch
@@ -75,6 +76,7 @@ public static class ArchiveUtil
         using var archive = ZipFile.OpenRead(archivePath);
         var extracted = new List<string>();
         var totalBytes = 0L;
+        var actualBytes = 0L;
         var entryCount = 0;
 
         try
@@ -87,7 +89,7 @@ public static class ArchiveUtil
                 }
 
                 GuardLimits(entry, ref entryCount, ref totalBytes);
-                extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite));
+                extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite, ref actualBytes));
             }
         }
         catch
@@ -104,6 +106,7 @@ public static class ArchiveUtil
         var blocked = new List<string>();
         var extracted = new List<string>();
         var totalBytes = 0L;
+        var actualBytes = 0L;
         var entryCount = 0;
 
         using var archive = ZipFile.OpenRead(archivePath);
@@ -121,7 +124,7 @@ public static class ArchiveUtil
 
                 try
                 {
-                    extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite: true));
+                    extracted.Add(ExtractEntry(entry, destinationDirectory, overwrite: true, ref actualBytes));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -279,7 +282,11 @@ public static class ArchiveUtil
     private static bool ShouldSkipBasic(ZipArchiveEntry entry) =>
         string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/');
 
-    private static string ExtractEntry(ZipArchiveEntry entry, string destinationDirectory, bool overwrite)
+    private static string ExtractEntry(
+        ZipArchiveEntry entry,
+        string destinationDirectory,
+        bool overwrite,
+        ref long actualBytes)
     {
         var target = Path.GetFullPath(Path.Combine(destinationDirectory, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
 
@@ -291,18 +298,88 @@ public static class ArchiveUtil
 
         PathUtil.EnsureParentDirectory(target);
 
+        // overwrite=false 时目标已存在属于预期失败，不能把用户原有文件当成自己的半成品删掉。
+        var existedBefore = File.Exists(target);
+
         // 安全软件可能在文件刚落地时独占扫描，等一会儿再试。
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                entry.ExtractToFile(target, overwrite);
+                CopyEntryToFile(entry, target, overwrite, ref actualBytes);
                 return target;
             }
-            catch (Exception ex) when (attempt < 3 && (ex is IOException or UnauthorizedAccessException))
+            catch (Exception ex) when (attempt < 3 && (ex is IOException or UnauthorizedAccessException)
+                                       && (overwrite || !existedBefore))
             {
+                // 重试前先删掉写了一半的文件，否则下一次还会撞上占用。
+                TryDeleteFile(target);
                 System.Threading.Thread.Sleep(TimeSpan.FromMilliseconds(150 * attempt));
             }
+            catch
+            {
+                // 半成品不会被登记进调用方的清理列表，失败时必须在这里删掉。
+                if (overwrite || !existedBefore)
+                {
+                    TryDeleteFile(target);
+                }
+
+                throw;
+            }
+        }
+    }
+
+    private static void CopyEntryToFile(
+        ZipArchiveEntry entry,
+        string target,
+        bool overwrite,
+        ref long actualBytes)
+    {
+        using var source = entry.Open();
+        using var destination = new FileStream(
+            target,
+            overwrite ? FileMode.Create : FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None,
+            81920);
+
+        var buffer = new byte[81920];
+        var written = 0L;
+
+        while (true)
+        {
+            var read = source.Read(buffer, 0, buffer.Length);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            written += read;
+
+            // 中央目录声明的 Length 可以伪造，必须按实际写出字节再判一次。
+            if (actualBytes + written > MaxUncompressedBytes)
+            {
+                throw new InvalidDataException(
+                    $"压缩包实际解压后超过大小上限（{MaxUncompressedBytes} 字节）：{entry.FullName}");
+            }
+
+            destination.Write(buffer, 0, read);
+        }
+
+        actualBytes += written;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

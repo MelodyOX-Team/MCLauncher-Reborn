@@ -44,6 +44,13 @@ public sealed class LauncherUpdater
     {
         ArgumentNullException.ThrowIfNull(asset);
 
+        if (string.IsNullOrWhiteSpace(asset.Sha256))
+        {
+            // 只比大小 + MZ 头挡不住镜像 / CDN 投毒，没有 SHA-256 就不自动更新。
+            _log.Warn($"更新资产 {asset.Name} 没有提供 SHA-256，已拒绝自动更新");
+            return null;
+        }
+
         var target = StagedFile;
         PathUtil.EnsureParentDirectory(target);
 

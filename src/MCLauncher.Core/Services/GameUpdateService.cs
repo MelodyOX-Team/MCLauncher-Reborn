@@ -431,12 +431,16 @@ public sealed class GameUpdateService
 
         foreach (var dependency in dependencies)
         {
+            // 本地已有同一模组（版本号不同）时直接替换，否则会下载成「名字 (2).jar」留下两个版本
+            var replacePath = FindExistingMod(instanceDirectory, dependency.File.FileName);
+
             var result = await _resourceDownloads.DownloadAsync(
                 new ResourceDownloadRequest
                 {
                     Kind = ResourceKind.Mod,
                     File = dependency.File,
                     InstanceDirectory = instanceDirectory,
+                    ReplacePath = replacePath,
                 },
                 progress,
                 ct).ConfigureAwait(false);
@@ -446,8 +450,53 @@ public sealed class GameUpdateService
                 failed.Add(dependency);
                 _log.Warn($"安装前置模组 {dependency.Name} 失败：{result.Error}");
             }
+            else if (replacePath is not null)
+            {
+                _log.Info($"前置模组 {dependency.Name} 本地已有旧版本，已替换：{Path.GetFileName(replacePath)}");
+            }
         }
 
         return failed;
+    }
+
+    // 按文件名主干（去掉版本号和加载器后缀）找同目录下已启用的同名模组；
+    // 已禁用的旧版本不参与替换，否则新文件会被一起禁用，前置还是缺。
+    private string? FindExistingMod(string instanceDirectory, string newFileName)
+    {
+        var key = ResourceName.FromFileName(newFileName);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        var directory = ResourceRepository.GetDirectory(instanceDirectory, ResourceKind.Mod);
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(directory, "*.jar"))
+            {
+                var name = Path.GetFileName(path);
+                if (name.EndsWith(ResourceRepository.DisabledSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.Equals(ResourceName.FromFileName(name), key, StringComparison.Ordinal))
+                {
+                    return path;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 目录读不了就退回普通安装
+            _log.Warn($"扫描实例模组目录失败：{directory}", ex);
+        }
+
+        return null;
     }
 }

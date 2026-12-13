@@ -7,9 +7,11 @@
              d:DesignHeight="450" d:DesignWidth="720">
     <UserControl.Resources>
         <Style x:Key="MethodCard" TargetType="Button">
-            <Setter Property="Background" Value="#F7F9FC"/>
-            <Setter Property="BorderBrush" Value="#E2E6EC"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
+            <!-- 卡片标题靠继承取色，不显式给就会落到系统默认的前景色，深色下不可读 -->
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
@@ -25,8 +27,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#EEF4FB"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#BBD2EA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -36,30 +38,31 @@
 
         <Style x:Key="FieldLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
         <Style x:Key="HintText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Foreground" Value="#6A6A6A"/>
+            <!-- 这页的说明文字是正文而非脚注，三级灰在深色下只有 4.9:1，读起来发虚 -->
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
         </Style>
 
         <Style x:Key="StatusText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Foreground" Value="#4A4A4A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,6,0,0"/>
         </Style>
 
         <Style x:Key="SmallListBox" TargetType="ListBox">
-            <Setter Property="Background" Value="#F7F9FC"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="6,4"/>
             <Setter Property="FontSize" Value="11.5"/>
-            <Setter Property="Foreground" Value="#5A5A5A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         </Style>
 
         <DataTemplate x:Key="LineTemplate">
@@ -92,13 +95,13 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0" Margin="0,0,0,8" Padding="10,8" CornerRadius="5"
-                    Background="#FFF7E6" BorderBrush="#F0D9A8" BorderThickness="1"
+                    Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
                     Visibility="{Binding ShowLauncherVisibilityReminder, Converter={StaticResource BoolToVis}}">
                 <StackPanel>
                     <TextBlock Text="联机需要启动器保持可见" FontSize="12" FontWeight="SemiBold"
-                               Foreground="#8A5A00"/>
+                               Foreground="{DynamicResource WarningTextBrush}"/>
                     <TextBlock Text="{Binding LauncherVisibilityReminderText}" FontSize="11.5"
-                               Foreground="#8A5A00" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                               Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
             </Border>
 
@@ -115,7 +118,7 @@
                           SelectedItem="{Binding SelectedInstance, Mode=TwoWay}"
                           DisplayMemberPath="Display"/>
                 <TextBlock Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center"
-                           FontSize="11" Foreground="#6A6A6A"
+                           FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                            Text="{Binding SelectedInstanceSummary}" TextTrimming="CharacterEllipsis"/>
             </Grid>
 
@@ -133,12 +136,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                                           Foreground="#4A6FA5" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="好友直连" FontSize="14" FontWeight="SemiBold"/>
-                                        <Border Background="#EDF5EA" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
-                                            <TextBlock Text="无需第三方账号" FontSize="10" Foreground="#3F7A46"/>
+                                        <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
+                                            <TextBlock Text="无需第三方账号" FontSize="10" Foreground="{DynamicResource SuccessTextBrush}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource HintText}"
@@ -155,12 +158,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#xE968;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                                           Foreground="#B26A00" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource WarningTextBrush}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="樱花穿透" FontSize="14" FontWeight="SemiBold"/>
-                                        <Border Background="#FFF3E0" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
-                                            <TextBlock Text="需自备访问密钥" FontSize="10" Foreground="#B26A00"/>
+                                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
+                                            <TextBlock Text="需自备访问密钥" FontSize="10" Foreground="{DynamicResource WarningTextBrush}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource HintText}"
@@ -177,12 +180,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                                           Foreground="#7A5AA0" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="陶瓦联机" FontSize="14" FontWeight="SemiBold"/>
-                                        <Border Background="#F1EDF8" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
-                                            <TextBlock Text="房间码 · 独立开源" FontSize="10" Foreground="#7A5AA0"/>
+                                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="3" Padding="5,1" Margin="8,0,0,0">
+                                            <TextBlock Text="房间码 · 独立开源" FontSize="10" Foreground="{DynamicResource AccentTextBrush}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Style="{StaticResource HintText}"
@@ -284,16 +287,16 @@
                                     ToolTip="删除本启动器添加的 Windows 防火墙入站规则（需要管理员授权）"
                                     Command="{Binding RemoveFirewallCommand}"/>
                             <TextBlock VerticalAlignment="Center" Margin="12,0,0,0"
-                                       FontSize="11" Foreground="#6A6A6A"
+                                       FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                        Text="{Binding DirectConnectionsText}"/>
                         </StackPanel>
 
                         <TextBlock Text="{Binding DirectStatus}" Style="{StaticResource StatusText}"/>
 
-                        <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF1F0"
-                                BorderBrush="#E8B4B0" BorderThickness="1"
+                        <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="{DynamicResource DangerSoftBrush}"
+                                BorderBrush="{DynamicResource DangerBorderBrush}" BorderThickness="1"
                                 Visibility="{Binding DirectLanOnly, Converter={StaticResource BoolToVis}}">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="#B23B3B"
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource DangerTextBrush}"
                                        Text="未获取到公网地址：当前房间只能由同一局域网联机，局域网外的好友无法连接。可改用樱花穿透或陶瓦联机。"/>
                         </Border>
 
@@ -391,10 +394,10 @@
                                                   Cursor="Hand"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
-                                                       Foreground="#1A1A1A" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="#6A6A6A"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"
                                                        TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding StateText}" FontSize="10" Foreground="#6A6A6A"/>
+                                            <TextBlock Text="{Binding StateText}" FontSize="10" Foreground="{DynamicResource TextTertiaryBrush}"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button Content="删除" Width="48" Height="24" FontSize="11"
@@ -410,10 +413,10 @@
                         <ProgressBar Height="3" Margin="0,4,0,0" IsIndeterminate="True"
                                      Visibility="{Binding IsFrpBusy, Converter={StaticResource BoolToVis}}"/>
 
-                        <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap">
+                        <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap">
                             <Run Text="勾选要穿透的隧道（可同时勾选多条，例如 Minecraft TCP + 语音模组 UDP），然后点「启动穿透」。"/>
-                            <Run Text=" " Foreground="#6A6A6A"/>
-                            <Run Text="封禁或离线状态的隧道无法启动。" Foreground="#6A6A6A"/>
+                            <Run Text=" " Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            <Run Text="封禁或离线状态的隧道无法启动。" Foreground="{DynamicResource TextTertiaryBrush}"/>
                         </TextBlock>
 
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
@@ -473,7 +476,7 @@
                         <ProgressBar Height="4" Margin="0,6,0,0" Minimum="0" Maximum="1"
                                      Value="{Binding TcInstallProgress, Mode=OneWay}"
                                      Visibility="{Binding IsTcInstalling, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Text="{Binding TcSpeedText}" FontSize="11" Foreground="#6A6A6A"
+                        <TextBlock Text="{Binding TcSpeedText}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                    Margin="0,3,0,0"
                                    Visibility="{Binding IsTcSpeedVisible, Converter={StaticResource BoolToVis}}"/>
 
@@ -489,7 +492,7 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                                               Foreground="#4A6FA5" VerticalAlignment="Center"/>
+                                               Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="创建房间（房主）" FontSize="14" FontWeight="SemiBold"/>
                                         <TextBlock Style="{StaticResource HintText}"
@@ -506,11 +509,11 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="&#xE8FA;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                                               Foreground="#7A5AA0" VerticalAlignment="Center"/>
+                                               Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center"/>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="加入房间（房客）" FontSize="14" FontWeight="SemiBold"/>
                                         <TextBlock Style="{StaticResource HintText}"
-                                                   Text="输入好友发来的房间码，连接成功后会自动启动游戏并进入服务器。"/>
+                                                   Text="输入好友发来的房间码，连接成功后打开游戏，在「局域网世界」中双击陶瓦联机大厅进入。"/>
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -544,11 +547,11 @@
                             <ProgressBar Height="6" IsIndeterminate="True" Minimum="0" Maximum="1"/>
                             <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
 
-                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF7E6"
-                                    BorderBrush="#F0D9A8" BorderThickness="1"
+                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="{DynamicResource WarningSoftBrush}"
+                                    BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
                                     Visibility="{Binding TcShowDifficulty, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="{Binding TcDifficultyText}" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="#8A5A00"/>
+                                           Foreground="{DynamicResource WarningTextBrush}"/>
                             </Border>
 
                             <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
@@ -598,11 +601,11 @@
                             <ProgressBar Height="6" Minimum="0" Maximum="1" Value="1"/>
                             <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"/>
 
-                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="#FFF7E6"
-                                    BorderBrush="#F0D9A8" BorderThickness="1"
+                            <Border Margin="0,6,0,0" Padding="10,8" CornerRadius="5" Background="{DynamicResource WarningSoftBrush}"
+                                    BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
                                     Visibility="{Binding TcShowDifficulty, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="{Binding TcDifficultyText}" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="#8A5A00"/>
+                                           Foreground="{DynamicResource WarningTextBrush}"/>
                             </Border>
 
                             <TextBlock Text="房间成员" Style="{StaticResource HintText}" Margin="0,8,0,2"
@@ -639,7 +642,7 @@
                                     Visibility="{Binding TcShowError, Converter={StaticResource BoolToVis}}">
                             <ProgressBar Height="6" Minimum="0" Maximum="1" Value="1"/>
                             <TextBlock Text="{Binding TcStatusText}" Style="{StaticResource StatusText}"
-                                       Foreground="#B23B3B"/>
+                                       Foreground="{DynamicResource DangerTextBrush}"/>
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                 <Button Style="{StaticResource SkinButton}" Content="返回陶瓦主页"
                                         Width="110" Height="26" FontSize="12"
@@ -656,9 +659,9 @@
 
         <Grid Grid.RowSpan="2" Background="#66000000" Panel.ZIndex="20"
               Visibility="{Binding IsTunnelEditorOpen, Converter={StaticResource BoolToVis}}">
-            <Border Width="430" Background="White" CornerRadius="8" Padding="18,16"
+            <Border Width="430" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1">
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <StackPanel>
                     <Grid>
                         <TextBlock Text="新建隧道" FontSize="15" FontWeight="SemiBold"/>

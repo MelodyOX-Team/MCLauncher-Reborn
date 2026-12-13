@@ -147,7 +147,12 @@ public sealed partial class JavaService
         }
 
         found.Sort((a, b) => b.SortKey.CompareTo(a.SortKey));
-        _cache = found;
+
+        // 取消时结果可能不完整，写进缓存会让后续误判「没有可用 Java」并重复下载 JDK。
+        if (!ct.IsCancellationRequested)
+        {
+            _cache = found;
+        }
 
         _log.Info(found.Count == 0
             ? "没有发现可用的 Java 运行时"

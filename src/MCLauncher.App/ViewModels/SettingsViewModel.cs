@@ -52,7 +52,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private readonly AsyncRelayCommand _detectJavaCommand;
     private readonly DispatcherTimer _backgroundApplyTimer;
 
-    private string _statusText = "修改后点「保存设置」生效";
+    private string _statusText = "修改会立即生效，点「保存设置」可立即写入磁盘";
     private bool _isBusy;
     private DetectedJava? _selectedJava;
 
@@ -250,6 +250,52 @@ public sealed class SettingsViewModel : ViewModelBase
         : $"{_stack.Config.Settings.DownloadThreads} 线程";
 
     public string BackgroundFolderPath => BackgroundPicker.FolderPath(AppContext.BaseDirectory);
+
+    public bool IsThemeSystem
+    {
+        get => _stack.Config.Settings.Theme == AppTheme.System;
+        set
+        {
+            if (value)
+            {
+                SetTheme(AppTheme.System);
+            }
+        }
+    }
+
+    public bool IsThemeLight
+    {
+        get => _stack.Config.Settings.Theme == AppTheme.Light;
+        set
+        {
+            if (value)
+            {
+                SetTheme(AppTheme.Light);
+            }
+        }
+    }
+
+    public bool IsThemeDark
+    {
+        get => _stack.Config.Settings.Theme == AppTheme.Dark;
+        set
+        {
+            if (value)
+            {
+                SetTheme(AppTheme.Dark);
+            }
+        }
+    }
+
+    private void SetTheme(AppTheme theme)
+    {
+        _stack.Config.Settings.Theme = theme;
+        ThemeService.Apply(theme);
+
+        OnPropertyChanged(nameof(IsThemeSystem));
+        OnPropertyChanged(nameof(IsThemeLight));
+        OnPropertyChanged(nameof(IsThemeDark));
+    }
 
     public bool IsBackgroundDefault
     {
@@ -510,16 +556,22 @@ public sealed class SettingsViewModel : ViewModelBase
                 return;
             }
 
-            if (normalized is not null && Directory.Exists(normalized))
+            if (normalized is null)
+            {
+                _stack.Config.Settings.SelectedGameFolder = null;
+                _stack.Config.Save();
+            }
+            else if (Directory.Exists(normalized))
             {
                 _stack.SelectGameFolder(normalized);
             }
             else
             {
-                _stack.Config.Settings.SelectedGameFolder = normalized;
-                _stack.Config.Save();
+                // 手输错路径不能直接落盘：整个启动器会按错误目录工作且界面没有提示。
+                StatusText = $"目录不存在，已保留原设置：{normalized}";
             }
 
+            // 无论成功与否都刷新显示，失败时输入框回滚到旧值。
             OnPropertyChanged();
         }
     }
@@ -908,10 +960,16 @@ public sealed class SettingsViewModel : ViewModelBase
 
     private void Save()
     {
+        var backgroundChanged = _backgroundDirty;
         var saved = _stack.Config.Save();
         _backgroundApplyTimer.Stop();
-        App.RefreshBackground();
-        ClearBackgroundDirty();
+
+        // 只有背景相关字段改过才重设背景：网络模式会重新下载，无条件刷新会先闪回默认底图。
+        if (backgroundChanged)
+        {
+            App.RefreshBackground();
+            ClearBackgroundDirty();
+        }
 
         if (!saved)
         {

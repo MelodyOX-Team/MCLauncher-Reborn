@@ -171,6 +171,29 @@ public sealed class HttpDownloaderTests
     }
 
     [Fact]
+    public async Task 只有大小约束时416不会把空洞分片当成完整文件()
+    {
+        using var temp = new TempDirectory();
+        var data = Encoding.UTF8.GetBytes(Content);
+        var handler = new FakeHttpHandler(
+            Content,
+            rangeErrorStatus: System.Net.HttpStatusCode.RequestedRangeNotSatisfiable);
+        var log = new TestLog();
+        using var downloader = new HttpDownloader(log, handler);
+
+        var target = temp.File("out.bin");
+
+        // 长度正确但内容全零：模拟分片预分配后进程被杀留下的空洞。
+        File.WriteAllBytes(target + ".part", new byte[data.Length]);
+
+        var outcome = await downloader.DownloadAsync(Candidates(Url), target, FileChecker.OfSize(data.Length));
+
+        Assert.True(outcome.Success, outcome.Error);
+        Assert.Equal(Content, File.ReadAllText(target));
+        Assert.Equal(2, outcome.Attempts);
+    }
+
+    [Fact]
     public async Task 续传起点不一致时清掉分片并重下()
     {
         using var temp = new TempDirectory();

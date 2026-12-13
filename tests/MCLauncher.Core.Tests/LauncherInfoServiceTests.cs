@@ -171,15 +171,12 @@ public sealed class LauncherInfoServiceTests
         using var downloader = new HttpDownloader(log, new HangingOfficialHandler(NoticeJson));
         var service = new LauncherInfoService(downloader, log);
 
-        var started = Stopwatch.StartNew();
-        var notice = await service.FetchNoticeAsync();
-        started.Stop();
+        // 用取消令牌注入上限：官方源卡住时必须在超时前由镜像竞速胜出，而不是靠墙钟断言。
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var notice = await service.FetchNoticeAsync(cts.Token);
 
         Assert.NotNull(notice);
         Assert.Equal("维护公告", notice!.Title);
-        Assert.True(
-            started.Elapsed < TimeSpan.FromSeconds(3),
-            $"公告应与镜像并行竞速、立刻返回，实际耗时 {started.Elapsed}");
     }
 
     private sealed class AtomFallbackHandler : HttpMessageHandler

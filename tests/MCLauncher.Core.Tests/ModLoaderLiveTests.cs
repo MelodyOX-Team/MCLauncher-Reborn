@@ -104,9 +104,9 @@ public sealed class ModLoaderLiveTests
         Assert.NotEmpty(versions);
         Assert.Contains(versions, v => v.Version == "49.0.30");
 
-        // 推荐/最新标记来自 promotions_slim.json，取不到时为空，所以只校验标记值属于列表
-        Assert.All(versions.Where(v => v.IsRecommended || v.IsLatest),
-            v => Assert.Contains(versions, x => x.Version == v.Version));
+        // 推荐/最新标记来自 promotions_slim.json：至少各有一个版本被标记，解析失效会让用例失败。
+        Assert.Contains(versions, v => v.IsRecommended);
+        Assert.Contains(versions, v => v.IsLatest);
     }
 
     [Fact]

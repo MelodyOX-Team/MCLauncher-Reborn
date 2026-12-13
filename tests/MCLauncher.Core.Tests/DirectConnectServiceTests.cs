@@ -74,6 +74,31 @@ public sealed class DirectConnectServiceTests
     }
 
     [Fact]
+    public void 邀请编解码保留实例名称与加载器信息()
+    {
+        // 单独覆盖邀请内容，避免整段断言依赖机器是否有公网 IPv6 / UPnP。
+        var invitation = new DirectInvitation
+        {
+            Name = "测试实例",
+            MinecraftVersion = "1.21.1",
+            Loader = "Fabric",
+            LoaderVersion = "0.16.9",
+            Endpoints = new[]
+            {
+                new DirectEndpoint("2606:4700:4700::1111", 25565, DirectEndpointKind.Ipv6),
+            },
+            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+        };
+
+        var parsed = DirectProtocol.ParseInvitation(DirectProtocol.EncodeInvitation(invitation));
+
+        Assert.Equal("测试实例", parsed.Name);
+        Assert.Equal("1.21.1", parsed.MinecraftVersion);
+        Assert.Equal("Fabric 0.16.9", parsed.LoaderText);
+        Assert.Equal(25565, parsed.Endpoints[0].Port);
+    }
+
+    [Fact]
     public async Task 端口开放时可以开启并关闭房间()
     {
         using var temp = new TempDirectory();

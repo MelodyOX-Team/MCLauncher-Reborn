@@ -58,13 +58,23 @@ internal static class MachineKey
         try
         {
             using var rsa = RSA.Create(2048);
-            var protectedKey = ProtectedData.Protect(
-                rsa.ExportRSAPrivateKey(), DpapiEntropy, DataProtectionScope.CurrentUser);
+            var der = rsa.ExportRSAPrivateKey();
 
-            return new SealedBlob(
-                "dpapi",
-                Convert.ToBase64String(protectedKey),
-                rsa.Encrypt(data, RSAEncryptionPadding.OaepSHA256));
+            try
+            {
+                var protectedKey = ProtectedData.Protect(
+                    der, DpapiEntropy, DataProtectionScope.CurrentUser);
+
+                return new SealedBlob(
+                    "dpapi",
+                    Convert.ToBase64String(protectedKey),
+                    rsa.Encrypt(data, RSAEncryptionPadding.OaepSHA256));
+            }
+            finally
+            {
+                // 私钥明文不能留在托管堆里，否则内存转储可绕过 DPAPI。
+                CryptographicOperations.ZeroMemory(der);
+            }
         }
         catch (Exception ex)
         {
@@ -78,9 +88,19 @@ internal static class MachineKey
     private static byte[] UnwrapWithTpm(string keyBlob, byte[] wrapped)
     {
         // 解密只能开已有密钥：TPM 密钥被清掉时新建一把会永远解不开旧文件，还掩盖数据已丢的事实。
+        // 但打开失败也可能是 TBS 临时忙/权限抖动，所以统一抛「暂不可用」——上层会保留原文件而不改名隔离。
         using var tpm = TpmMachineKey.TryOpenExisting(keyBlob)
-                        ?? throw new InvalidOperationException("TPM 密钥不可用，无法解密账号文件");
-        return tpm.Unwrap(wrapped);
+                        ?? throw new MachineKeyUnavailableException(
+                            "TPM 密钥暂不可用，无法解密账号文件（文件保持原样，未做任何改动）。");
+
+        try
+        {
+            return tpm.Unwrap(wrapped);
+        }
+        catch (Exception ex) when (ex is not MachineKeyUnavailableException)
+        {
+            throw new MachineKeyUnavailableException("TPM 解密账号文件失败，当前 TPM 环境可能已变化。", ex);
+        }
     }
 
     public static byte[] Unwrap(string protector, string keyBlob, byte[] wrapped)
@@ -106,9 +126,17 @@ internal static class MachineKey
                 {
                     var der = ProtectedData.Unprotect(
                         Convert.FromBase64String(keyBlob), DpapiEntropy, DataProtectionScope.CurrentUser);
-                    using var rsa = RSA.Create();
-                    rsa.ImportRSAPrivateKey(der, out _);
-                    return rsa.Decrypt(wrapped, RSAEncryptionPadding.OaepSHA256);
+
+                    try
+                    {
+                        using var rsa = RSA.Create();
+                        rsa.ImportRSAPrivateKey(der, out _);
+                        return rsa.Decrypt(wrapped, RSAEncryptionPadding.OaepSHA256);
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(der);
+                    }
                 }
                 catch (MachineKeyUnavailableException)
                 {

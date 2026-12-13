@@ -267,6 +267,13 @@ public sealed class MicrosoftAuthService
         };
 
         _log.Info($"微软登录成功：{account.Name}（{account.Uuid}）");
+
+        // refresh_token 不是必然返回的（用户拒绝 offline_access、租户策略限制等），
+        // 缺了它账号只能用当前 access token 撑到期，之后必须重新登录，这里先留个可查的记录。
+        if (string.IsNullOrWhiteSpace(account.RefreshToken))
+        {
+            _log.Warn($"登录 {account.Name} 时未获得 refresh_token，过期后需要重新登录");
+        }
         Report(progress, "完成", $"已登录 {account.Name}");
         return account;
     }
@@ -417,6 +424,10 @@ public sealed class MicrosoftAuthService
             var response = JsonUtil.Deserialize<XblTokenResponse>(json);
             var gamertag = response?.DisplayClaims?.Xui?.FirstOrDefault()?.GetValueOrDefault("gtg");
             return string.IsNullOrWhiteSpace(gamertag) ? null : gamertag;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

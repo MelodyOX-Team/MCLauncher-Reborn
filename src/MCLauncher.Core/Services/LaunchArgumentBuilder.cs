@@ -232,7 +232,7 @@ public sealed class LaunchArgumentBuilder
 
         if (!string.IsNullOrWhiteSpace(options.ServerIp))
         {
-            if (McVersionUtil.IsAtLeast(options.GameVersion, 1, 20, 0))
+            if (SupportsQuickPlay(options.GameVersion))
             {
                 // 1.20 起 --server/--port 被 Quick Play 取代
                 game.Add("--quickPlayMultiplayer");
@@ -295,9 +295,16 @@ public sealed class LaunchArgumentBuilder
     private static string ResolveVersionType(LaunchOptions options) =>
         string.IsNullOrWhiteSpace(options.VersionType) ? BrandVersionType : options.VersionType!.Trim();
 
+    // --server/--port 在 1.20 被 Quick Play 取代。快照 id 解析不出 release 号，
+    // 但 23w14a 起（1.20 开发期）同样只支持 Quick Play，按「年 + 周」兜底。
+    private static bool SupportsQuickPlay(string? gameVersion) =>
+        McVersionUtil.IsAtLeast(gameVersion, 1, 20, 0)
+        || (McVersionUtil.TryParseSnapshot(gameVersion, out var year, out var week)
+            && (year > 23 || (year == 23 && week >= 14)));
+
     private void AddQuickPlayArguments(List<string> game, LaunchOptions options)
     {
-        if (!McVersionUtil.IsAtLeast(options.GameVersion, 1, 20, 0))
+        if (!SupportsQuickPlay(options.GameVersion))
         {
             _log.Warn("快速游玩（单人 / Realms）需要 Minecraft 1.20 及以上版本，已忽略该设置");
             return;

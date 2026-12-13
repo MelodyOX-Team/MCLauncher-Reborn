@@ -217,7 +217,13 @@ public sealed class AccountService
 
     private void Persist()
     {
-        _store.Save();
+        // 令牌是轮换的：内存里换成了新令牌而磁盘上还是旧令牌，下次启动就会被判定失效、要求重新登录。
+        // 这里不能静默吞掉失败，至少要在日志里留下可定位的记录。
+        if (!_store.Save())
+        {
+            _log.Error($"账号文件保存失败：{_store.LastSaveError ?? "未知原因"}");
+        }
+
         _config.Save();
     }
 

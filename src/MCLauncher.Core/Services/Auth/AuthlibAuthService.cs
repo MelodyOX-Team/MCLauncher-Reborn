@@ -108,14 +108,19 @@ public sealed class AuthlibAuthService
         {
             using var document = JsonDocument.Parse(json);
             var type = document.RootElement;
-            if (!type.TryGetProperty("meta", out var meta))
+            if (type.ValueKind != JsonValueKind.Object)
+            {
+                throw new AuthlibAuthException("这个地址不是有效的 authlib-injector 认证服务器（返回内容不是 JSON 对象）");
+            }
+
+            if (!type.TryGetProperty("meta", out var meta) || meta.ValueKind != JsonValueKind.Object)
             {
                 throw new AuthlibAuthException("这个地址不是有效的 authlib-injector 认证服务器（缺少 meta）");
             }
 
             string? homepage = null;
             string? register = null;
-            if (meta.TryGetProperty("links", out var links))
+            if (meta.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Object)
             {
                 homepage = links.TryGetProperty("homepage", out var h) ? h.GetString() : null;
                 register = links.TryGetProperty("register", out var r) ? r.GetString() : null;
@@ -344,13 +349,19 @@ public sealed class AuthlibAuthService
         {
             using var document = JsonDocument.Parse(ex.ResponseBody ?? string.Empty);
             var root = document.RootElement;
-            code = root.TryGetProperty("error", out var e) ? e.GetString() ?? string.Empty : string.Empty;
-            if (root.TryGetProperty("errorMessage", out var m) && !string.IsNullOrWhiteSpace(m.GetString()))
+
+            // 认证服务器返回数组/字符串时 TryGetProperty 会抛 InvalidOperationException，
+            // 那会把原始的 HttpApiException 替换掉，此处必须只看对象。
+            if (root.ValueKind == JsonValueKind.Object)
             {
-                message = m.GetString()!;
+                code = root.TryGetProperty("error", out var e) ? e.GetString() ?? string.Empty : string.Empty;
+                if (root.TryGetProperty("errorMessage", out var m) && !string.IsNullOrWhiteSpace(m.GetString()))
+                {
+                    message = m.GetString()!;
+                }
             }
         }
-        catch (JsonException)
+        catch (Exception parseEx) when (parseEx is JsonException or InvalidOperationException)
         {
         }
 

@@ -124,7 +124,11 @@ public sealed class ZuluJavaService
         var downloadDirectory = Path.Combine(_runtimeRoot, "downloads");
         PathUtil.EnsureDirectory(downloadDirectory);
 
-        var archivePath = Path.Combine(downloadDirectory, package.Name);
+        // package.Name 来自远端 API，不能直接当文件名：非法名（含 ..、分隔符等）退回固定命名。
+        var archiveName = PathUtil.IsValidFileName(package.Name)
+            ? package.Name
+            : $"zulu-{requiredMajor}-{package.Sha256[..12]}.zip";
+        var archivePath = Path.Combine(downloadDirectory, archiveName);
         var staging = Path.Combine(_runtimeRoot, "staging-" + Guid.NewGuid().ToString("N"));
         var destination = Path.Combine(_runtimeRoot, $"zulu-{requiredMajor}");
         var stage = $"正在下载 Zulu JDK {requiredMajor}（{FormatSize(package.Size)}）";

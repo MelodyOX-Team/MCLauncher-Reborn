@@ -78,6 +78,30 @@ public sealed class ResourceRepositoryTests
     }
 
     [Fact]
+    public void 读出模组ID用于前置兜底匹配()
+    {
+        using var temp = new TempDirectory();
+        var repository = Create(out _);
+        var mods = ResourceRepository.GetDirectory(temp.Path, ResourceKind.Mod);
+        Directory.CreateDirectory(mods);
+
+        WriteMod(mods, "mantle.jar", """{"id":"mantle","name":"Mantle","version":"1.11.128"}""");
+        ZipBuilder.Create(
+            Path.Combine(mods, "tinkers.jar"),
+            ("META-INF/mods.toml",
+             "modLoader=\"javafml\"\n[[mods]]\nmodId=\"tconstruct\"\ndisplayName=\"Tinkers' Construct\"\nversion=\"3.7.5\"\n[[dependencies.tconstruct]]\nmodId=\"forge\"\nmandatory=true\n"));
+        ZipBuilder.Create(
+            Path.Combine(mods, "quilted.jar"),
+            ("quilt.mod.json", """{"quilt_loader":{"id":"quilted_mod","version":"1.0"}}"""));
+
+        var resources = repository.Scan(temp.Path, ResourceKind.Mod);
+
+        Assert.Equal("mantle", resources.Single(r => r.FileName == "mantle.jar").ModId);
+        Assert.Equal("tconstruct", resources.Single(r => r.FileName == "tinkers.jar").ModId);
+        Assert.Equal("quilted_mod", resources.Single(r => r.FileName == "quilted.jar").ModId);
+    }
+
+    [Fact]
     public void 启用禁用通过改后缀实现()
     {
         using var temp = new TempDirectory();

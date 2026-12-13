@@ -1,3 +1,4 @@
+using System.Net;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Network;
 using MCLauncher.Core.Services;
@@ -69,9 +70,32 @@ public sealed class VersionManifestLiveTests
         var manifest = await first.GetAsync(ct: cts.Token);
         Assert.True(File.Exists(Path.Combine(temp.Path, "version_manifest_v2.json")));
 
-        var second = new VersionManifestService(downloader, resolver, log, temp.Path);
+        // 第二次换成计数桩：只要还发请求就会被记下来（返回 500 也会让用例失败）。
+        var counter = new CountingHttpHandler();
+        using var offlineDownloader = new HttpDownloader(log, counter);
+        var second = new VersionManifestService(offlineDownloader, resolver, log, temp.Path);
         var cached = await second.GetAsync(ct: cts.Token);
+
+        Assert.Equal(0, counter.Requests);
         Assert.Equal(manifest.Versions.Count, cached.Versions.Count);
+    }
+
+    private sealed class CountingHttpHandler : HttpMessageHandler
+    {
+        private int _requests;
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                RequestMessage = request,
+            });
+        }
     }
 
     [Fact]

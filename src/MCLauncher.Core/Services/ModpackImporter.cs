@@ -760,18 +760,28 @@ public sealed partial class ModpackImporter
             .Select(entry => (
                 Entry: entry,
                 Name: entry.FullName.Replace('\\', '/').TrimStart('/')))
-            .Where(item => item.Name.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
+            .Select(item => (item.Entry, item.Name, Index: FindOverrideIndex(item.Name, normalized)))
+            .Where(item => item.Index >= 0)
             .ToList();
 
         if (entries.Count == 0)
         {
+            // 识别 manifest 用的是任意层级匹配，覆盖目录也必须同样宽松：
+            // 整合包被整体再压一层目录时，只认根前缀会让 config / 汉化 / 脚本全部丢失。
+            if (archive.Entries.Any(e =>
+                    e.FullName.Replace('\\', '/').Contains("/" + normalized, StringComparison.OrdinalIgnoreCase)
+                    || e.FullName.Replace('\\', '/').StartsWith(normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                _log.Warn($"整合包里的 {prefix}/ 目录没有可解压的文件：{Path.GetFileName(request.ArchivePath)}");
+            }
+
             return 0;
         }
 
         var total = entries.Count;
         var count = 0;
 
-        foreach (var (entry, name) in entries)
+        foreach (var (entry, name, index) in entries)
         {
             // 上万文件的整合包解压期间要能取消
             if ((count & 0x3F) == 0)
@@ -779,7 +789,7 @@ public sealed partial class ModpackImporter
                 ct.ThrowIfCancellationRequested();
             }
 
-            var relative = name[normalized.Length..];
+            var relative = name[index..];
             if (relative.Length == 0)
             {
                 continue;
@@ -948,9 +958,27 @@ public sealed partial class ModpackImporter
         return classId;
     }
 
+    // 覆盖目录可能出现在任意层级（如 MyPack/overrides/...），返回相对路径的起始位置。
+    private static int FindOverrideIndex(string name, string normalized)
+    {
+        if (name.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
+        {
+            return normalized.Length;
+        }
+
+        var index = name.IndexOf("/" + normalized, StringComparison.OrdinalIgnoreCase);
+        return index < 0 ? -1 : index + 1 + normalized.Length;
+    }
+
     private static string GuessCurseForgeDirectory(string fileName, int classId)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
+
+        // 17 = 世界存档；以前会落到 resourcepacks，游戏完全看不到。
+        if (classId == 17)
+        {
+            return "saves";
+        }
 
         if (extension == ".jar")
         {
@@ -979,6 +1007,12 @@ public sealed partial class ModpackImporter
             return name.Contains("shader", StringComparison.OrdinalIgnoreCase)
                 ? "shaderpacks"
                 : "resourcepacks";
+        }
+
+        // 配置/数据文件放进 config，散落到 mods 里既不生效又难清理。
+        if (extension is ".cfg" or ".json" or ".toml" or ".yml" or ".yaml" or ".properties" or ".txt")
+        {
+            return "config";
         }
 
         return "mods";

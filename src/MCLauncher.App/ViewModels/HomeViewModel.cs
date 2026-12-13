@@ -1242,6 +1242,13 @@ public sealed class HomeViewModel : ViewModelBase
                 if (report.Success)
                 {
                     completed.Add($"本体文件修复 {report.Downloaded} 个");
+
+                    // natives 失败不影响本次修复结果，用提示而不是"升级失败"来展示。
+                    if (report.Failures.Count > 0)
+                    {
+                        completed.Add(
+                            $"{report.Failures.Count} 个 natives 解压失败（游戏可能缺少 DLL，可稍后重试修复）");
+                    }
                 }
                 else
                 {
@@ -1324,6 +1331,7 @@ public sealed class HomeViewModel : ViewModelBase
                 : completed.Count == 0
                     ? "没有勾选可升级的项目。"
                     : "升级完成：" + string.Join("；", completed);
+            UpdateStatus = UpdateResultFailed ? "部分升级失败" : "升级完成";
             StatusText = UpdateResult;
 
             if (failures.Count == 0)

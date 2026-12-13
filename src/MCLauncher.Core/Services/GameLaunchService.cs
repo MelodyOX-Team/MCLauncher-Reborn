@@ -84,6 +84,14 @@ public sealed class GameLaunchService
                 throw new InvalidOperationException(
                     $"启动前补全文件失败（{report.Failed} 个文件）：{string.Join("；", report.Failures.Take(5).Select(f => f.Name))}");
             }
+
+            // natives 解压失败不阻断启动（可能只是暂时被占用），但要在日志里留下明确线索。
+            if (report.Failures.Count > 0)
+            {
+                _log.Warn(
+                    $"启动前补全：{report.Failures.Count} 个库的 natives 解压失败，游戏可能缺少 DLL："
+                    + string.Join("；", report.Failures.Take(5).Select(f => f.Name)));
+            }
         }
 
         var version = _repository.Resolve(request.GameRoot, request.VersionId);
@@ -95,7 +103,10 @@ public sealed class GameLaunchService
             throw new FileNotFoundException($"客户端 jar 缺失：{clientJarPath}");
         }
 
-        var indexInfo = version.AssetIndex;
+        // 与安装侧同口径解析：远古版本 JSON 没有 assetIndex 字段，安装时靠 ResolveAssetIndexInfo
+        // 合成了 legacy 索引并展开到 assets/virtual/<id>，启动若只读 version.AssetIndex 会退回到 assets/，
+        // 游戏就看不到已经铺好的声音与贴图。
+        var indexInfo = _installer.ResolveAssetIndexInfo(version);
         var index = indexInfo is null ? null : _installer.TryLoadAssetIndex(request.GameRoot, indexInfo);
         var assetsRoot = GameInstaller.ResolveAssetsRoot(request.GameRoot, indexInfo, index);
 

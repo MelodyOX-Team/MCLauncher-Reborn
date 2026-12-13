@@ -1009,6 +1009,12 @@ public sealed class ConnectViewModel : ViewModelBase
             var directory = _stack.GetInstanceDirectory(instance.Id, _stack.IsIsolated(instance.Id));
             var port = await _stack.DirectConnect.DetectLanPortAsync(directory).ConfigureAwait(true);
 
+            // 探测期间可能已经切到别的实例，旧实例的端口不能写进新实例的输入框。
+            if (SelectedInstance?.Id != instance.Id)
+            {
+                return;
+            }
+
             if (port is { } value)
             {
                 LanPortText = value.ToString();
@@ -1536,12 +1542,25 @@ public sealed class ConnectViewModel : ViewModelBase
     {
         TcStatusText = "正在校验陶瓦联机工具…";
 
-        var ready = await Task.Run(() => _stack.Terracotta.IsBinaryReady()).ConfigureAwait(true);
-        TcBinaryReady = ready;
-        TcStatusText = ready
-            ? "选择一种模式：房主创建房间，房客输入房间码加入。"
-            : "尚未下载陶瓦联机官方工具（独立开源项目，AGPL-3.0）。";
-        RaiseTerracottaViewState();
+        try
+        {
+            var ready = await Task.Run(() => _stack.Terracotta.IsBinaryReady()).ConfigureAwait(true);
+            TcBinaryReady = ready;
+            TcStatusText = ready
+                ? "选择一种模式：房主创建房间，房客输入房间码加入。"
+                : "尚未下载陶瓦联机官方工具（独立开源项目，AGPL-3.0）。";
+        }
+        catch (Exception ex)
+        {
+            // 这是 fire-and-forget 调用，异常漏出去会让状态栏永远停在「正在校验…」。
+            _stack.Log.Warn("校验陶瓦联机工具失败", ex);
+            TcBinaryReady = false;
+            TcStatusText = "校验陶瓦联机工具失败：" + ex.Message;
+        }
+        finally
+        {
+            RaiseTerracottaViewState();
+        }
     }
 
     private async Task InstallTerracottaAsync()
@@ -1620,26 +1639,11 @@ public sealed class ConnectViewModel : ViewModelBase
             var state = await _stack.Terracotta.StartJoinAsync(TcJoinCode, playerName).ConfigureAwait(true);
             ApplyTerracottaState(state);
 
-            if (string.IsNullOrWhiteSpace(state.Url))
-            {
-                return;
-            }
-
-            if (!DirectProtocol.TryParseAddress(state.Url!, out var host, out var port))
-            {
-                TcStatusText = $"已连接，但引擎给出的地址无法识别：{state.Url}";
-                return;
-            }
-
-            var instance = SelectedInstance;
-            if (instance is null)
-            {
-                TcStatusText = $"已连接（{state.Url}），请选择实例后手动加入。";
-                return;
-            }
-
-            LaunchJoin(instance, host, port, $"陶瓦 · {TcJoinCode}");
-            TcStatusText = $"已连接，正在启动 {instance.Display} 并加入 {state.Url}…";
+            // 陶瓦房间本身就是一个虚拟局域网，游戏会把它识别为局域网世界。
+            // 这里不写服务器列表、也不自动启动游戏，由玩家在游戏里双击进入。
+            TcStatusText = string.IsNullOrWhiteSpace(state.Url)
+                ? "已加入陶瓦房间。打开游戏，在「局域网世界」中双击陶瓦联机大厅进入。"
+                : $"已加入陶瓦房间（{state.Url}）。打开游戏，在「局域网世界」中双击陶瓦联机大厅进入。";
         }
         finally
         {
@@ -1722,7 +1726,7 @@ public sealed class ConnectViewModel : ViewModelBase
                 TerracottaPhase.HostReady => "房间已创建，把房间码发给好友。",
                 TerracottaPhase.GuestConnecting => "正在加入房间…",
                 TerracottaPhase.GuestStarting => "正在建立连接…",
-                TerracottaPhase.GuestReady => "已加入房间，正在启动游戏并自动进入服务器。",
+                TerracottaPhase.GuestReady => "已加入房间。打开游戏，在「局域网世界」中双击陶瓦联机大厅进入。",
                 TerracottaPhase.Exception => "联机失败，请重试。",
                 _ => state.Message ?? "选择一种模式开始联机。",
             };

@@ -22,6 +22,21 @@ public static partial class McVersionUtil
     public static bool IsSnapshot(string? id) =>
         !string.IsNullOrWhiteSpace(id) && SnapshotPattern().IsMatch(id!);
 
+    // 快照 id（如 23w14a）解析不出 release 号，但年份/周数能用于判断大版本区间。
+    // 格式固定为 yywWWx：前两位年份，第 4、5 位周数。无法识别时返回 false，调用方据此降级。
+    public static bool TryParseSnapshot(string? id, out int year, out int week)
+    {
+        year = 0;
+        week = 0;
+        if (!IsSnapshot(id))
+        {
+            return false;
+        }
+
+        return int.TryParse(id!.AsSpan(0, 2), out year)
+               && int.TryParse(id.AsSpan(3, 2), out week);
+    }
+
     public static bool IsOldAlphaBeta(string? id) =>
         !string.IsNullOrWhiteSpace(id) && OldAlphaBetaPattern().IsMatch(id!);
 

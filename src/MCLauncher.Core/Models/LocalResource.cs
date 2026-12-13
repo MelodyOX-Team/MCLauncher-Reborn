@@ -38,6 +38,9 @@ public sealed class LocalResource
 
     public string DisplayName { get; set; } = string.Empty;
 
+    // jar 元数据里的模组 ID（fabric.mod.json 的 id / quilt.mod.json 的 id / mods.toml 的 modId）
+    public string? ModId { get; set; }
+
     public string? Version { get; set; }
 
     public string? Description { get; set; }

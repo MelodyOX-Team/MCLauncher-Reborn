@@ -343,8 +343,15 @@ public sealed class DirectConnectService : IDisposable
         }
     }
 
-    public async Task<DirectHostState> StopHostAsync(
+    public Task<DirectHostState> StopHostAsync(
         string? message = null,
+        CancellationToken ct = default)
+        => StopHostCoreAsync(message, waitMonitor: true, ct);
+
+    // waitMonitor=false 供监视任务自己调用：它不能等待自己退出，否则必然超时并刷一条假警告。
+    private async Task<DirectHostState> StopHostCoreAsync(
+        string? message,
+        bool waitMonitor,
         CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -352,30 +359,64 @@ public sealed class DirectConnectService : IDisposable
         try
         {
             var session = _session;
+
+            // 已被别的停止流程处理完：不要再改写已有的关闭文案（例如用户主动停止的提示）。
+            if (session is null)
+            {
+                return _idleState;
+            }
+
             _session = null;
 
-            if (session is not null)
+            session.Monitor.Cancel();
+
+            // 监视任务会读 session.Monitor.Token：必须等它收尾再 Dispose，
+            // 顺带把它的异常观察掉，否则会变成未观察任务异常。
+            var monitorStopped = !waitMonitor;
+            if (waitMonitor)
             {
-                session.Monitor.Cancel();
-                await session.Forwarder.DisposeAsync().ConfigureAwait(false);
-
-                foreach (var mapping in session.Mappings)
+                try
                 {
-                    try
-                    {
-                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        cts.CancelAfter(TimeSpan.FromSeconds(3));
-                        await mapping.Gateway
-                            .DeletePortMappingAsync(mapping.Port, cts.Token)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
-                                                   or OperationCanceledException or IOException)
-                    {
-                        _log.Warn("删除 UPnP 映射失败，租约到期后会自动失效", ex);
-                    }
+                    await session.MonitorTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                    monitorStopped = true;
                 }
+                catch (TimeoutException)
+                {
+                    _log.Warn("停止房间时等待监视任务退出超时");
+                }
+                catch (OperationCanceledException)
+                {
+                    monitorStopped = true;
+                }
+                catch (Exception ex)
+                {
+                    monitorStopped = true;
+                    _log.Warn("房间监视任务异常退出", ex);
+                }
+            }
 
+            await session.Forwarder.DisposeAsync().ConfigureAwait(false);
+
+            foreach (var mapping in session.Mappings)
+            {
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(3));
+                    await mapping.Gateway
+                        .DeletePortMappingAsync(mapping.Port, cts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
+                                               or OperationCanceledException or IOException)
+                {
+                    _log.Warn("删除 UPnP 映射失败，租约到期后会自动失效", ex);
+                }
+            }
+
+            // 监视任务可能还在用 Token：超时时不能 Dispose，否则它再访问会抛 ObjectDisposedException。
+            if (monitorStopped)
+            {
                 session.Monitor.Dispose();
             }
 
@@ -490,7 +531,15 @@ public sealed class DirectConnectService : IDisposable
                     continue;
                 }
 
-                await StopHostAsync("本机世界已关闭，房间与端口映射已停止。").ConfigureAwait(false);
+                // 外部停止流程已清空 _session 时，不要再进停止流程抢 _gate，
+                // 否则外部等监视任务会误判超时，收尾后还会覆盖用户主动停止的文案。
+                if (!ReferenceEquals(Volatile.Read(ref _session), session))
+                {
+                    return;
+                }
+
+                await StopHostCoreAsync("本机世界已关闭，房间与端口映射已停止。", waitMonitor: false)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -535,15 +584,18 @@ public sealed class DirectConnectService : IDisposable
 
     private void AddMessage(Session session, string message)
     {
-        if (session.Messages.Contains(message))
+        lock (session.MessageGate)
         {
-            return;
-        }
+            if (session.Messages.Contains(message))
+            {
+                return;
+            }
 
-        session.Messages.Add(message);
-        if (session.Messages.Count > 24)
-        {
-            session.Messages.RemoveAt(0);
+            session.Messages.Add(message);
+            if (session.Messages.Count > 24)
+            {
+                session.Messages.RemoveAt(0);
+            }
         }
 
         RaiseStateChanged();
@@ -551,18 +603,27 @@ public sealed class DirectConnectService : IDisposable
 
     private void RaiseStateChanged() => StateChanged?.Invoke(this, State);
 
-    private DirectHostState Snapshot(Session session) => new()
+    private DirectHostState Snapshot(Session session)
     {
-        Active = true,
-        Endpoints = session.Endpoints,
-        LanEndpoints = session.LanEndpoints,
-        Invite = session.Invite,
-        LocalPort = session.LocalPort,
-        ExposedPort = session.Forwarder.Port,
-        Connections = session.Forwarder.Connections,
-        Messages = session.Messages.ToArray(),
-        StartedAt = session.StartedAt,
-    };
+        string[] messages;
+        lock (session.MessageGate)
+        {
+            messages = session.Messages.ToArray();
+        }
+
+        return new DirectHostState
+        {
+            Active = true,
+            Endpoints = session.Endpoints,
+            LanEndpoints = session.LanEndpoints,
+            Invite = session.Invite,
+            LocalPort = session.LocalPort,
+            ExposedPort = session.Forwarder.Port,
+            Connections = session.Forwarder.Connections,
+            Messages = messages,
+            StartedAt = session.StartedAt,
+        };
+    }
 
     private static IReadOnlyList<DirectAddressInfo> CollectAddresses()
     {
@@ -698,6 +759,22 @@ public sealed class DirectConnectService : IDisposable
 
         session.Monitor.Cancel();
 
+        try
+        {
+            if (!session.MonitorTask.Wait(TimeSpan.FromSeconds(2)))
+            {
+                _log.Warn("退出时等待房间监视任务超时");
+            }
+        }
+        catch (AggregateException ex)
+        {
+            // 取消引起的 OperationCanceledException 不算错误
+            if (ex.InnerExceptions.Any(inner => inner is not OperationCanceledException))
+            {
+                _log.Warn("房间监视任务异常退出", ex);
+            }
+        }
+
         // 退出时最多等 2 秒，超时就交给进程回收。
         try
         {
@@ -713,17 +790,30 @@ public sealed class DirectConnectService : IDisposable
 
         session.Monitor.Dispose();
 
-        _ = Task.WhenAll(session.Mappings.Select(async mapping =>
+        try
         {
-            try
+            var cleanup = Task.WhenAll(session.Mappings.Select(async mapping =>
             {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                await mapping.Gateway.DeletePortMappingAsync(mapping.Port, cts.Token).ConfigureAwait(false);
-            }
-            catch (Exception)
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await mapping.Gateway.DeletePortMappingAsync(mapping.Port, cts.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                }
+            }));
+
+            // 进程马上就要退出：必须有上界等待，否则映射会残留到租约到期。
+            if (!cleanup.Wait(TimeSpan.FromSeconds(3)))
             {
+                _log.Warn("退出时清理 UPnP 映射超时，租约到期后会自动失效");
             }
-        }));
+        }
+        catch (AggregateException ex)
+        {
+            _log.Warn("退出时清理 UPnP 映射失败", ex);
+        }
     }
 
     private sealed record Mapping(
@@ -743,6 +833,9 @@ public sealed class DirectConnectService : IDisposable
         public required IReadOnlyList<DirectEndpoint> Endpoints { get; init; }
 
         public required IReadOnlyList<DirectEndpoint> LanEndpoints { get; init; }
+
+        // Messages 会被监视线程写、UI 线程读，必须共用一把锁。
+        public object MessageGate { get; } = new();
 
         public required string? Invite { get; init; }
 

@@ -222,6 +222,12 @@ public sealed class MinecraftProfileService
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
 
+        // 根节点不是对象时 TryGetProperty 会抛 InvalidOperationException（外层只兜 JsonException）。
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new MinecraftProfileException("玩家档案返回的内容不是 JSON 对象");
+        }
+
         string? skinUrl = null;
         var variant = SkinVariant.Classic;
 

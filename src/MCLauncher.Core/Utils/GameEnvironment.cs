@@ -18,7 +18,7 @@ public static class GameEnvironment
 
     public static string ArchitectureBits { get; } = Architecture switch
     {
-        "x86" => "32",
+        "x86" or "arm32" => "32",
         _ => "64",
     };
 

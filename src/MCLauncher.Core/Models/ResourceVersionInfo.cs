@@ -8,6 +8,8 @@ public sealed class ResourceProjectSummary
 
     public int CurseForgeId { get; init; }
 
+    public string? Slug { get; init; }
+
     public required string Name { get; set; }
 
     public string Summary { get; set; } = string.Empty;

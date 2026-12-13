@@ -8,21 +8,21 @@
     <UserControl.Resources>
 
         <Style x:Key="ServerItemStyle" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="#1A1A1A"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd" Background="Transparent"
-                                BorderBrush="#F0F0F0" BorderThickness="0,0,0,1">
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#F5F9FD"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E3F0FA"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -37,7 +37,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="服务器管理" FontSize="14" FontWeight="SemiBold"/>
                 <TextBlock Text="{Binding Servers.Count, StringFormat=共 {0} 个}"
-                           FontSize="11" Foreground="#6A6A6A" Margin="8,0,0,0"
+                           FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" Margin="8,0,0,0"
                            VerticalAlignment="Center"/>
             </StackPanel>
             <Button HorizontalAlignment="Right" Style="{StaticResource SkinButton}"
@@ -49,9 +49,9 @@
                    Style="{StaticResource BodyText}" TextWrapping="Wrap"
                    Text="列表与游戏内的「多人游戏」共用实例目录下的 servers.dat；修改会自动保存。"/>
 
-        <Border DockPanel.Dock="Bottom" Padding="10,8" Margin="0,8,0,0" Background="#F7F7F7"
-                BorderBrush="{StaticResource ContentBorderBrush}" BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="#5A5A5A"
+        <Border DockPanel.Dock="Bottom" Padding="10,8" Margin="0,8,0,0" Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="0,1,0,0">
+            <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                        TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}"/>
         </Border>
 
@@ -66,13 +66,13 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.Row="0" Grid.Column="0" Background="White" BorderBrush="#E2E6EC" BorderThickness="1">
+            <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <DockPanel>
-                    <Grid DockPanel.Dock="Top" Background="#F7F7F7" Height="24">
-                        <TextBlock Text="名称" Margin="74,0,0,0" FontSize="11" Foreground="#5A5A5A"
+                    <Grid DockPanel.Dock="Top" Background="{DynamicResource SubtleSurfaceBrush}" Height="24">
+                        <TextBlock Text="名称" Margin="74,0,0,0" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                    VerticalAlignment="Center"/>
                         <TextBlock Text="地址" HorizontalAlignment="Right" Margin="0,0,10,0"
-                                   FontSize="11" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     </Grid>
 
                     <ListBox ItemsSource="{Binding Servers}"
@@ -91,7 +91,7 @@
                                     </Grid.ColumnDefinitions>
 
                                     <Grid Grid.Column="0" Width="52" Height="52" VerticalAlignment="Center">
-                                        <Border Background="#F1F5F9" CornerRadius="3">
+                                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="3">
                                             <Border.Style>
                                                 <Style TargetType="Border">
                                                     <Setter Property="Visibility" Value="Visible"/>
@@ -103,7 +103,7 @@
                                                 </Style>
                                             </Border.Style>
                                             <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="20" Foreground="#7A93B5"
+                                                       FontSize="20" Foreground="{DynamicResource AccentTextBrush}"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <Image Source="{Binding Icon}" Stretch="UniformToFill"
@@ -117,7 +117,7 @@
                                                TextTrimming="CharacterEllipsis"/>
 
                                     <TextBlock Grid.Column="2" Text="{Binding Address}"
-                                               FontSize="11" Foreground="#5A5A5A"
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center" Margin="0,0,10,0"
                                                TextTrimming="CharacterEllipsis" MaxWidth="180"
                                                ToolTip="{Binding Address}"/>
@@ -154,20 +154,20 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="名称" FontSize="12"
-                           VerticalAlignment="Center" Foreground="#1A1A1A"/>
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBox Grid.Row="0" Grid.Column="1" Height="26" FontSize="12" Padding="6,0"
                          VerticalContentAlignment="Center"
                          Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"/>
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="地址" FontSize="12" Margin="0,6,0,0"
-                           VerticalAlignment="Center" Foreground="#1A1A1A"/>
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBox Grid.Row="1" Grid.Column="1" Height="26" FontSize="12" Padding="6,0" Margin="0,6,0,0"
                          VerticalContentAlignment="Center"
                          Text="{Binding EditAddress, UpdateSourceTrigger=PropertyChanged}"
                          ToolTip="host 或 host:port，例如 play.example.com:25565"/>
 
                 <TextBlock Grid.Row="2" Grid.Column="0" Text="资源" FontSize="12" Margin="0,6,0,0"
-                           VerticalAlignment="Center" Foreground="#1A1A1A"/>
+                           VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <ComboBox Grid.Row="2" Grid.Column="1" Height="26" FontSize="12" Margin="0,6,0,0"
                           HorizontalAlignment="Left" Width="160"
                           ItemsSource="{Binding ResourcePolicies}"

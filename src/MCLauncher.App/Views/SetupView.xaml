@@ -19,12 +19,12 @@
         <!-- 宽度不再写死，窗口变窄时收缩；窗口变矮时可滚动查看全部内容 -->
         <ScrollViewer Margin="24" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-        <Border MaxWidth="580" Background="White" CornerRadius="8" Padding="24,18"
+        <Border MaxWidth="580" Background="{DynamicResource CardSurfaceBrush}" CornerRadius="8" Padding="24,18"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                BorderBrush="#D8D8D8" BorderThickness="1">
+                BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
             <StackPanel>
-                <TextBlock Text="设置" FontSize="17" FontWeight="SemiBold" Foreground="#1A1A1A"/>
-                <TextBlock Text="请完成以下设置" FontSize="13" Foreground="#5A5A5A" Margin="0,8,0,0"/>
+                <TextBlock Text="设置" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="请完成以下设置" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
 
                 <Grid Margin="0,18,0,0">
                     <Grid.ColumnDefinitions>
@@ -32,11 +32,11 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="账户" FontSize="13" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                    <TextBlock Text="账户" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     <Border Grid.Column="1" Height="30" Padding="8,0" CornerRadius="3"
-                            Background="#F5F6F8" BorderBrush="#DDE1E6" BorderThickness="1">
+                            Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                         <TextBlock Text="{Binding AccountDisplay}" FontSize="13"
-                                   Foreground="#1A1A1A" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis"/>
                     </Border>
                     <Button Grid.Column="2" Content="添加账户" Width="88" Height="30"
@@ -52,12 +52,12 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="最大内存" FontSize="13" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                    <TextBlock Text="最大内存" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     <TextBox Grid.Column="1" Text="{Binding MaxMemoryText, UpdateSourceTrigger=PropertyChanged}"
                              Height="28" Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
-                    <TextBlock Grid.Column="2" Text="MB" FontSize="13" Foreground="#5A5A5A"
+                    <TextBlock Grid.Column="2" Text="MB" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}"
                                VerticalAlignment="Center" Margin="6,0,0,0"/>
-                    <TextBlock Grid.Column="3" Text="{Binding MemoryHint}" FontSize="11" Foreground="#6A6A6A"
+                    <TextBlock Grid.Column="3" Text="{Binding MemoryHint}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}"
                                VerticalAlignment="Center" Margin="12,0,0,0"
                                TextTrimming="CharacterEllipsis"/>
                 </Grid>
@@ -68,7 +68,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="java 路径" FontSize="13" Foreground="#5A5A5A" VerticalAlignment="Center"/>
+                    <TextBlock Text="java 路径" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     <TextBox Grid.Column="1" Text="{Binding JavaPath, UpdateSourceTrigger=PropertyChanged}"
                              Height="30" Padding="6,0" FontSize="12" VerticalContentAlignment="Center"/>
                     <Button Grid.Column="2" Content="浏览" Width="72" Height="30" FontSize="13"
@@ -77,14 +77,14 @@
                 </Grid>
 
                 <TextBlock Text="{Binding JavaStatusText}" Margin="72,7,0,0"
-                           FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap"/>
+                           FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap"/>
 
                 <Border Margin="72,10,0,0" Padding="12,10" CornerRadius="4"
-                        Background="#F2F7FF" BorderBrush="#CFE1F7" BorderThickness="1"
+                        Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBorderBrush}" BorderThickness="1"
                         Visibility="{Binding IsJavaMissing, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock Text="未检测到可用的 64 位 Java。选择想玩的版本，启动器会自动下载并配置，无需手动安装。"
-                                   FontSize="12" Foreground="#2F5D8A" TextWrapping="Wrap"/>
+                                   FontSize="12" Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap"/>
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -102,18 +102,18 @@
                         </Grid>
                         <CheckBox Content="同时写入用户环境变量（JAVA_HOME / PATH），方便其他启动器识别"
                                   IsChecked="{Binding SetJavaEnvironment}"
-                                  Margin="0,8,0,0" FontSize="11.5" Foreground="#5A5A5A"/>
+                                  Margin="0,8,0,0" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         <ProgressBar Height="6" Margin="0,9,0,0" Minimum="0" Maximum="100"
                                      Value="{Binding JavaDownloadProgress, Mode=OneWay}"
                                      Visibility="{Binding IsJavaDownloading, Converter={StaticResource BoolToVis}}"/>
                         <TextBlock Text="{Binding JavaDownloadStatus}" Margin="0,6,0,0"
-                                   FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap"
+                                   FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" TextWrapping="Wrap"
                                    Visibility="{Binding IsJavaDownloading, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
                 </Border>
 
                 <TextBlock Text="{Binding ErrorText}" Margin="72,7,0,0"
-                           FontSize="12" Foreground="#C62828" TextWrapping="Wrap"
+                           FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"
                            Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
 
                 <Grid Margin="0,18,0,0">
@@ -130,9 +130,9 @@
 
         <Grid Panel.ZIndex="5" Background="#66000000"
               Visibility="{Binding IsAddAccountOpen, Converter={StaticResource BoolToVis}}">
-            <Border Width="480" Background="White" CornerRadius="8" Padding="20,16"
+            <Border Width="480" Background="{DynamicResource ModalSurfaceBrush}" CornerRadius="8" Padding="20,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                    BorderBrush="#D8D8D8" BorderThickness="1">
+                    BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1">
                 <StackPanel>
                     <TextBlock Text="添加账户" FontSize="16" FontWeight="SemiBold"/>
 
@@ -142,9 +142,9 @@
                                 <Style TargetType="Button" BasedOn="{StaticResource SetupTabButton}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsOfflineMode}" Value="True">
-                                            <Setter Property="Foreground" Value="#0078D7"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                             <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="BorderBrush" Value="#0078D7"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -155,9 +155,9 @@
                                 <Style TargetType="Button" BasedOn="{StaticResource SetupTabButton}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsMicrosoftMode}" Value="True">
-                                            <Setter Property="Foreground" Value="#0078D7"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                             <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="BorderBrush" Value="#0078D7"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -168,9 +168,9 @@
                                 <Style TargetType="Button" BasedOn="{StaticResource SetupTabButton}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsExternalMode}" Value="True">
-                                            <Setter Property="Foreground" Value="#0078D7"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                                             <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="BorderBrush" Value="#0078D7"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentTextBrush}"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -181,17 +181,17 @@
                     <ScrollViewer MaxHeight="262" Margin="0,12,0,0"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
-                        <Border Background="#F7F8FA" BorderBrush="#E2E6EC" BorderThickness="1"
+                        <Border Background="{DynamicResource SubtleSurfaceBrush}" BorderBrush="{DynamicResource PanelBorderBrush}" BorderThickness="1"
                                 CornerRadius="4" Padding="12,10">
                             <Grid>
 
                             <StackPanel Visibility="{Binding IsOfflineMode, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="玩家名" FontSize="12.5" Foreground="#5A5A5A"/>
+                                <TextBlock Text="玩家名" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <TextBox Text="{Binding Accounts.NewAccountName, UpdateSourceTrigger=PropertyChanged}"
                                          Height="30" Padding="6,0" Margin="0,6,0,0" FontSize="13"
                                          VerticalContentAlignment="Center" ToolTip="不超过 16 个字符"/>
                                 <TextBlock Text="{Binding Accounts.OfflineError}" Margin="0,6,0,0"
-                                           FontSize="12" Foreground="#C62828" TextWrapping="Wrap"/>
+                                           FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"/>
                                 <Button Content="添加" Width="76" Height="28" FontSize="13"
                                         HorizontalAlignment="Right" Margin="0,10,0,0"
                                         Style="{StaticResource SkinButton}"
@@ -205,17 +205,17 @@
                                            Style="{StaticResource BodyText}" FontSize="12"
                                            Visibility="{Binding Accounts.HasMsClientId, Converter={StaticResource BoolToVis}}"/>
                                 <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="6"
-                                        Background="#FFF8E6" BorderBrush="#E8D9A8" BorderThickness="1"
+                                        Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBorderBrush}" BorderThickness="1"
                                         Visibility="{Binding Accounts.HasDeviceCode, Converter={StaticResource BoolToVis}}">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="验证码" VerticalAlignment="Center" FontSize="12.5"
-                                                   Foreground="#6B5B1E"/>
+                                                   Foreground="{DynamicResource WarningTextBrush}"/>
                                         <TextBox Text="{Binding Accounts.DeviceCodeText, Mode=OneWay}"
                                                  IsReadOnly="True" IsReadOnlyCaretVisible="False"
                                                  BorderThickness="0" Background="Transparent"
                                                  Margin="10,0,0,0" Padding="0" VerticalContentAlignment="Center"
                                                  FontFamily="Consolas, Courier New" FontSize="20" FontWeight="Bold"
-                                                 Foreground="#1A1A1A" ToolTip="可直接选中复制"/>
+                                                 Foreground="{DynamicResource TextPrimaryBrush}" ToolTip="可直接选中复制"/>
                                         <Button Style="{StaticResource SkinButton}" Content="复制"
                                                 Width="58" Height="26" FontSize="12" Margin="10,0,0,0"
                                                 Command="{Binding Accounts.CopyDeviceCodeCommand}"/>
@@ -229,7 +229,7 @@
                             </StackPanel>
 
                             <StackPanel Visibility="{Binding IsExternalMode, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="认证服务器" FontSize="12.5" Foreground="#5A5A5A"/>
+                                <TextBlock Text="认证服务器" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 <ComboBox ItemsSource="{Binding ExternalServerChoices}"
                                           SelectedItem="{Binding SelectedExternalServer}"
                                           DisplayMemberPath="Name" Height="28" Margin="0,6,0,0"
@@ -241,7 +241,7 @@
                                             <ColumnDefinition Width="88"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="名称（可选）" FontSize="12.5" Foreground="#5A5A5A"
+                                        <TextBlock Text="名称（可选）" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
                                                    VerticalAlignment="Center"/>
                                         <TextBox Grid.Column="1"
                                                  Text="{Binding CustomServerName, UpdateSourceTrigger=PropertyChanged}"
@@ -254,7 +254,7 @@
                                             <ColumnDefinition Width="88"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="API 根地址" FontSize="12.5" Foreground="#5A5A5A"
+                                        <TextBlock Text="API 根地址" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
                                                    VerticalAlignment="Center"/>
                                         <TextBox Grid.Column="1"
                                                  Text="{Binding CustomServerUrl, UpdateSourceTrigger=PropertyChanged}"
@@ -263,7 +263,7 @@
                                     </Grid>
 
                                     <TextBlock Text="{Binding CustomServerError}" Margin="88,5,0,0"
-                                               FontSize="12" Foreground="#C62828" TextWrapping="Wrap"
+                                               FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"
                                                Visibility="{Binding HasCustomServerError, Converter={StaticResource BoolToVis}}"/>
                                 </StackPanel>
 
@@ -272,7 +272,7 @@
                                         <ColumnDefinition Width="88"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="用户名" FontSize="12.5" Foreground="#5A5A5A"
+                                    <TextBlock Text="用户名" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1"
                                              Text="{Binding Accounts.ExternalUsername, UpdateSourceTrigger=PropertyChanged}"
@@ -285,14 +285,14 @@
                                         <ColumnDefinition Width="88"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="密码" FontSize="12.5" Foreground="#5A5A5A"
+                                    <TextBlock Text="密码" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
                                                VerticalAlignment="Center"/>
                                     <PasswordBox Grid.Column="1" x:Name="ExternalPasswordBox" Height="28"
                                                  Padding="6,0" FontSize="13" VerticalContentAlignment="Center"/>
                                 </Grid>
 
                                 <TextBlock Text="{Binding Accounts.ExternalError}" Margin="88,5,0,0"
-                                           FontSize="12" Foreground="#C62828" TextWrapping="Wrap"
+                                           FontSize="12" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap"
                                            Visibility="{Binding Accounts.HasExternalError, Converter={StaticResource BoolToVis}}"/>
 
                                 <Button x:Name="ExternalLoginButton" Content="登录"
