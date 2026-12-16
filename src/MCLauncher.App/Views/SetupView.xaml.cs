@@ -51,6 +51,14 @@ public partial class SetupView : UserControl
         if (e.PropertyName == nameof(SetupViewModel.IsExternalMode) && !viewModel.IsExternalMode)
         {
             ExternalPasswordBox.Password = string.Empty;
+            return;
+        }
+
+        // 切换认证服务器或改自定义地址后清空，避免把上一个服务器的密码发给新服务器。
+        if (e.PropertyName is nameof(SetupViewModel.SelectedExternalServer)
+            or nameof(SetupViewModel.CustomServerUrl))
+        {
+            ExternalPasswordBox.Password = string.Empty;
         }
     }
 

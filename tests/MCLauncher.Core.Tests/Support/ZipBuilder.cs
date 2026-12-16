@@ -86,14 +86,14 @@ internal static class ZipBuilder
 
         writer.Write((byte)5);
         WriteString(writer, "SpawnAngle");
-        writer.Write(1.0f);
+        WriteFloatBigEndian(writer, 1.0f);
 
         writer.Write((byte)10);
         WriteString(writer, "Player");
 
         writer.Write((byte)5);
         WriteString(writer, "Health");
-        writer.Write(20.0f);
+        WriteFloatBigEndian(writer, 20.0f);
 
         writer.Write((byte)2);
         WriteString(writer, "foodLevel");
@@ -104,9 +104,9 @@ internal static class ZipBuilder
         WriteString(writer, "Pos");
         writer.Write((byte)6);
         WriteInt32BigEndian(writer, 3);
-        writer.Write(1.5d);
-        writer.Write(64.0d);
-        writer.Write(-2.25d);
+        WriteDoubleBigEndian(writer, 1.5d);
+        WriteDoubleBigEndian(writer, 64.0d);
+        WriteDoubleBigEndian(writer, -2.25d);
 
         writer.Write((byte)11);
         WriteString(writer, "UUID");
@@ -157,4 +157,11 @@ internal static class ZipBuilder
         WriteInt32BigEndian(writer, (int)(value >> 32));
         WriteInt32BigEndian(writer, (int)value);
     }
+
+    // NBT 的 float（4 字节）与 double（8 字节）都是大端 IEEE 754，BinaryWriter.Write 默认小端会写出错误数值
+    private static void WriteFloatBigEndian(BinaryWriter writer, float value) =>
+        WriteInt32BigEndian(writer, BitConverter.SingleToInt32Bits(value));
+
+    private static void WriteDoubleBigEndian(BinaryWriter writer, double value) =>
+        WriteInt64BigEndian(writer, BitConverter.DoubleToInt64Bits(value));
 }

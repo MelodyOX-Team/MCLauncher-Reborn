@@ -171,7 +171,8 @@ public sealed class SakuraFrpApi
     {
         var body = await SendAsync(
                 () => _http.RequestStringAsync(
-                    $"{BaseUrl}/tunnels", HttpMethod.Get, null, null, AuthHeaders(token), ct))
+                    $"{BaseUrl}/tunnels", HttpMethod.Get, null, null, AuthHeaders(token), ct),
+                ct)
             .ConfigureAwait(false);
 
         return JsonUtil.Deserialize<List<SakuraFrpTunnel>>(body) ?? new List<SakuraFrpTunnel>();
@@ -183,7 +184,8 @@ public sealed class SakuraFrpApi
     {
         var body = await SendAsync(
                 () => _http.RequestStringAsync(
-                    $"{BaseUrl}/nodes", HttpMethod.Get, null, null, AuthHeaders(token), ct))
+                    $"{BaseUrl}/nodes", HttpMethod.Get, null, null, AuthHeaders(token), ct),
+                ct)
             .ConfigureAwait(false);
 
         var map = JsonUtil.Deserialize<Dictionary<string, SakuraFrpNode>>(body);
@@ -247,7 +249,8 @@ public sealed class SakuraFrpApi
         var body = await SendAsync(
                 () => _http.RequestStringAsync(
                     $"{BaseUrl}/tunnels", HttpMethod.Post, FormEncode(form),
-                    "application/x-www-form-urlencoded", AuthHeaders(token), ct))
+                    "application/x-www-form-urlencoded", AuthHeaders(token), ct),
+                ct)
             .ConfigureAwait(false);
 
         var created = JsonUtil.Deserialize<SakuraFrpCreatedTunnel>(body);
@@ -285,7 +288,8 @@ public sealed class SakuraFrpApi
                 () => _http.RequestStringAsync(
                     $"{BaseUrl}/tunnel/delete", HttpMethod.Post,
                     FormEncode(new Dictionary<string, string> { ["ids"] = string.Join(",", ids) }),
-                    "application/x-www-form-urlencoded", AuthHeaders(token), ct))
+                    "application/x-www-form-urlencoded", AuthHeaders(token), ct),
+                ct)
             .ConfigureAwait(false);
 
         _log.Info($"SakuraFrp 已删除隧道：{string.Join(",", ids)}");
@@ -301,7 +305,7 @@ public sealed class SakuraFrpApi
     private static string FormEncode(IReadOnlyDictionary<string, string> form) =>
         string.Join("&", form.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
 
-    private static async Task<string> SendAsync(Func<Task<string>> action)
+    private static async Task<string> SendAsync(Func<Task<string>> action, CancellationToken ct)
     {
         try
         {
@@ -310,6 +314,12 @@ public sealed class SakuraFrpApi
         catch (HttpApiException ex)
         {
             throw new InvalidOperationException(Describe(ex), ex);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            // 调用方没有取消，说明是 HttpDownloader 内部请求超时；
+            // 转成普通失败让界面展示错误，不能让命令层当作取消静默吞掉。
+            throw new InvalidOperationException("SakuraFrp 请求超时，请检查网络后重试。", ex);
         }
     }
 

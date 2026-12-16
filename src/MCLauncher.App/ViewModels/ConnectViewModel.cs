@@ -99,6 +99,7 @@ public sealed class ConnectViewModel : ViewModelBase
     private string _joinStatusText = string.Empty;
 
     private string _networkStatus = "尚未扫描网络。";
+    private int _networkRefreshVersion;
 
     public ConnectViewModel(LauncherStack stack, Action<string, string, int> launchServer)
     {
@@ -330,7 +331,7 @@ public sealed class ConnectViewModel : ViewModelBase
         get => _directUseIpv6;
         set
         {
-            if (SetProperty(ref _directUseIpv6, value) && value)
+            if (SetProperty(ref _directUseIpv6, value))
             {
                 OnPropertyChanged(nameof(IsDirectUpnpMode));
                 OnPropertyChanged(nameof(DirectModeHint));
@@ -952,12 +953,18 @@ public sealed class ConnectViewModel : ViewModelBase
 
     private async Task RefreshNetworkAsync(bool force)
     {
+        // 扫描可能等待数秒，期间再次进入直连页或点刷新时用代次丢弃旧结果，避免列表重复叠加。
+        var version = ++_networkRefreshVersion;
         NetworkStatus = "正在扫描本机地址与 UPnP 网关…";
         NetworkLines.Clear();
 
         try
         {
             var network = await _stack.DirectConnect.InspectNetworkAsync(force).ConfigureAwait(true);
+            if (version != _networkRefreshVersion)
+            {
+                return;
+            }
 
             // 第一次进直连页时按本机网络选默认模式；之后尊重用户的手动选择。
             if (!_directModeInitialized)
@@ -991,7 +998,10 @@ public sealed class ConnectViewModel : ViewModelBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            NetworkStatus = "扫描网络失败：" + ex.Message;
+            if (version == _networkRefreshVersion)
+            {
+                NetworkStatus = "扫描网络失败：" + ex.Message;
+            }
         }
     }
 
@@ -1271,18 +1281,27 @@ public sealed class ConnectViewModel : ViewModelBase
 
         try
         {
-            ApplyNodes(await _stack.SakuraFrp.GetNodesAsync(token).ConfigureAwait(true));
+            var nodes = await _stack.SakuraFrp.GetNodesAsync(token).ConfigureAwait(true);
+            if (!IsFrpTokenCurrent(token))
+            {
+                FrpTunnelStatus = "访问密钥已变更，请重新刷新隧道列表。";
+                return;
+            }
+
+            ApplyNodes(nodes);
 
             var tunnels = await _stack.SakuraFrp.GetTunnelsAsync(token).ConfigureAwait(true);
+            if (!IsFrpTokenCurrent(token))
+            {
+                FrpTunnelStatus = "访问密钥已变更，请重新刷新隧道列表。";
+                return;
+            }
 
             ApplyTunnels(tunnels);
 
-            // 密钥能通才落盘。请求期间用户可能改了输入，只有输入还是这次的 token 才回写。
-            if (string.Equals(FrpAccessKey.Trim(), token, StringComparison.Ordinal))
-            {
-                _stack.Config.Settings.FrpAccessKey = token;
-                _stack.Config.Save();
-            }
+            // 密钥能通才落盘；上面已确认输入框仍是这次的 token。
+            _stack.Config.Settings.FrpAccessKey = token;
+            _stack.Config.Save();
 
             FrpTunnelStatus = tunnels.Count == 0
                 ? "已连接，账号下还没有隧道。点「新建隧道」创建一条。"
@@ -1297,6 +1316,10 @@ public sealed class ConnectViewModel : ViewModelBase
             IsFrpBusy = false;
         }
     }
+
+    // 两次网络请求期间用户可能改了访问密钥，只有输入框仍是本次 token 时才应用结果。
+    private bool IsFrpTokenCurrent(string token) =>
+        string.Equals(FrpAccessKey.Trim(), token, StringComparison.Ordinal);
 
     private void ApplyNodes(IReadOnlyList<SakuraFrpNode> nodes)
     {
@@ -1358,7 +1381,14 @@ public sealed class ConnectViewModel : ViewModelBase
         IsFrpBusy = true;
         try
         {
-            ApplyNodes(await _stack.SakuraFrp.GetNodesAsync(token).ConfigureAwait(true));
+            var nodes = await _stack.SakuraFrp.GetNodesAsync(token).ConfigureAwait(true);
+            if (!IsFrpTokenCurrent(token))
+            {
+                CreateTunnelStatus = "访问密钥已变更，请重新刷新隧道列表。";
+                return;
+            }
+
+            ApplyNodes(nodes);
             if (FrpNodes.Count == 0)
             {
                 CreateTunnelStatus = "这个账号当前没有可用节点，请稍后再试。";

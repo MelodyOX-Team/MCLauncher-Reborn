@@ -71,9 +71,15 @@ public sealed class FrpService : IDisposable
 
     private readonly object _processLock = new();
 
+    // 同一时间只允许一次启动或停止流程修改进程集合与整体状态，避免停止后又被拉起。
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
     private readonly Dictionary<string, Process> _processes = new();
 
     private readonly Dictionary<int, string> _remoteAddresses = new();
+
+    // 最近一次由日志解析出的具体终态，进程退出后优先保留给用户看。
+    private FrpStatusKind? _lastTerminalStatus;
 
     private FrpState _state = new() { Status = FrpStatusKind.Idle, Message = "尚未启动" };
     private int _epoch;
@@ -220,162 +226,225 @@ public sealed class FrpService : IDisposable
             throw new InvalidOperationException("没有有效的隧道 ID。");
         }
 
-        var epoch = ++_epoch;
+        var epoch = Interlocked.Increment(ref _epoch);
 
         await EnsureBinaryAsync(ct: ct).ConfigureAwait(false);
-        if (epoch != _epoch)
+        if (epoch != Volatile.Read(ref _epoch))
         {
             throw new OperationCanceledException("启动已取消");
         }
 
-        // 之前勾过、这次没勾的隧道停掉。
-        List<string> toStop;
-        lock (_processLock)
+        await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            toStop = _processes.Keys.Except(ids).ToList();
-        }
-
-        foreach (var id in toStop)
-        {
-            await StopOneAsync(id).ConfigureAwait(false);
-        }
-
-        SetStateSafe(new FrpState
-        {
-            Status = FrpStatusKind.Starting,
-            Message = ids.Count == 1
-                ? "正在连接樱花穿透…"
-                : $"正在连接樱花穿透（{ids.Count} 条隧道）…",
-            Logs = SnapshotLogs(),
-        });
-
-        ClearLogs();
-        AppendLog($"批量启动命令：frpc -f {MaskKey(key)}:<隧道ID> --disable_log_color（共 {ids.Count} 条）");
-
-        foreach (var tunnelId in ids)
-        {
-            if (epoch != _epoch)
+            if (epoch != Volatile.Read(ref _epoch))
             {
                 throw new OperationCanceledException("启动已取消");
             }
 
-            bool alreadyRunning;
+            // 之前勾过、这次没勾的隧道停掉。
+            List<string> toStop;
             lock (_processLock)
             {
-                alreadyRunning = _processes.ContainsKey(tunnelId);
+                _lastTerminalStatus = null;
+                toStop = _processes.Keys.Except(ids).ToList();
             }
 
-            if (alreadyRunning)
+            foreach (var id in toStop)
             {
-                continue;
+                await StopOneAsync(id).ConfigureAwait(false);
             }
 
-            var process = CreateProcess(key, tunnelId);
-
-            try
+            SetStateSafe(new FrpState
             {
-                if (!process.Start())
+                Status = FrpStatusKind.Starting,
+                Message = ids.Count == 1
+                    ? "正在连接樱花穿透…"
+                    : $"正在连接樱花穿透（{ids.Count} 条隧道）…",
+                Logs = SnapshotLogs(),
+            });
+
+            ClearLogs();
+            AppendLog($"批量启动命令：frpc -f {MaskKey(key)}:<隧道ID> --disable_log_color（共 {ids.Count} 条）");
+
+            foreach (var tunnelId in ids)
+            {
+                if (epoch != Volatile.Read(ref _epoch))
                 {
-                    process.Dispose();
-                    AppendLog($"[隧道 #{tunnelId}] 无法启动 frpc 进程");
-                    _log.Warn($"隧道 #{tunnelId} 无法启动 frpc 进程");
+                    throw new OperationCanceledException("启动已取消");
+                }
+
+                bool alreadyRunning;
+                lock (_processLock)
+                {
+                    alreadyRunning = _processes.ContainsKey(tunnelId);
+                }
+
+                if (alreadyRunning)
+                {
                     continue;
                 }
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                process.Dispose();
-                AppendLog($"[隧道 #{tunnelId}] 启动失败：{ex.Message}");
-                _log.Warn($"隧道 #{tunnelId} 启动失败", ex);
-                continue;
-            }
 
-            try
-            {
-                _job.AssignProcess(process);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                _log.Warn("frpc 未成功挂到 Job Object，崩溃时可能残留子进程", ex);
-            }
+                var process = CreateProcess(key, tunnelId);
 
-            // 先登记再读输出：进程可能秒退，Exited 早于登记会漏掉清理。
-            bool alive;
-            lock (_processLock)
-            {
-                _processes[tunnelId] = process;
-
-                // 登记后再确认一次：Exited 可能刚好在登记前跑过，那样字典里会留下永远清不掉的僵尸条目。
                 try
                 {
-                    alive = !process.HasExited;
+                    if (!process.Start())
+                    {
+                        process.Dispose();
+                        AppendLog($"[隧道 #{tunnelId}] 无法启动 frpc 进程");
+                        _log.Warn($"隧道 #{tunnelId} 无法启动 frpc 进程");
+                        continue;
+                    }
                 }
-                catch (InvalidOperationException)
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
-                    // 进程对象已被回收，按已退出处理
-                    alive = false;
+                    process.Dispose();
+                    AppendLog($"[隧道 #{tunnelId}] 启动失败：{ex.Message}");
+                    _log.Warn($"隧道 #{tunnelId} 启动失败", ex);
+                    continue;
+                }
+
+                try
+                {
+                    _job.AssignProcess(process);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    _log.Warn("frpc 未成功挂到 Job Object，崩溃时可能残留子进程", ex);
+                }
+
+                // 先登记再读输出：进程可能秒退，Exited 早于登记会漏掉清理。
+                bool stale = false;
+                bool alive = false;
+                lock (_processLock)
+                {
+                    // 进程启动与登记之间可能已经执行过 StopAsync：这里原子校验代次，拒绝登记旧进程。
+                    if (epoch != Volatile.Read(ref _epoch))
+                    {
+                        stale = true;
+                    }
+                    else
+                    {
+                        _processes[tunnelId] = process;
+
+                        // 登记后再确认一次：Exited 可能刚好在登记前跑过，那样字典里会留下永远清不掉的僵尸条目。
+                        try
+                        {
+                            alive = !process.HasExited;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // 进程对象已被回收，按已退出处理
+                            alive = false;
+                        }
+
+                        if (!alive)
+                        {
+                            _processes.Remove(tunnelId);
+                        }
+                    }
+                }
+
+                if (stale)
+                {
+                    // 停止流程的快照看不到这个尚未登记的进程：立刻结束它，不能留下后台 frpc。
+                    try
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException
+                                                   or System.ComponentModel.Win32Exception)
+                    {
+                    }
+                    finally
+                    {
+                        try { process.Dispose(); } catch { }
+                    }
+
+                    throw new OperationCanceledException("启动已取消");
                 }
 
                 if (!alive)
                 {
-                    _processes.Remove(tunnelId);
+                    // Exited 回调早于登记时不会被记录（那时字典里还没有它），这里补一条退出原因。
+                    AppendLog($"[隧道 #{tunnelId}] frpc 启动后立即退出（code={TryReadExitCode(process)}）");
+                    process.Dispose();
+                    continue;
                 }
+
+                try
+                {
+                    process.BeginOutputReadLine();
+                    process.BeginErrorReadLine();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+                {
+                    // 进程在登记后瞬间退出：Exited 已负责移除和释放
+                    continue;
+                }
+
+                _log.Info($"已启动樱花穿透 frpc（PID {process.Id}，隧道 #{tunnelId}）");
             }
 
-            if (!alive)
+            // 循环结束前再次校验代次：停止流程可能在最后一条隧道登记后立即开始。
+            if (epoch != Volatile.Read(ref _epoch))
             {
-                // Exited 回调早于登记时不会被记录（那时字典里还没有它），这里补一条退出原因。
-                AppendLog($"[隧道 #{tunnelId}] frpc 启动后立即退出（code={TryReadExitCode(process)}）");
-                process.Dispose();
-                continue;
+                throw new OperationCanceledException("启动已取消");
             }
 
-            try
-            {
-                process.BeginOutputReadLine();
-                process.BeginErrorReadLine();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-            {
-                // 进程在登记后瞬间退出：Exited 已负责移除和释放
-                continue;
-            }
-
-            _log.Info($"已启动樱花穿透 frpc（PID {process.Id}，隧道 #{tunnelId}）");
+            RebuildState();
+            return _state;
         }
-
-        RebuildState();
-        return _state;
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     public async Task<FrpState> StopAsync()
     {
-        ++_epoch;
+        Interlocked.Increment(ref _epoch);
 
-        List<string> runningIds;
-        lock (_processLock)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            runningIds = _processes.Keys.ToList();
+            List<string> runningIds;
+            lock (_processLock)
+            {
+                runningIds = _processes.Keys.ToList();
+                _lastTerminalStatus = null;
+            }
+
+            foreach (var id in runningIds)
+            {
+                await StopOneAsync(id).ConfigureAwait(false);
+            }
+
+            lock (_processLock)
+            {
+                _remoteAddresses.Clear();
+            }
+
+            SetStateSafe(new FrpState
+            {
+                Status = FrpStatusKind.Stopped,
+                Message = "已停止",
+                Logs = SnapshotLogs(),
+            });
+
+            return _state;
         }
-
-        foreach (var id in runningIds)
+        finally
         {
-            await StopOneAsync(id).ConfigureAwait(false);
+            _lifecycleGate.Release();
         }
-
-        lock (_processLock)
-        {
-            _remoteAddresses.Clear();
-        }
-
-        SetStateSafe(new FrpState
-        {
-            Status = FrpStatusKind.Stopped,
-            Message = "已停止",
-            Logs = SnapshotLogs(),
-        });
-
-        return _state;
     }
 
     public async Task<FrpState> StopOneAsync(string tunnelId)
@@ -385,6 +454,7 @@ public sealed class FrpService : IDisposable
         Process? process = null;
         lock (_processLock)
         {
+            _lastTerminalStatus = null;
             if (_processes.TryGetValue(key, out var tracked))
             {
                 process = tracked;
@@ -483,6 +553,15 @@ public sealed class FrpService : IDisposable
         if (status is not null)
         {
             AppendLog($"[隧道 #{tunnelId}] 状态变更：{status}");
+
+            lock (_processLock)
+            {
+                // 复核进程仍是当前登记的实例，避免旧进程晚到的日志污染当前状态。
+                if (_processes.TryGetValue(tunnelId, out var current) && ReferenceEquals(current, process))
+                {
+                    _lastTerminalStatus = status == FrpStatusKind.Running ? null : status;
+                }
+            }
         }
 
         RebuildState(status);
@@ -526,10 +605,12 @@ public sealed class FrpService : IDisposable
         // 只在锁内取快照，计算和触发事件放锁外，免得回调里再进锁死锁。
         List<Process> alive;
         Dictionary<int, string> remoteAddrs;
+        FrpStatusKind? lastTerminal;
         lock (_processLock)
         {
             alive = _processes.Values.Where(p => !p.HasExited).ToList();
             remoteAddrs = new Dictionary<int, string>(_remoteAddresses);
+            lastTerminal = _lastTerminalStatus;
         }
 
         var total = alive.Count;
@@ -537,7 +618,11 @@ public sealed class FrpService : IDisposable
 
         if (total == 0)
         {
-            var finalStatus = forceStatus ?? FrpStatusKind.Error;
+            // frpc 退出后不能把日志里已经解析出的具体终态降级成通用错误。
+            var finalStatus = forceStatus
+                              ?? (lastTerminal is FrpStatusKind.AuthFailed or FrpStatusKind.TunnelOffline
+                                  ? lastTerminal.Value
+                                  : FrpStatusKind.Error);
             var finalMessage = finalStatus switch
             {
                 FrpStatusKind.AuthFailed => "访问密钥无效或已失效",
@@ -733,7 +818,7 @@ public sealed class FrpService : IDisposable
 
     public void Dispose()
     {
-        ++_epoch;
+        Interlocked.Increment(ref _epoch);
 
         List<Process> tracked;
         lock (_processLock)

@@ -764,6 +764,8 @@ public sealed class VersionsViewModel : ViewModelBase
             if (SetProperty(ref _isModpackInstalling, value))
             {
                 _installModpackCommand.RaiseCanExecuteChanged();
+                // 确认按钮的 IsEnabled 直接绑定 CanConfirmModpack，必须一起刷新。
+                OnPropertyChanged(nameof(CanConfirmModpack));
                 OnPropertyChanged(nameof(IsModpackInstanceNameReadOnly));
             }
         }
@@ -1284,8 +1286,8 @@ public sealed class VersionsViewModel : ViewModelBase
             BuildMinecraftVersionList();
 
             _instanceNameTouched = false;
-            _selectedLoaderCard = null;
-            OnPropertyChanged(nameof(SelectedLoaderCard));
+            // 走属性 setter，才能同步通知 HasSelectedLoader 收起上次残留的加载器下拉行。
+            SelectedLoaderCard = null;
             SelectedLoaderVersion = null;
             LoaderVersions.Clear();
             ResetLoaderCards();
@@ -1879,6 +1881,12 @@ public sealed class VersionsViewModel : ViewModelBase
                 directory,
                 new Progress<InstallProgress>(progress =>
                 {
+                    // 旧会话被取消后的排队进度不能再覆盖新下载的进度显示。
+                    if (!ReferenceEquals(_modpackDownloadCts, cts))
+                    {
+                        return;
+                    }
+
                     ModpackDownloadProgress = progress.Total > 0
                         ? (double)progress.Completed / progress.Total
                         : 0;
@@ -1887,6 +1895,12 @@ public sealed class VersionsViewModel : ViewModelBase
                     ModpackUrlStatus = progress.Stage;
                 }),
                 cts.Token);
+
+            // 下载期间对话框被关闭或又开了新下载：旧结果不能再抢界面。
+            if (!ReferenceEquals(_modpackDownloadCts, cts))
+            {
+                return;
+            }
 
             if (!result.Success || string.IsNullOrWhiteSpace(result.InstalledPath))
             {
@@ -1904,20 +1918,24 @@ public sealed class VersionsViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Error("下载整合包失败", ex);
-            ModpackUrlStatus = "下载失败：" + ex.Message;
+
+            if (ReferenceEquals(_modpackDownloadCts, cts))
+            {
+                ModpackUrlStatus = "下载失败：" + ex.Message;
+            }
         }
         finally
         {
+            // 只有当前下载会话能复位共享状态，旧任务的收尾不能清掉新下载的进度与按钮状态。
             if (ReferenceEquals(_modpackDownloadCts, cts))
             {
                 _modpackDownloadCts = null;
+                ModpackDownloadSpeedText = string.Empty;
+                _modpackRows.Clear();
+                IsModpackDownloading = false;
             }
 
-            ModpackDownloadSpeedText = string.Empty;
-            _modpackRows.Clear();
-
             cts.Dispose();
-            IsModpackDownloading = false;
         }
     }
 

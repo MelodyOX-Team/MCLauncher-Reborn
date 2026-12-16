@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Xml;
 using MCLauncher.Core.Abstractions;
 
 namespace MCLauncher.Core.Connect;
@@ -238,7 +239,7 @@ public sealed class DirectConnectService : IDisposable
                         break;
                     }
                     catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
-                                                   or TaskCanceledException or IOException)
+                                                   or TaskCanceledException or IOException or XmlException)
                     {
                         messages.Add($"UPnP 映射失败：{ex.Message}");
                         _log.Warn("UPnP 端口映射失败", ex);
@@ -324,7 +325,7 @@ public sealed class DirectConnectService : IDisposable
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
-                                               or OperationCanceledException or IOException)
+                                               or OperationCanceledException or IOException or XmlException)
                 {
                     _log.Warn("回滚 UPnP 映射失败，租约到期后会自动失效", ex);
                 }
@@ -368,69 +369,84 @@ public sealed class DirectConnectService : IDisposable
 
             _session = null;
 
-            session.Monitor.Cancel();
-
             // 监视任务会读 session.Monitor.Token：必须等它收尾再 Dispose，
             // 顺带把它的异常观察掉，否则会变成未观察任务异常。
             var monitorStopped = !waitMonitor;
-            if (waitMonitor)
+            try
             {
+                session.Monitor.Cancel();
+
+                if (waitMonitor)
+                {
+                    try
+                    {
+                        await session.MonitorTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                        monitorStopped = true;
+                    }
+                    catch (TimeoutException)
+                    {
+                        _log.Warn("停止房间时等待监视任务退出超时");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        monitorStopped = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        monitorStopped = true;
+                        _log.Warn("房间监视任务异常退出", ex);
+                    }
+                }
+
                 try
                 {
-                    await session.MonitorTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
-                    monitorStopped = true;
+                    await session.Forwarder.DisposeAsync().ConfigureAwait(false);
                 }
-                catch (TimeoutException)
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                                               or InvalidOperationException or SocketException)
                 {
-                    _log.Warn("停止房间时等待监视任务退出超时");
+                    _log.Warn("停止房间时关闭直连转发器失败", ex);
                 }
-                catch (OperationCanceledException)
+
+                foreach (var mapping in session.Mappings)
                 {
-                    monitorStopped = true;
-                }
-                catch (Exception ex)
-                {
-                    monitorStopped = true;
-                    _log.Warn("房间监视任务异常退出", ex);
+                    try
+                    {
+                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        cts.CancelAfter(TimeSpan.FromSeconds(3));
+                        await mapping.Gateway
+                            .DeletePortMappingAsync(mapping.Port, cts.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
+                                                   or OperationCanceledException or IOException or XmlException)
+                    {
+                        _log.Warn("删除 UPnP 映射失败，租约到期后会自动失效", ex);
+                    }
                 }
             }
-
-            await session.Forwarder.DisposeAsync().ConfigureAwait(false);
-
-            foreach (var mapping in session.Mappings)
+            finally
             {
-                try
+                // 监视任务可能还在用 Token：超时时不能 Dispose，否则它再访问会抛 ObjectDisposedException。
+                if (monitorStopped)
                 {
-                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    cts.CancelAfter(TimeSpan.FromSeconds(3));
-                    await mapping.Gateway
-                        .DeletePortMappingAsync(mapping.Port, cts.Token)
-                        .ConfigureAwait(false);
+                    session.Monitor.Dispose();
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
-                                               or OperationCanceledException or IOException)
+
+                // 无论清理步骤是否失败，都要把状态复位为空闲，避免页面继续停在 Active。
+                _idleState = new DirectHostState
                 {
-                    _log.Warn("删除 UPnP 映射失败，租约到期后会自动失效", ex);
-                }
+                    Active = false,
+                    Messages = new[]
+                    {
+                        message ?? "房间已关闭。",
+                        "下一次开启会分配新的对外端口，公网地址变化后请重新发送邀请。",
+                    },
+                };
+
+                RaiseStateChanged();
             }
 
-            // 监视任务可能还在用 Token：超时时不能 Dispose，否则它再访问会抛 ObjectDisposedException。
-            if (monitorStopped)
-            {
-                session.Monitor.Dispose();
-            }
-
-            _idleState = new DirectHostState
-            {
-                Active = false,
-                Messages = new[]
-                {
-                    message ?? "房间已关闭。",
-                    "下一次开启会分配新的对外端口，公网地址变化后请重新发送邀请。",
-                },
-            };
-
-            RaiseStateChanged();
             return _idleState;
         }
         finally
@@ -570,7 +586,7 @@ public sealed class DirectConnectService : IDisposable
                     // 718 表示映射已存在，续租时当成功。
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException
-                                               or OperationCanceledException or IOException)
+                                               or OperationCanceledException or IOException or XmlException)
                 {
                     AddMessage(session, $"UPnP 续租失败：{ex.Message}");
                 }

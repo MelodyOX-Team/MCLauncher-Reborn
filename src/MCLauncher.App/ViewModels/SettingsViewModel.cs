@@ -93,6 +93,12 @@ public sealed class SettingsViewModel : ViewModelBase
             var clamped = Math.Clamp(value, MemoryFloorMb, MemoryCapMb);
             if (_stack.Config.Settings.MaxMemoryMb == clamped)
             {
+                // 输入越界但实际值未变时也要通知界面回写，避免输入框继续显示被钳制前的数字。
+                if (value != clamped)
+                {
+                    OnPropertyChanged();
+                }
+
                 return;
             }
 
@@ -109,6 +115,12 @@ public sealed class SettingsViewModel : ViewModelBase
             var clamped = Math.Clamp(value, MemoryFloorMb, MemoryCapMb);
             if (_stack.Config.Settings.MinMemoryMb == clamped)
             {
+                // 输入越界但实际值未变时也要通知界面回写，避免输入框继续显示被钳制前的数字。
+                if (value != clamped)
+                {
+                    OnPropertyChanged();
+                }
+
                 return;
             }
 
@@ -558,8 +570,15 @@ public sealed class SettingsViewModel : ViewModelBase
 
             if (normalized is null)
             {
-                _stack.Config.Settings.SelectedGameFolder = null;
-                _stack.Config.Save();
+                // 清空输入时显式回退到默认目录：与 GameRoot 的默认解析保持一致，并触发全局刷新。
+                var defaultFolder = LauncherStack.NormalizeGameFolder(
+                    Path.Combine(AppContext.BaseDirectory, ".minecraft"));
+                _stack.Config.EnsureDefaultGameFolder(AppContext.BaseDirectory);
+
+                if (!_stack.SelectGameFolder(defaultFolder))
+                {
+                    StatusText = $"默认目录不可用，已保留原设置：{_stack.GameRoot}";
+                }
             }
             else if (Directory.Exists(normalized))
             {

@@ -20,6 +20,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
     private string _sourceText = "尚未读取日志文件";
     private bool _hasProcessOutput;
     private int _rebuildPending;
+    private int _logTextResetVersion;
 
     public LaunchLogViewModel(LauncherStack stack)
     {
@@ -48,6 +49,11 @@ public sealed class LaunchLogViewModel : ViewModelBase
                 _lines.Clear();
             }
 
+            if (_logText.Length > 0)
+            {
+                Interlocked.Increment(ref _logTextResetVersion);
+            }
+
             LogText = string.Empty;
             _hasProcessOutput = true;
             SourceText = "本次启动输出";
@@ -59,6 +65,9 @@ public sealed class LaunchLogViewModel : ViewModelBase
         get => _logText;
         private set => SetProperty(ref _logText, value);
     }
+
+    // 每次 LogText 被整段替换（清空或切换日志源）时递增；追加与超过上限后的裁剪重建不递增。
+    public int LogTextResetVersion => Volatile.Read(ref _logTextResetVersion);
 
     public string SourceText
     {
@@ -79,6 +88,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
             return;
         }
 
+        string? failedPath = null;
         foreach (var latest in LatestLogCandidates())
         {
             try
@@ -91,12 +101,13 @@ public sealed class LaunchLogViewModel : ViewModelBase
             catch (Exception ex)
             {
                 _stack.Log.Warn($"读取启动日志失败：{latest}", ex);
-                SourceText = $"读取失败：{latest}";
-                return;
+                failedPath = latest;
             }
         }
 
-        SourceText = "未找到 latest.log，仅显示本次启动输出";
+        SourceText = failedPath is null
+            ? "未找到 latest.log，仅显示本次启动输出"
+            : $"读取失败：{failedPath}";
     }
 
     private IEnumerable<string> LatestLogCandidates()
@@ -115,12 +126,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var root = Path.Combine(_stack.GameRoot, "logs");
-        if (seen.Add(root))
-        {
-            yield return root;
-        }
-
+        // 隔离实例的日志在 versions/<id>/logs，必须先于共享根目录，否则会命中根目录残留的旧日志。
         var versionId = _stack.Config.Settings.SelectedInstanceId;
         if (!string.IsNullOrWhiteSpace(versionId))
         {
@@ -130,6 +136,12 @@ public sealed class LaunchLogViewModel : ViewModelBase
             {
                 yield return instance;
             }
+        }
+
+        var root = Path.Combine(_stack.GameRoot, "logs");
+        if (seen.Add(root))
+        {
+            yield return root;
         }
     }
 
@@ -166,7 +178,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
             }
         }
 
-        RebuildText();
+        RebuildText(isReplacement: true);
     }
 
     private void ClearAll()
@@ -202,6 +214,11 @@ public sealed class LaunchLogViewModel : ViewModelBase
         lock (_gate)
         {
             _lines.Clear();
+        }
+
+        if (_logText.Length > 0)
+        {
+            Interlocked.Increment(ref _logTextResetVersion);
         }
 
         LogText = string.Empty;
@@ -260,7 +277,7 @@ public sealed class LaunchLogViewModel : ViewModelBase
         });
     }
 
-    private void RebuildText()
+    private void RebuildText(bool isReplacement = false)
     {
         var builder = new StringBuilder();
         lock (_gate)
@@ -271,6 +288,13 @@ public sealed class LaunchLogViewModel : ViewModelBase
             }
         }
 
-        LogText = builder.ToString();
+        var text = builder.ToString();
+        // 只有内容确实被替换时才递增，避免同内容刷新后页面把下一次正常追加误判成换源。
+        if (isReplacement && !string.Equals(text, _logText, StringComparison.Ordinal))
+        {
+            Interlocked.Increment(ref _logTextResetVersion);
+        }
+
+        LogText = text;
     }
 }

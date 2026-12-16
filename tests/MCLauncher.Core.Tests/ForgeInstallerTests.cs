@@ -17,6 +17,7 @@ public sealed class ForgeInstallerTests : IDisposable
         Path.GetTempPath(), "mcl-forge-" + Guid.NewGuid().ToString("N"));
 
     private readonly TestLog _log = new();
+    private readonly FakeHttpHandler _handler = new("unexpected request", throwOnRequest: true);
     private readonly HttpDownloader _downloader;
     private readonly ForgeInstallerService _service;
 
@@ -24,7 +25,7 @@ public sealed class ForgeInstallerTests : IDisposable
     {
         Directory.CreateDirectory(_root);
 
-        _downloader = new HttpDownloader(_log);
+        _downloader = new HttpDownloader(_log, _handler);
         var resolver = new DownloadSourceResolver(_log)
         {
             VersionListSource = DownloadSourcePreference.Official,
@@ -160,6 +161,7 @@ public sealed class ForgeInstallerTests : IDisposable
 
         Assert.False(Directory.Exists(Path.Combine(_root, "versions", "1.20.1")));
         Assert.False(Directory.Exists(Path.Combine(_root, "versions")));
+        Assert.Equal(0, _handler.RequestCount);
     }
 
     [Fact]
@@ -209,6 +211,7 @@ public sealed class ForgeInstallerTests : IDisposable
         var installed = GameInstaller.LibraryFilePath(_root, universal);
         Assert.True(File.Exists(installed));
         Assert.Equal(universalBytes, await File.ReadAllBytesAsync(installed, CancellationToken.None));
+        Assert.Equal(0, _handler.RequestCount);
     }
 
     [Fact]
@@ -264,9 +267,9 @@ public sealed class ForgeInstallerTests : IDisposable
         Assert.True(File.Exists(installed));
         Assert.Equal(payload, await File.ReadAllBytesAsync(installed, CancellationToken.None));
 
-        // 内嵌制品已有，无 URL 的库不应再拼一个会 404 的地址
+        // 内嵌制品已有，无 URL 的库不应再拼一个会 404 的地址，也不应发起任何网络请求
         Assert.False(_log.Contains("无法解析下载地址"));
-        Assert.False(_log.Contains("下载游戏文件"));
+        Assert.Equal(0, _handler.RequestCount);
     }
 
     private static string CreateProfile(

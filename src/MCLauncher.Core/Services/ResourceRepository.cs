@@ -533,6 +533,32 @@ public sealed class ResourceRepository
 
     private const int MaxIconBytes = 2 * 1024 * 1024;
 
+    private const int MaxTextBytes = 4 * 1024 * 1024;
+
+    // entry.Length 来自压缩包中央目录、可以伪造，真正读取时按实际解压字节数限流。
+    private static bool TryCopyWithLimit(Stream source, Stream destination, int limit)
+    {
+        var buffer = new byte[8192];
+        var total = 0;
+
+        while (true)
+        {
+            var read = source.Read(buffer, 0, buffer.Length);
+            if (read <= 0)
+            {
+                return true;
+            }
+
+            total += read;
+            if (total > limit)
+            {
+                return false;
+            }
+
+            destination.Write(buffer, 0, read);
+        }
+    }
+
     private static byte[]? ReadArchiveIcon(ZipArchive archive, params string?[] candidates)
     {
         foreach (var candidate in candidates)
@@ -557,8 +583,12 @@ public sealed class ResourceRepository
             try
             {
                 using var stream = entry.Open();
-                using var memory = new MemoryStream((int)entry.Length);
-                stream.CopyTo(memory);
+                using var memory = new MemoryStream((int)Math.Clamp(entry.Length, 0L, MaxIconBytes));
+                if (!TryCopyWithLimit(stream, memory, MaxIconBytes))
+                {
+                    continue;
+                }
+
                 var bytes = memory.ToArray();
                 if (IsUsableIcon(bytes))
                 {
@@ -581,8 +611,21 @@ public sealed class ResourceRepository
             return null;
         }
 
+        // 元数据文本正常只有几 KB，超过上限按读不到处理
+        if (entry.Length > MaxTextBytes)
+        {
+            return null;
+        }
+
         using var stream = entry.Open();
-        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+        using var memory = new MemoryStream((int)Math.Clamp(entry.Length, 0L, MaxTextBytes));
+        if (!TryCopyWithLimit(stream, memory, MaxTextBytes))
+        {
+            return null;
+        }
+
+        memory.Position = 0;
+        using var reader = new StreamReader(memory, System.Text.Encoding.UTF8);
         return reader.ReadToEnd();
     }
 

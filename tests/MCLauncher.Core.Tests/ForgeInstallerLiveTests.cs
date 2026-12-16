@@ -13,7 +13,7 @@ public sealed class ForgeInstallerLiveTests
     public async Task 直装Forge只生成一个实例目录()
     {
         using var temp = new TempDirectory();
-        using var stack = LiveTestStack.Create(Path.Combine(temp.Path, ".cache"), preferMirror: true);
+        using var stack = LiveTestStack.Create(Path.Combine(temp.Path, ".cache"));
         using var cts = new CancellationTokenSource(Timeout);
 
         const string gameVersion = "1.20.1";

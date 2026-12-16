@@ -175,11 +175,9 @@ public sealed class LaunchArgumentBuilder
         jvm.Add($"-Xmx{maxMemory}M");
         jvm.Add($"-Xms{minMemory}M");
 
-        if (!string.IsNullOrWhiteSpace(context.LogConfigPath))
-        {
-            // Log4Shell 缓解：老版本 log4j 升不了，只能靠这个开关
-            jvm.Add("-Dlog4j2.formatMsgNoLookups=true");
-        }
+        // Log4Shell 缓解：老版本 log4j2 升不了，只能靠这个开关；
+        // 日志配置下载失败时也必须生效，不能依赖日志配置文件是否存在。
+        jvm.Add("-Dlog4j2.formatMsgNoLookups=true");
 
         if (!string.IsNullOrWhiteSpace(context.AuthlibInjectorJar) &&
             !string.IsNullOrWhiteSpace(context.AuthlibServer))
@@ -258,6 +256,13 @@ public sealed class LaunchArgumentBuilder
 
         ReplaceVariables(jvm, variables);
         ReplaceVariables(game, variables);
+
+        // 日志配置文件缺失时 ${path} 会被替换成空串，清掉因此失效的配置路径参数
+        if (string.IsNullOrWhiteSpace(context.LogConfigPath))
+        {
+            jvm.RemoveAll(argument =>
+                string.Equals(argument, "-Dlog4j.configurationFile=", StringComparison.OrdinalIgnoreCase));
+        }
 
         // 个别精简版本 JSON 不带 --versionType，补上品牌，保证主菜单左下角有标识
         if (!game.Any(argument => string.Equals(argument, "--versionType", StringComparison.Ordinal)))

@@ -39,32 +39,84 @@ public sealed class InstanceService
 
     private Dictionary<string, InstanceConfig> Overrides => _config.Settings.InstanceOverrides;
 
-    private string? FindKey(string versionId) =>
+    // 覆盖项键带规范化后的游戏目录，避免不同游戏目录的同名实例串用配置
+    private static string NormalizeGameDirectory(string? gameDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(gameDirectory))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = gameDirectory!.Trim();
+        try
+        {
+            return Path.GetFullPath(trimmed)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+    }
+
+    private static string BuildOverrideKey(string gameDirectory, string versionId) =>
+        NormalizeGameDirectory(gameDirectory) + "|" + versionId;
+
+    private string? FindScopedKey(string gameDirectory, string versionId)
+    {
+        var prefix = NormalizeGameDirectory(gameDirectory) + "|";
+        return Overrides.Keys.FirstOrDefault(key =>
+            key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(key[prefix.Length..], versionId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // 旧版本只按 versionId 存覆盖项，读取时作为回退，写入后再迁移到带目录的新键
+    private string? FindLegacyKey(string versionId) =>
         Overrides.Keys.FirstOrDefault(key =>
             string.Equals(key, versionId, StringComparison.OrdinalIgnoreCase));
 
+    private string? FindKey(string gameDirectory, string versionId) =>
+        FindScopedKey(gameDirectory, versionId) ?? FindLegacyKey(versionId);
+
     public InstanceConfig Load(string gameDirectory, string versionId)
     {
-        var key = FindKey(versionId);
+        var key = FindKey(gameDirectory, versionId);
         return key is null ? new InstanceConfig() : Overrides[key];
     }
 
     public void Save(string gameDirectory, string versionId, InstanceConfig config)
     {
-        var key = FindKey(versionId);
+        var scopedKey = FindScopedKey(gameDirectory, versionId);
+        var legacyKey = FindLegacyKey(versionId);
 
         if (config.IsEmpty)
         {
-            if (key is not null)
+            var removed = false;
+            if (scopedKey is not null && Overrides.Remove(scopedKey))
             {
-                Overrides.Remove(key);
+                removed = true;
+            }
+
+            if (legacyKey is not null && Overrides.Remove(legacyKey))
+            {
+                removed = true;
+            }
+
+            if (removed)
+            {
                 _config.Save();
             }
 
             return;
         }
 
-        Overrides[key ?? versionId] = config;
+        // 把旧的共享键迁移到当前游戏目录的新键
+        if (legacyKey is not null)
+        {
+            Overrides.Remove(legacyKey);
+        }
+
+        Overrides[scopedKey ?? BuildOverrideKey(gameDirectory, versionId)] = config;
         _config.Save();
     }
 
@@ -97,7 +149,7 @@ public sealed class InstanceService
             return false;
         }
 
-        RemoveOverride(versionId);
+        RemoveOverride(gameDirectory, versionId);
         return true;
     }
 
@@ -112,20 +164,30 @@ public sealed class InstanceService
             return false;
         }
 
-        RemoveOverride(versionId);
+        RemoveOverride(gameDirectory, versionId);
         return true;
     }
 
-    private void RemoveOverride(string versionId)
+    private void RemoveOverride(string gameDirectory, string versionId)
     {
-        var key = FindKey(versionId);
-        if (key is null)
+        var removed = false;
+        var scopedKey = FindScopedKey(gameDirectory, versionId);
+        if (scopedKey is not null && Overrides.Remove(scopedKey))
         {
-            return;
+            removed = true;
         }
 
-        Overrides.Remove(key);
-        _config.Save();
+        // 同时清理旧版共享键，避免删除后仍回退读到旧配置
+        var legacyKey = FindLegacyKey(versionId);
+        if (legacyKey is not null && Overrides.Remove(legacyKey))
+        {
+            removed = true;
+        }
+
+        if (removed)
+        {
+            _config.Save();
+        }
     }
 
     // 从别处导入的实例没有 inheritsFrom，只能看 jar 里的 version.json
@@ -234,12 +296,22 @@ public sealed class InstanceService
             _repository.Save(gameDirectory, version);
         }
 
-        var oldKey = FindKey(instanceId);
+        var oldKey = FindKey(gameDirectory, instanceId);
         if (oldKey is not null)
         {
             var overrides = Overrides[oldKey];
             Overrides.Remove(oldKey);
-            Overrides[newId] = overrides;
+
+            // 旧版共享键也要清掉，避免改名后仍能回退读到旧配置
+            var legacyKey = FindLegacyKey(instanceId);
+            if (legacyKey is not null)
+            {
+                Overrides.Remove(legacyKey);
+            }
+
+            var targetKey = FindScopedKey(gameDirectory, newId)
+                            ?? BuildOverrideKey(gameDirectory, newId);
+            Overrides[targetKey] = overrides;
             _config.Save();
         }
 

@@ -1000,6 +1000,7 @@ public sealed class AccountsViewModel : ViewModelBase
         _skinTexture = null;
         _skinModelTouched = false;
         _capeName = string.Empty;
+        OnPropertyChanged(nameof(CapeSummary));
         UpdateSkinPreview();
         SetCapePreview(null);
         Capes.Clear();
@@ -1590,9 +1591,18 @@ public sealed class AccountsViewModel : ViewModelBase
             return;
         }
 
+        var target = uri.Trim();
+        // 主页 / 注册链接来自外部认证服务器，只允许 http(s)，避免本地路径或自定义协议被 ShellExecute 打开。
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var parsed)
+            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
+        {
+            _stack.Log.Warn($"忽略不安全的链接：{target}");
+            return;
+        }
+
         try
         {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(parsed.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Exception ex)
         {

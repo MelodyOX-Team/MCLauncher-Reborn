@@ -144,8 +144,16 @@ public sealed class ModLoaderLiveTests
         Assert.Equal(gameVersion, raw!.InheritsFrom);
 
         var resolved = stack.Repository.Resolve(temp.Path, result.VersionId!);
-        Assert.Contains("forge", resolved.MainClass, StringComparison.OrdinalIgnoreCase);
-        Assert.NotEmpty(resolved.Libraries!);
+        // 现代 Forge 的主类是 BootstrapLauncher，不含 forge 字样，改查加载器库与启动目标参数
+        Assert.Contains(resolved.Libraries!, l =>
+            l.Name?.StartsWith("net.minecraftforge:forge:", StringComparison.OrdinalIgnoreCase) == true
+            || l.Name?.StartsWith("net.minecraftforge:fmlloader:", StringComparison.OrdinalIgnoreCase) == true);
+        var gameArguments = resolved.Arguments?.Game
+            .Where(entry => entry.Applies())
+            .SelectMany(entry => entry.Values)
+            .ToList() ?? new List<string>();
+        Assert.Contains("--launchTarget", gameArguments);
+        Assert.Contains("forgeclient", gameArguments);
     }
 
 }

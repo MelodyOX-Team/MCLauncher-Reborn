@@ -23,24 +23,53 @@ public sealed class InstalledModSnapshot
     public Dictionary<string, int> CurseForgeProjectIdByPath { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
+    // 仅启用模组的项目 ID 到文件路径映射：禁用模组不算已安装，也不能用来补齐前置
+    public Dictionary<string, string> EnabledModrinthPathByProjectId { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public Dictionary<int, string> EnabledCurseForgePathByProjectId { get; } = new();
+
     // 至少有一个来源的匹配请求成功完成；全失败时本地页面不要缓存「没匹配到」的结果
     public bool LookupCompleted { get; set; }
 
     // 本地扫到的全部模组，哈希匹配不上时按名称兜底判断前置装没装
     public IReadOnlyList<LocalResource> LocalMods { get; set; } = Array.Empty<LocalResource>();
 
+    // 禁用的模组不会加载，不能算作已安装的前置
     public bool IsInstalled(ResourceDependency dependency) =>
         dependency.Source == ResourceSource.Modrinth
             ? dependency.ModrinthProjectId is { Length: > 0 } id && ModrinthProjectIds.Contains(id)
             : dependency.CurseForgeProjectId > 0
               && CurseForgeProjectIds.Contains(dependency.CurseForgeProjectId);
 
+    // 取已安装且启用模组记录的自身依赖，用于沿依赖链继续展开
+    public IReadOnlyList<ResourceDependency> GetInstalledDependencies(ResourceDependency dependency)
+    {
+        string? path = null;
+        if (dependency.Source == ResourceSource.Modrinth)
+        {
+            if (dependency.ModrinthProjectId is { Length: > 0 } id)
+            {
+                EnabledModrinthPathByProjectId.TryGetValue(id, out path);
+            }
+        }
+        else if (dependency.CurseForgeProjectId > 0)
+        {
+            EnabledCurseForgePathByProjectId.TryGetValue(dependency.CurseForgeProjectId, out path);
+        }
+
+        return path is not null && DependenciesByPath.TryGetValue(path, out var dependencies)
+            ? dependencies
+            : Array.Empty<ResourceDependency>();
+    }
+
     public void Add(
         string filePath,
         ResourceSource source,
         string? modrinthProjectId,
         int curseForgeProjectId,
-        IReadOnlyList<ResourceDependency> dependencies)
+        IReadOnlyList<ResourceDependency> dependencies,
+        bool enabled = true)
     {
         DependenciesByPath[filePath] = dependencies;
 
@@ -48,21 +77,36 @@ public sealed class InstalledModSnapshot
         {
             if (!string.IsNullOrWhiteSpace(modrinthProjectId))
             {
-                ModrinthProjectIds.Add(modrinthProjectId!);
                 ModrinthProjectIdByPath[filePath] = modrinthProjectId!;
+
+                // 禁用模组仍保留路径供本地列表取分类，但项目 ID 不计入已安装集合
+                if (enabled)
+                {
+                    ModrinthProjectIds.Add(modrinthProjectId!);
+                    EnabledModrinthPathByProjectId[modrinthProjectId!] = filePath;
+                }
             }
         }
         else if (curseForgeProjectId > 0)
         {
-            CurseForgeProjectIds.Add(curseForgeProjectId);
             CurseForgeProjectIdByPath[filePath] = curseForgeProjectId;
+
+            if (enabled)
+            {
+                CurseForgeProjectIds.Add(curseForgeProjectId);
+                EnabledCurseForgePathByProjectId[curseForgeProjectId] = filePath;
+            }
         }
 
-        foreach (var dependency in dependencies)
+        // 禁用的模组不会加载，其声明的必需前置也不能作为前置检查的种子
+        if (enabled)
         {
-            if (dependency.Kind == ResourceDependencyKind.Required)
+            foreach (var dependency in dependencies)
             {
-                RequiredDependencies.Add(dependency);
+                if (dependency.Kind == ResourceDependencyKind.Required)
+                {
+                    RequiredDependencies.Add(dependency);
+                }
             }
         }
     }
@@ -228,6 +272,7 @@ public sealed class ResourceDependencyService
         CancellationToken ct)
     {
         var resolved = new List<ResolvedDependency>();
+        var unresolved = new List<UnresolvedDependency>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<ResourceDependency>();
 
@@ -244,14 +289,23 @@ public sealed class ResourceDependencyService
             ct.ThrowIfCancellationRequested();
 
             var dependency = queue.Dequeue();
-            if (installed.IsInstalled(dependency))
+            var key = DependencyKey(dependency);
+            if (key is null || !visited.Add(key))
             {
                 continue;
             }
 
-            var key = DependencyKey(dependency);
-            if (key is null || !visited.Add(key))
+            if (installed.IsInstalled(dependency))
             {
+                // 已安装的中间前置自己也可能缺前置，继续展开它记录的必需依赖
+                foreach (var child in installed.GetInstalledDependencies(dependency))
+                {
+                    if (child.Kind == ResourceDependencyKind.Required)
+                    {
+                        queue.Enqueue(child);
+                    }
+                }
+
                 continue;
             }
 
@@ -271,6 +325,7 @@ public sealed class ResourceDependencyService
             catch (Exception ex)
             {
                 _log.Warn($"解析缺失前置失败：{key}", ex);
+                unresolved.Add(new UnresolvedDependency(dependency, "解析前置信息失败，请手动安装该前置"));
                 continue;
             }
 
@@ -278,7 +333,10 @@ public sealed class ResourceDependencyService
             {
                 // 没有适配当前版本/加载器的文件，或缺少下载地址时不能静默丢弃：
                 // 少一条就会让界面显示"前置已齐全"，启动后照样崩。
-                _log.Warn($"前置 {key} 没有可下载的匹配文件，未计入缺失列表");
+                _log.Warn($"前置 {key} 没有可下载的匹配文件，已计入缺失列表");
+                unresolved.Add(new UnresolvedDependency(
+                    dependency,
+                    BuildUnresolvedReason(gameVersion, loaderName)));
                 continue;
             }
 
@@ -294,7 +352,7 @@ public sealed class ResourceDependencyService
             }
         }
 
-        if (resolved.Count == 0)
+        if (resolved.Count == 0 && unresolved.Count == 0)
         {
             return Array.Empty<MissingDependencyInfo>();
         }
@@ -304,16 +362,24 @@ public sealed class ResourceDependencyService
                 .Where(item => item.Source == ResourceSource.Modrinth
                                && item.ModrinthProjectId is { Length: > 0 })
                 .Select(item => item.ModrinthProjectId!)
+                .Concat(unresolved
+                    .Where(entry => entry.Dependency.Source == ResourceSource.Modrinth
+                                    && entry.Dependency.ModrinthProjectId is { Length: > 0 })
+                    .Select(entry => entry.Dependency.ModrinthProjectId!))
                 .ToList(),
             ct).ConfigureAwait(false);
         var curseForgeProjects = await GetCurseForgeProjectsAsync(
             resolved
                 .Where(item => item.Source == ResourceSource.CurseForge && item.CurseForgeProjectId > 0)
                 .Select(item => item.CurseForgeProjectId)
+                .Concat(unresolved
+                    .Where(entry => entry.Dependency.Source == ResourceSource.CurseForge
+                                    && entry.Dependency.CurseForgeProjectId > 0)
+                    .Select(entry => entry.Dependency.CurseForgeProjectId))
                 .ToList(),
             ct).ConfigureAwait(false);
 
-        var result = new List<MissingDependencyInfo>(resolved.Count);
+        var result = new List<MissingDependencyInfo>(resolved.Count + unresolved.Count);
 
         foreach (var item in resolved)
         {
@@ -361,7 +427,80 @@ public sealed class ResourceDependencyService
             });
         }
 
+        // 解析不到可下载文件的必需前置同样返回，界面不能据此误判「前置已齐全」
+        foreach (var entry in unresolved)
+        {
+            var dependency = entry.Dependency;
+            ResourceProjectSummary? project = null;
+            CurseForgeProject? curseForgeProject = null;
+
+            if (dependency.Source == ResourceSource.Modrinth)
+            {
+                if (dependency.ModrinthProjectId is { Length: > 0 } id)
+                {
+                    modrinthProjects.TryGetValue(id, out project);
+                }
+            }
+            else
+            {
+                curseForgeProjects.TryGetValue(dependency.CurseForgeProjectId, out curseForgeProject);
+            }
+
+            var name = project?.Name
+                       ?? curseForgeProject?.Name
+                       ?? dependency.Project?.Name
+                       ?? (dependency.Source == ResourceSource.Modrinth
+                           ? dependency.ModrinthProjectId!
+                           : $"CurseForge #{dependency.CurseForgeProjectId}");
+
+            if (IsLikelyInstalled(
+                    installed,
+                    name,
+                    project?.Slug ?? curseForgeProject?.Slug ?? dependency.Project?.Slug))
+            {
+                _log.Info($"本地已存在 {name}，不再提示安装前置");
+                continue;
+            }
+
+            var summary = project?.Summary ?? curseForgeProject?.Summary ?? dependency.Project?.Summary;
+            result.Add(new MissingDependencyInfo
+            {
+                Source = dependency.Source,
+                ModrinthProjectId = dependency.ModrinthProjectId,
+                CurseForgeProjectId = dependency.CurseForgeProjectId,
+                Name = name,
+                Summary = string.IsNullOrWhiteSpace(summary) ? entry.Reason : $"{entry.Reason}（{summary}）",
+                IconUrl = project?.IconUrl ?? curseForgeProject?.LogoUrl ?? dependency.Project?.IconUrl,
+                // 没有可下载文件时用占位 File 兼容现有返回结构；DownloadUrl 为空时下载流程会直接给出失败提示
+                File = new ResourceFile
+                {
+                    FileName = PathUtil.MakeSafeFileName(name) + ".jar",
+                    DisplayName = name,
+                    DownloadUrl = null,
+                },
+            });
+        }
+
         return result;
+    }
+
+    private static string BuildUnresolvedReason(string? gameVersion, string? loaderName)
+    {
+        var parts = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(gameVersion))
+        {
+            parts.Add(gameVersion!);
+        }
+
+        if (!string.IsNullOrWhiteSpace(loaderName))
+        {
+            parts.Add(loaderName!);
+        }
+
+        var target = string.Join(" / ", parts);
+        return target.Length == 0
+            ? "未找到可下载的适配文件，请手动安装该前置"
+            : $"未找到适配 {target} 的可下载文件，请手动安装该前置";
     }
 
     private async Task MatchModrinthAsync(
@@ -422,7 +561,8 @@ public sealed class ResourceDependencyService
                     ResourceSource.Modrinth,
                     version.ProjectId,
                     0,
-                    ModrinthService.ToDependencies(version));
+                    ModrinthService.ToDependencies(version),
+                    resource.Enabled);
             }
         }
     }
@@ -497,7 +637,8 @@ public sealed class ResourceDependencyService
                     ResourceSource.CurseForge,
                     null,
                     match.ProjectId,
-                    CurseForgeService.ToDependencies(match.File));
+                    CurseForgeService.ToDependencies(match.File),
+                    resource.Enabled);
             }
         }
     }
@@ -741,5 +882,18 @@ public sealed class ResourceDependencyService
         public required ResourceFile File { get; init; }
 
         public required IReadOnlyList<ResourceDependency> Dependencies { get; init; }
+    }
+
+    private sealed class UnresolvedDependency
+    {
+        public UnresolvedDependency(ResourceDependency dependency, string reason)
+        {
+            Dependency = dependency;
+            Reason = reason;
+        }
+
+        public ResourceDependency Dependency { get; }
+
+        public string Reason { get; }
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -113,10 +114,45 @@ public sealed class AccountTests
     public void 游戏输出编码按Java版本选择()
     {
         var modern = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(21);
-        Assert.Equal(System.Text.Encoding.UTF8.WebName, modern.WebName);
+        Assert.Equal(Encoding.UTF8.CodePage, modern.CodePage);
 
+        // 18 是分界：18 起固定 UTF-8，17 及以下走系统 ANSI 代码页
+        var boundaryModern = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(18);
+        Assert.Equal(Encoding.UTF8.CodePage, boundaryModern.CodePage);
+
+        var boundaryLegacy = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(17);
         var legacy = MCLauncher.Core.Services.GameLauncher.ResolveOutputEncoding(8);
-        Assert.NotNull(legacy);
+        var ansi = TryGetAnsiEncoding();
+        if (ansi is null)
+        {
+            // 取不到系统 ANSI 代码页时产品退回 UTF-8
+            Assert.Equal(Encoding.UTF8.CodePage, legacy.CodePage);
+            Assert.Equal(Encoding.UTF8.CodePage, boundaryLegacy.CodePage);
+            return;
+        }
+
+        Assert.Equal(ansi.CodePage, legacy.CodePage);
+        Assert.Equal(ansi.CodePage, boundaryLegacy.CodePage);
+
+        // ANSI 代码页本身不是 UTF-8 时，旧版分支绝不能退化成 UTF-8
+        if (ansi.CodePage != Encoding.UTF8.CodePage)
+        {
+            Assert.NotEqual(Encoding.UTF8.CodePage, legacy.CodePage);
+        }
+    }
+
+    // 不同机器的 ANSI 代码页不同（中文 Windows 是 936，英文是 437，可开启 UTF-8 为 65001），只能动态取
+    private static Encoding? TryGetAnsiEncoding()
+    {
+        try
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.ANSICodePage);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     [Fact]

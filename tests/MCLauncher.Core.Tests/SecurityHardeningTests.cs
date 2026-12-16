@@ -78,10 +78,15 @@ public sealed class SecurityHardeningTests
     public async Task 非本机的HTTP认证服务器会被拒绝()
     {
         var log = new TestLog();
-        using var downloader = new HttpDownloader(log, new FakeHttpHandler("{}"));
+        var handler = new FakeHttpHandler("{}");
+        using var downloader = new HttpDownloader(log, handler);
         var service = new AuthlibAuthService(downloader, log);
 
-        await Assert.ThrowsAsync<AuthlibAuthException>(
+        var exception = await Assert.ThrowsAsync<AuthlibAuthException>(
             () => service.FetchMetadataAsync("http://example.com/api"));
+
+        // 必须是地址安全检查拦下，而不是请求发出后解析失败碰巧抛同类异常
+        Assert.Contains("https", exception.Message);
+        Assert.Equal(0, handler.RequestCount);
     }
 }

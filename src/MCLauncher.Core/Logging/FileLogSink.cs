@@ -86,10 +86,26 @@ public sealed class FileLogSink : ILogSink, IDisposable
             return;
         }
 
+        // 先释放旧 writer 并置空：新文件打开失败时下次写入还能重试，不会一直落在已释放的 writer 上。
         _writer?.Dispose();
-        _currentFile = file;
+        _writer = null;
+        _currentFile = null;
         _pendingLines = 0;
-        _writer = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read), Encoding.UTF8);
+
+        var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read);
+        StreamWriter writer;
+        try
+        {
+            writer = new StreamWriter(stream, Encoding.UTF8);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+
+        _currentFile = file;
+        _writer = writer;
     }
 
     private void Rotate()

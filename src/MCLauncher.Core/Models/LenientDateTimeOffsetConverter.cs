@@ -29,9 +29,20 @@ public sealed class LenientDateTimeOffsetConverter : JsonConverter<DateTimeOffse
                     out var parsed) ? parsed : null;
 
             case JsonTokenType.Number:
-                return reader.TryGetInt64(out var unixSeconds)
-                    ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds)
-                    : null;
+                if (!reader.TryGetInt64(out var unixSeconds))
+                {
+                    return null;
+                }
+
+                // 毫秒时间戳等越界值只忽略这个时间字段，别让整份 JSON 反序列化失败。
+                try
+                {
+                    return DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return null;
+                }
 
             default:
                 reader.Skip();

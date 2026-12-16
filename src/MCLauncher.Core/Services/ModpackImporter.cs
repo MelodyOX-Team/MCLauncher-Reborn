@@ -410,21 +410,9 @@ public sealed partial class ModpackImporter
             {
                 gameVersion = component.Version;
             }
-            else if (uid.Contains("fabric-loader", StringComparison.OrdinalIgnoreCase))
+            else if (ClassifyMmcLoader(uid, component.Version) is { } label)
             {
-                loaderText = $"Fabric {component.Version}";
-            }
-            else if (uid.Contains("quilt-loader", StringComparison.OrdinalIgnoreCase))
-            {
-                loaderText = $"Quilt {component.Version}";
-            }
-            else if (uid.Contains("forge", StringComparison.OrdinalIgnoreCase))
-            {
-                loaderText = $"Forge {component.Version}";
-            }
-            else if (uid.Contains("neoforge", StringComparison.OrdinalIgnoreCase))
-            {
-                loaderText = $"NeoForge {component.Version}";
+                loaderText = label;
             }
         }
 
@@ -538,7 +526,7 @@ public sealed partial class ModpackImporter
             ? await DownloadPlannedFilesAsync(request, plan, progress, ct).ConfigureAwait(false)
             : new ModpackImportResult { Success = true };
 
-        var overwritten = ExtractOverrides(request, manifest.Overrides ?? "overrides", progress);
+        var overwritten = ExtractOverrides(request, manifest.Overrides ?? "overrides", progress, ct);
 
         // 解析阶段失败的文件不在 result.Failed 里，必须单独计入，否则界面会显示安装成功。
         var resolveFailures = failures.Count;
@@ -627,43 +615,59 @@ public sealed partial class ModpackImporter
     private static int ExtractPlainArchive(ModpackImportRequest request, string prefix, CancellationToken ct)
     {
         var count = 0;
+        var entryCount = 0;
+        var totalBytes = 0L;
+        var actualBytes = 0L;
+        var extracted = new List<string>();
 
         using var archive = ZipFile.OpenRead(request.ArchivePath);
-        foreach (var entry in archive.Entries)
+        try
         {
-            if ((count & 0x3F) == 0)
+            foreach (var entry in archive.Entries)
             {
-                ct.ThrowIfCancellationRequested();
+                if ((count & 0x3F) == 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                }
+
+                if (string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/'))
+                {
+                    continue;
+                }
+
+                var name = entry.FullName.Replace('\\', '/').TrimStart('/');
+                var relative = prefix.Length > 0
+                               && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    ? name[prefix.Length..]
+                    : name;
+
+                if (relative.Length == 0)
+                {
+                    continue;
+                }
+
+                var target = Path.Combine(
+                    request.InstanceDirectory,
+                    relative.Replace('/', Path.DirectorySeparatorChar));
+
+                if (!PathUtil.IsParentOf(request.InstanceDirectory, target))
+                {
+                    continue;
+                }
+
+                // 整合包来源不可信，复用 ArchiveUtil 的条目数与解压体积上限
+                ArchiveUtil.GuardLimits(entry, ref entryCount, ref totalBytes);
+                PathUtil.EnsureParentDirectory(target);
+                // 只有目标文件真正打开/创建后才登记清理，entry.Open() 失败时不能误删既有同名文件
+                ArchiveUtil.CopyEntryToFile(entry, target, overwrite: true, ref actualBytes, cleanupOnFailure: extracted);
+                count++;
             }
-
-            if (string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/'))
-            {
-                continue;
-            }
-
-            var name = entry.FullName.Replace('\\', '/').TrimStart('/');
-            var relative = prefix.Length > 0
-                           && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                ? name[prefix.Length..]
-                : name;
-
-            if (relative.Length == 0)
-            {
-                continue;
-            }
-
-            var target = Path.Combine(
-                request.InstanceDirectory,
-                relative.Replace('/', Path.DirectorySeparatorChar));
-
-            if (!PathUtil.IsParentOf(request.InstanceDirectory, target))
-            {
-                continue;
-            }
-
-            PathUtil.EnsureParentDirectory(target);
-            entry.ExtractToFile(target, overwrite: true);
-            count++;
+        }
+        catch
+        {
+            // 超限或写失败时清掉已解压的文件，与 ArchiveUtil 的回滚语义一致
+            ArchiveUtil.CleanupExtracted(extracted);
+            throw;
         }
 
         return count;
@@ -780,42 +784,58 @@ public sealed partial class ModpackImporter
 
         var total = entries.Count;
         var count = 0;
+        var entryCount = 0;
+        var totalBytes = 0L;
+        var actualBytes = 0L;
+        var extracted = new List<string>();
 
-        foreach (var (entry, name, index) in entries)
+        try
         {
-            // 上万文件的整合包解压期间要能取消
-            if ((count & 0x3F) == 0)
+            foreach (var (entry, name, index) in entries)
             {
-                ct.ThrowIfCancellationRequested();
-            }
-
-            var relative = name[index..];
-            if (relative.Length == 0)
-            {
-                continue;
-            }
-
-            var target = Path.Combine(request.InstanceDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
-
-            if (!PathUtil.IsParentOf(request.InstanceDirectory, target))
-            {
-                continue;
-            }
-
-            PathUtil.EnsureParentDirectory(target);
-            entry.ExtractToFile(target, overwrite: true);
-
-            count++;
-
-            if (count % 200 == 0)
-            {
-                progress?.Report(new InstallProgress
+                // 上万文件的整合包解压期间要能取消
+                if ((count & 0x3F) == 0)
                 {
-                    Stage = "解压覆盖文件",
-                    Completed = count,
-                    Total = total,
-                });
+                    ct.ThrowIfCancellationRequested();
+                }
+
+                var relative = name[index..];
+                if (relative.Length == 0)
+                {
+                    continue;
+                }
+
+                var target = Path.Combine(request.InstanceDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
+
+                if (!PathUtil.IsParentOf(request.InstanceDirectory, target))
+                {
+                    continue;
+                }
+
+                // 整合包来源不可信，复用 ArchiveUtil 的条目数与解压体积上限
+                ArchiveUtil.GuardLimits(entry, ref entryCount, ref totalBytes);
+                PathUtil.EnsureParentDirectory(target);
+                // 只有目标文件真正打开/创建后才登记清理，entry.Open() 失败时不能误删既有同名文件
+                ArchiveUtil.CopyEntryToFile(entry, target, overwrite: true, ref actualBytes, cleanupOnFailure: extracted);
+
+                count++;
+
+                if (count % 200 == 0)
+                {
+                    progress?.Report(new InstallProgress
+                    {
+                        Stage = "解压覆盖文件",
+                        Completed = count,
+                        Total = total,
+                    });
+                }
             }
+        }
+        catch
+        {
+            // 超限或写失败时清掉已解压的文件，与 ArchiveUtil 的回滚语义一致
+            ArchiveUtil.CleanupExtracted(extracted);
+            throw;
         }
 
         progress?.Report(new InstallProgress
@@ -849,8 +869,13 @@ public sealed partial class ModpackImporter
                 return url.GetString();
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
+            // 内部请求超时也会抛 TaskCanceledException，只跳过单文件，不能中断整个整合包导入
             _log.Warn($"解析 Modrinth 文件失败（project={projectId}, version={versionId}）", ex);
         }
 
@@ -911,8 +936,13 @@ public sealed partial class ModpackImporter
             var directory = GuessCurseForgeDirectory(fileName, classId);
             return (Path.Combine(directory, fileName), url!, sha1, size);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 内部请求超时也会抛 TaskCanceledException，只跳过单文件，不能中断整个整合包导入
             _log.Warn($"解析 CurseForge 文件失败（{projectId}/{fileId}）", ex);
             return null;
         }
@@ -949,8 +979,13 @@ public sealed partial class ModpackImporter
                 classId = classIdElement.GetInt32();
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // 内部请求超时也会抛 TaskCanceledException，按查询失败兜底即可
             _log.Warn($"查询 CurseForge 项目分类失败：{projectId}", ex);
         }
 
@@ -1037,15 +1072,42 @@ public sealed partial class ModpackImporter
                 return $"Quilt {value}";
             }
 
-            if (key.Contains("forge", StringComparison.OrdinalIgnoreCase))
-            {
-                return $"Forge {value}";
-            }
-
+            // neoforge 键名里也包含 forge，必须先判断 neoforge
             if (key.Contains("neoforge", StringComparison.OrdinalIgnoreCase))
             {
                 return $"NeoForge {value}";
             }
+
+            if (key.Contains("forge", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Forge {value}";
+            }
+        }
+
+        return null;
+    }
+
+    // MultiMC 组件 uid 里 NeoForge（net.neoforged）也包含 forge，必须先判断 neoforge 再判断 forge。
+    private static string? ClassifyMmcLoader(string uid, string? version)
+    {
+        if (uid.Contains("fabric-loader", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Fabric {version}";
+        }
+
+        if (uid.Contains("quilt-loader", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Quilt {version}";
+        }
+
+        if (uid.Contains("neoforge", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"NeoForge {version}";
+        }
+
+        if (uid.Contains("forge", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Forge {version}";
         }
 
         return null;
@@ -1097,8 +1159,11 @@ public sealed partial class ModpackImporter
                 {
                     info.GameVersion = component.Version;
                 }
-                else if (uid.Contains("loader", StringComparison.OrdinalIgnoreCase)
-                         || uid.Contains("forge", StringComparison.OrdinalIgnoreCase))
+                else if (ClassifyMmcLoader(uid, component.Version) is { } label)
+                {
+                    info.Loader = label;
+                }
+                else if (uid.Contains("loader", StringComparison.OrdinalIgnoreCase))
                 {
                     info.Loader = $"{component.CachedName ?? uid} {component.Version}";
                 }

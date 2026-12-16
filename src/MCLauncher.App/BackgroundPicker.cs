@@ -211,16 +211,19 @@ internal static class BackgroundPicker
     {
         try
         {
+            // 路径可能来自设置里的相对路径，先规范成完整路径再构造绝对 Uri。
+            var fullPath = Path.GetFullPath(file);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad; // 读完立刻释放文件句柄
-            image.UriSource = new Uri(file, UriKind.Absolute);
+            image.UriSource = new Uri(fullPath, UriKind.Absolute);
             image.EndInit();
             image.Freeze();
             return image;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                                       or NotSupportedException or FileFormatException or ArgumentException)
+                                       or NotSupportedException or FileFormatException or ArgumentException
+                                       or UriFormatException)
         {
             log.Warn($"读取背景图失败：{file}", ex);
             return null;

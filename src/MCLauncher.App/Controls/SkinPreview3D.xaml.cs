@@ -128,8 +128,13 @@ public partial class SkinPreview3D : UserControl
             Color.FromRgb(0x70, 0x70, 0x70), new Vector3D(0.3, -0.5, -1)));
 
         _faceMaterials.Clear();
-        _skinPixels = ToPixels(SkinTexture);
-        _capePixels = ToPixels(CapeTexture);
+        // 纹理可能来自认证服务器或玩家上传，尺寸不标准时直接跳过绘制，避免固定 FaceMap 坐标越界。
+        _skinPixels = SkinTexture is { } skin && SkinPreviewRenderer.IsValidSkinSize(skin)
+            ? ToPixels(skin)
+            : null;
+        _capePixels = CapeTexture is { } cape && IsValidCapeSize(cape)
+            ? ToPixels(cape)
+            : null;
         _currentPixels = null;
         if (SkinTexture is null || _skinPixels is null)
         {
@@ -154,6 +159,11 @@ public partial class SkinPreview3D : UserControl
 
         _currentPixels = null;
     }
+
+    // 披风贴图标准为 64×32，旧版 22×17 也能按同一布局裁剪；其它尺寸直接跳过。
+    private static bool IsValidCapeSize(BitmapSource texture) =>
+        (texture.PixelWidth == 64 && texture.PixelHeight == 32)
+        || (texture.PixelWidth == 22 && texture.PixelHeight == 17);
 
     private static TexturePixels? ToPixels(BitmapSource? texture)
     {
@@ -298,6 +308,11 @@ public partial class SkinPreview3D : UserControl
         Rect rect,
         Transform3D? transform = null)
     {
+        if (_currentPixels is not { } source || !ContainsRect(source, rect))
+        {
+            return;
+        }
+
         var mesh = new MeshGeometry3D();
         mesh.Positions.Add(p0);
         mesh.Positions.Add(p1);
@@ -330,6 +345,20 @@ public partial class SkinPreview3D : UserControl
 
         model.Freeze();
         SceneGroup.Children.Add(model);
+    }
+
+    private static bool ContainsRect(TexturePixels source, Rect rect)
+    {
+        if (source.Stride <= 0)
+        {
+            return false;
+        }
+
+        var width = source.Stride / 4;
+        var height = source.Pixels.Length / source.Stride;
+        return rect.X >= 0 && rect.Y >= 0
+            && rect.X + rect.Width <= width
+            && rect.Y + rect.Height <= height;
     }
 
     private Material CreateFaceMaterial(Rect rect)

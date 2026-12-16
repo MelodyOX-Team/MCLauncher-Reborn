@@ -430,6 +430,7 @@ public sealed class HttpDownloader : IDisposable
                     lastError = ex;
                     abort = true;
                     _log.Warn($"分片已下载完成，但目标文件无法写入：{Path.GetFileName(targetPath)}", ex);
+                    break;
                 }
                 catch (RangeUnsupportedException)
                 {

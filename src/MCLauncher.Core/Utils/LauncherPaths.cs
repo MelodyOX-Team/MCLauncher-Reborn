@@ -27,6 +27,14 @@ public static class LauncherPaths
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // 另一个实例可能刚完成迁移：新目录已存在或旧目录已消失时继续用新目录，
+            // 否则两个实例会各用一份配置。只有确认旧目录还在时才回退。
+            if (Directory.Exists(current) || !Directory.Exists(legacy))
+            {
+                log?.Info($"配置目录已由其他实例迁移：{LegacyConfigFolderName} → {ConfigFolderName}");
+                return current;
+            }
+
             log?.Warn($"配置目录迁移失败，继续使用旧目录：{legacy}", ex);
             return legacy;
         }

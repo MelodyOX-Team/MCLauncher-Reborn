@@ -314,16 +314,25 @@ public sealed class DownloadSourceResolver
 
     private void AddModPlatformMirrors(List<DownloadCandidate> mirrors, string url)
     {
+        // 允许调用方配置自定义 Mod 平台镜像，空白时回退默认地址。
+        var baseUrl = string.IsNullOrWhiteSpace(ModMirrorBase)
+            ? DefaultModMirrorBase
+            : ModMirrorBase.Trim().TrimEnd('/');
+        if (baseUrl.Length == 0)
+        {
+            baseUrl = DefaultModMirrorBase;
+        }
+
         // Modrinth / CurseForge 的国内镜像接口和 CDN 路径不一样，要分别重写。
         var replacements = new (string From, string To)[]
         {
-            ("https://api.modrinth.com/", DefaultModMirrorBase + "/modrinth/"),
-            ("https://staging-api.modrinth.com/", DefaultModMirrorBase + "/modrinth/"),
-            ("https://cdn.modrinth.com/", DefaultModMirrorBase + "/"),
-            ("https://api.curseforge.com/", DefaultModMirrorBase + "/curseforge/"),
-            ("https://edge.forgecdn.net/", DefaultModMirrorBase + "/"),
-            ("https://mediafilez.forgecdn.net/", DefaultModMirrorBase + "/"),
-            ("https://media.forgecdn.net/", DefaultModMirrorBase + "/"),
+            ("https://api.modrinth.com/", baseUrl + "/modrinth/"),
+            ("https://staging-api.modrinth.com/", baseUrl + "/modrinth/"),
+            ("https://cdn.modrinth.com/", baseUrl + "/"),
+            ("https://api.curseforge.com/", baseUrl + "/curseforge/"),
+            ("https://edge.forgecdn.net/", baseUrl + "/"),
+            ("https://mediafilez.forgecdn.net/", baseUrl + "/"),
+            ("https://media.forgecdn.net/", baseUrl + "/"),
         };
 
         foreach (var (from, to) in replacements)

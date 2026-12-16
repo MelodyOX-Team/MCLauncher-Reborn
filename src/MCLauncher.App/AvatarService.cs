@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Media;
@@ -93,7 +94,7 @@ public sealed class AvatarService
     private static int FloorMod(int value, int mod) => ((value % mod) + mod) % mod;
 
     public Task<ImageSource?> LoadMicrosoftHeadAsync(string uuid, CancellationToken ct) =>
-        LoadHeadAsync(ProfileUrl + uuid, uuid, ct);
+        LoadHeadAsync(ProfileUrl + uuid, UuidCacheKey(uuid), ct);
 
     public Task<ImageSource?> LoadExternalHeadAsync(string authServer, string uuid, CancellationToken ct)
     {
@@ -103,7 +104,7 @@ public sealed class AvatarService
     }
 
     public ImageSource? TryGetCachedHead(string uuid) =>
-        string.IsNullOrWhiteSpace(uuid) ? null : TryGetCachedByKey(uuid);
+        string.IsNullOrWhiteSpace(uuid) ? null : TryGetCachedByKey(UuidCacheKey(uuid));
 
     public ImageSource? TryGetCachedExternalHead(string authServer, string uuid)
     {
@@ -140,7 +141,7 @@ public sealed class AvatarService
             return null;
         }
 
-        var cached = TryGetCachedByKey(uuid);
+        var cached = TryGetCachedByKey(UuidCacheKey(uuid));
         if (cached is not null)
         {
             PremiumHeads[key] = cached;
@@ -203,7 +204,7 @@ public sealed class AvatarService
             SavePremiumUuid(PremiumUuidPath(key), uuid);
             TryDeleteFile(PremiumMissPath(key));
 
-            var head = await LoadHeadAsync(ProfileUrl + uuid, uuid, CancellationToken.None).ConfigureAwait(false);
+            var head = await LoadHeadAsync(ProfileUrl + uuid, UuidCacheKey(uuid), CancellationToken.None).ConfigureAwait(false);
             if (head is null)
             {
                 PremiumMissUntil[key] = DateTime.UtcNow + FailureBackoff;
@@ -229,13 +230,39 @@ public sealed class AvatarService
     }
 
     private static string ExternalCacheKey(string root, string uuid) =>
-        "ext-" + HashUtil.Sha1OfString(root)[..12] + "-" + uuid;
+        "ext-" + HashUtil.Sha1OfString(root)[..12] + "-" + UuidCacheKey(uuid);
+
+    // 外置认证服务器可以决定 profile id，不能把原值直接拼进缓存路径：
+    // 合法 UUID 统一成 32 位小写十六进制，其它值做不可逆哈希。
+    private static string UuidCacheKey(string uuid)
+    {
+        var value = uuid.Trim();
+        if (Guid.TryParse(value, out var guid))
+        {
+            return guid.ToString("N");
+        }
+
+        return "h" + HashUtil.ToHex(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    }
+
+    // 最后一道防线：缓存键即使意外出现路径分隔符，也绝不允许写出头像缓存目录。
+    private string CachePath(string fileName)
+    {
+        var root = Path.GetFullPath(_cacheDirectory);
+        var full = Path.GetFullPath(Path.Combine(root, fileName));
+        if (!PathUtil.IsParentOf(root, full))
+        {
+            throw new InvalidOperationException($"头像缓存路径越界：{fileName}");
+        }
+
+        return full;
+    }
 
     private string PremiumMissPath(string key) =>
-        Path.Combine(_cacheDirectory, "premium-miss-" + key + ".txt");
+        CachePath("premium-miss-" + key + ".txt");
 
     private string PremiumUuidPath(string key) =>
-        Path.Combine(_cacheDirectory, "premium-uuid-" + key + ".txt");
+        CachePath("premium-uuid-" + key + ".txt");
 
     private static bool IsFreshFile(string path, TimeSpan lifetime) =>
         File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < lifetime;
@@ -280,7 +307,7 @@ public sealed class AvatarService
             return memory;
         }
 
-        var path = Path.Combine(_cacheDirectory, cacheKey + ".png");
+        var path = CachePath(cacheKey + ".png");
         if (!IsFreshFile(path, CacheLifetime))
         {
             return null;
@@ -361,7 +388,7 @@ public sealed class AvatarService
             return memory;
         }
 
-        var cachePath = Path.Combine(_cacheDirectory, cacheKey + ".png");
+        var cachePath = CachePath(cacheKey + ".png");
         var cached = TryLoadBitmap(cachePath);
         if (cached is not null && IsFreshFile(cachePath, CacheLifetime))
         {
@@ -412,7 +439,7 @@ public sealed class AvatarService
                 return RememberMiss(cacheKey);
             }
 
-            var cachePath = Path.Combine(_cacheDirectory, cacheKey + ".png");
+            var cachePath = CachePath(cacheKey + ".png");
             SavePng(head, cachePath);
             HeadCache[cacheKey] = head;
             HeadMissUntil.TryRemove(cacheKey, out _);
@@ -427,7 +454,7 @@ public sealed class AvatarService
     }
 
     private string MissPath(string cacheKey) =>
-        Path.Combine(_cacheDirectory, "head-miss-" + cacheKey + ".txt");
+        CachePath("head-miss-" + cacheKey + ".txt");
 
     private ImageSource? RememberMiss(string cacheKey)
     {

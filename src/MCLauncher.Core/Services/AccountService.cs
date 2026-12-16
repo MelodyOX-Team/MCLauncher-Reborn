@@ -169,6 +169,26 @@ public sealed class AccountService
         }
     }
 
+    // 刷新流程写回专用：在同一把锁内确认账号仍存在且还是刷新前读取到的那个实例，
+    // 再替换并持久化。返回 false 表示账号已被删除或被其它路径更新，调用方不能盲目写回，
+    // 否则会把已删除的账号“复活”或用旧快照覆盖并发更新。
+    public bool TryReplace(Account expected, Account account)
+    {
+        lock (_gate)
+        {
+            var index = _store.Items.FindIndex(a =>
+                string.Equals(a.Uuid, expected.Uuid, StringComparison.OrdinalIgnoreCase));
+            if (index < 0 || !ReferenceEquals(_store.Items[index], expected))
+            {
+                return false;
+            }
+
+            _store.Items[index] = account;
+            Persist();
+            return true;
+        }
+    }
+
     public void SetDisabled(Account account, bool disabled, string? reason = null)
     {
         lock (_gate)

@@ -291,9 +291,17 @@ public sealed class UpnpGateway
 
     private static XDocument ParseXml(XmlReader reader)
     {
-        using (reader)
+        try
         {
-            return XDocument.Load(reader);
+            using (reader)
+            {
+                return XDocument.Load(reader);
+            }
+        }
+        catch (XmlException ex)
+        {
+            // 网关可能返回空响应体、HTML 错误页或截断 XML：统一包装成调用方已有的异常类型。
+            throw new InvalidOperationException("UPnP 响应 XML 格式错误", ex);
         }
     }
 
@@ -352,7 +360,7 @@ public sealed class UpnpGateway
                 _ => $"UPnP 错误 {code}：{description}",
             };
         }
-        catch (XmlException)
+        catch (Exception ex) when (ex is XmlException or InvalidOperationException)
         {
             return null;
         }

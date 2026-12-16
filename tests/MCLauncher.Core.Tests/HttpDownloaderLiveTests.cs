@@ -80,15 +80,28 @@ public sealed class HttpDownloaderLiveTests
         {
             VersionListSource = DownloadSourcePreference.Mirror,
             FileSource = DownloadSourcePreference.Mirror,
-        };
-        using var cts = new CancellationTokenSource(Timeout);
 
-        // 本机访问 BMCLAPI 会超时，正好验证镜像挂了也能装
+            // 镜像指向本机未监听端口、清空附加镜像：镜像必然快速失败，回退路径才会真正被走到
+            MirrorBase = "http://127.0.0.1:1",
+            AdditionalMirrorBases = Array.Empty<string>(),
+        };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
         var candidates = resolver.Resolve(ManifestUrl, DownloadUrlKind.Metadata);
-        Assert.True(candidates.Count >= 2, "应同时包含镜像与官方候选");
+        Assert.Equal(2, candidates.Count);
+        Assert.Equal("BMCLAPI", candidates[0].SourceName);
+        Assert.StartsWith("http://127.0.0.1:1/", candidates[0].Url);
+        Assert.Equal("官方", candidates[1].SourceName);
 
         var json = await downloader.GetStringAsync(candidates, cts.Token);
         Assert.Contains("\"versions\"", json);
+
+        // 日志同时出现镜像失败与官方成功，证明最终结果来自官方回退而不是镜像直连
+        Assert.Contains(log.Lines, line => line.Contains("获取文本失败（BMCLAPI", StringComparison.Ordinal));
+        Assert.Contains(
+            log.Lines,
+            line => line.Contains("已获取 官方 文本", StringComparison.Ordinal)
+                    && line.Contains(ManifestUrl, StringComparison.Ordinal));
     }
 
     [Fact]

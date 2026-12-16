@@ -165,18 +165,27 @@ public sealed class LauncherInfoServiceTests
     }
 
     [Fact]
-    public async Task 公告在官方源卡住时立刻改用镜像()
+    public async Task 公告在官方源卡住时立刻改用镜像或备用源()
     {
         var log = new TestLog();
-        using var downloader = new HttpDownloader(log, new HangingOfficialHandler(NoticeJson));
+        using var handler = new HangingOfficialHandler(NoticeJson, "melodyox.github.io");
+        using var downloader = new HttpDownloader(log, handler);
         var service = new LauncherInfoService(downloader, log);
 
-        // 用取消令牌注入上限：官方源卡住时必须在超时前由镜像竞速胜出，而不是靠墙钟断言。
+        // 用取消令牌注入上限：官方站点无响应时必须在超时前由代理或 GitHub 备用源竞速胜出，而不是靠墙钟断言。
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var notice = await service.FetchNoticeAsync(cts.Token);
 
         Assert.NotNull(notice);
         Assert.Equal("维护公告", notice!.Title);
+        Assert.False(cts.IsCancellationRequested, "官方源卡住时必须在取消令牌触发前由备用源返回");
+
+        var responded = handler.RespondedHosts;
+        Assert.NotEmpty(responded);
+        Assert.DoesNotContain(responded, h => string.Equals(h, "melodyox.github.io", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(responded, h =>
+            h.Contains("gh-proxy.org", StringComparison.OrdinalIgnoreCase)
+            || h.Contains("raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
     }
 
     private sealed class AtomFallbackHandler : HttpMessageHandler
@@ -203,16 +212,40 @@ public sealed class LauncherInfoServiceTests
     private sealed class HangingOfficialHandler : HttpMessageHandler
     {
         private readonly string _content;
+        private readonly string _hangingHost;
+        private readonly List<string> _respondedHosts = new();
+        private readonly object _gate = new();
 
-        public HangingOfficialHandler(string content) => _content = content;
+        public HangingOfficialHandler(string content, string hangingHost)
+        {
+            _content = content;
+            _hangingHost = hangingHost;
+        }
+
+        public IReadOnlyList<string> RespondedHosts
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _respondedHosts.ToArray();
+                }
+            }
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            if (request.RequestUri?.Host.Contains("raw.githubusercontent.com") == true)
+            var host = request.RequestUri?.Host ?? string.Empty;
+            if (string.Equals(host, _hangingHost, StringComparison.OrdinalIgnoreCase))
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            lock (_gate)
+            {
+                _respondedHosts.Add(host);
             }
 
             return new HttpResponseMessage(HttpStatusCode.OK)

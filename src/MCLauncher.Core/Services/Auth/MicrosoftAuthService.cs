@@ -172,7 +172,7 @@ public sealed class MicrosoftAuthService
             catch (HttpApiException ex)
             {
                 // 未授权时是 HTTP 400 + authorization_pending，这是正常中间态
-                switch (ParseOAuthError(ex.ResponseBody))
+                switch (ParseOAuthErrorDetail(ex.ResponseBody).Error)
                 {
                     case "authorization_pending":
                         continue;
@@ -195,20 +195,22 @@ public sealed class MicrosoftAuthService
         }
     }
 
-    private static string? ParseOAuthError(string? body)
+    // 错误响应体正常是 OAuth JSON；不是 JSON 时按没有结构化错误处理，保留原有 HTTP 映射。
+    private static (string? Error, string? Description) ParseOAuthErrorDetail(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
-            return null;
+            return (null, null);
         }
 
         try
         {
-            return JsonUtil.Deserialize<MsTokenResponse>(body)?.Error;
+            var response = JsonUtil.Deserialize<MsTokenResponse>(body);
+            return (response?.Error, response?.ErrorDescription);
         }
         catch (JsonException)
         {
-            return null;
+            return (null, null);
         }
     }
 
@@ -571,6 +573,18 @@ public sealed class MicrosoftAuthService
         }
 
         var body = ex.ResponseBody ?? string.Empty;
+
+        // 令牌端点的 HTTP 错误会把 OAuth error 放在响应体里：refresh_token 过期/被撤销是
+        // invalid_grant，交互授权失效是 interaction_required，必须映射成需要重新登录，
+        // 否则检查账号时会被当成 Unknown，账号永远不会被标记为失效。
+        var (oauthError, oauthDescription) = ParseOAuthErrorDetail(ex.ResponseBody);
+        if (oauthError is "invalid_grant" or "interaction_required" or "consent_required" or "login_required")
+        {
+            var message = string.IsNullOrWhiteSpace(oauthDescription)
+                ? "令牌已失效，请重新登录"
+                : oauthDescription!;
+            return new MsAuthException(MsAuthFailure.MustSignInAgain, message, ex);
+        }
 
         if (body.Contains("must sign in again", StringComparison.OrdinalIgnoreCase))
         {

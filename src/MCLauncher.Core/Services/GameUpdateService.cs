@@ -239,8 +239,10 @@ public sealed class GameUpdateService
                 + $" / 原版 {request.BaseVersionId ?? "(未记录)"}"
                 + $" / 最新 {latest ?? "(未知)"}");
 
-            var hasUpdate = !string.IsNullOrWhiteSpace(current)
-                            && LauncherInfoService.IsNewerVersion(latest, current!);
+            var normalizedCurrent = NormalizeLoaderVersion(current, request.BaseVersionId);
+            var normalizedLatest = NormalizeLoaderVersion(latest, request.BaseVersionId);
+            var hasUpdate = !string.IsNullOrWhiteSpace(normalizedCurrent)
+                            && LauncherInfoService.IsNewerVersion(normalizedLatest, normalizedCurrent!);
 
             return new LoaderUpdateInfo
             {
@@ -268,6 +270,37 @@ public sealed class GameUpdateService
         }
     }
 
+    // 旧版 Forge 的版本号可能带游戏版本前缀或后缀（如 1.12.2-14.23.5.2859、10.13.4.1614-1.7.10），
+    // 按 ModLoaderService 的口径去掉后再比较，避免永远误报有更新。
+    private static string? NormalizeLoaderVersion(string? version, string? gameVersion)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return version;
+        }
+
+        var text = version.Trim();
+        if (string.IsNullOrWhiteSpace(gameVersion))
+        {
+            return text;
+        }
+
+        var baseVersion = gameVersion.Trim();
+        var prefix = baseVersion + "-";
+        if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[prefix.Length..];
+        }
+
+        var suffix = "-" + baseVersion;
+        if (text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[..^suffix.Length];
+        }
+
+        return text;
+    }
+
     public Task<InstallReport> RepairBodyAsync(
         GameUpdateCheckRequest request,
         InstallOptions options,
@@ -286,7 +319,11 @@ public sealed class GameUpdateService
         var baseVersionId = request.BaseVersionId
                             ?? throw new InvalidOperationException("实例缺少原版版本信息，无法升级加载器。");
 
-        var baseVersion = _repository.TryLoad(request.GameRoot, baseVersionId);
+        // 实例名与原版版本相同（原地安装过加载器）时，本地同名 JSON 已合并了旧加载器，
+        // 不能再当作原版基底，直接从版本清单获取原版 JSON。
+        var baseVersion = string.Equals(baseVersionId, request.InstanceId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : _repository.TryLoad(request.GameRoot, baseVersionId);
         if (baseVersion is { InheritsFrom: not null })
         {
             baseVersion = null;
@@ -331,7 +368,21 @@ public sealed class GameUpdateService
 
         var merged = VersionResolver.Merge(baseVersion, loaderVersion);
         merged.Id = request.InstanceId;
+        merged.InheritsFrom = null;
         merged.Jar = request.InstanceId;
+
+        // 与 InstallInstanceAsync 保持一致：记录真实的 Minecraft 版本，
+        // 避免自定义命名或旧版 Forge 实例原地升级后丢失 ClientVersion。
+        if (string.IsNullOrWhiteSpace(merged.ClientVersion))
+        {
+            var existingClientVersion = _repository
+                .TryLoad(request.GameRoot, request.InstanceId)?.ClientVersion;
+            merged.ClientVersion = !string.IsNullOrWhiteSpace(existingClientVersion)
+                ? existingClientVersion
+                : !string.IsNullOrWhiteSpace(baseVersion.ClientVersion)
+                    ? baseVersion.ClientVersion
+                    : baseVersionId;
+        }
 
         // 先备份版本 JSON，依赖没补齐时要还原，否则留下指向半装加载器的配置
         var versionJsonPath = VersionRepository.VersionJsonPath(request.GameRoot, request.InstanceId);

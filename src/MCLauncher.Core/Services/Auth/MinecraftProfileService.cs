@@ -320,14 +320,25 @@ public sealed class MinecraftProfileService
         {
             using var document = JsonDocument.Parse(body);
             var root = document.RootElement;
-            var code = root.TryGetProperty("errorType", out var type) ? type.GetString() : null;
-            var detail = root.TryGetProperty("errorMessage", out var message) ? message.GetString() : null;
-            detail ??= root.TryGetProperty("error", out var error) ? error.GetString() : null;
+
+            // 响应体可能是数组或字段类型异常，不能直接 GetString，否则会替换掉原始 HttpApiException。
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return (null, null);
+            }
+
+            var code = ReadStringProperty(root, "errorType");
+            var detail = ReadStringProperty(root, "errorMessage") ?? ReadStringProperty(root, "error");
             return (code, detail);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return (null, null);
         }
     }
+
+    private static string? ReadStringProperty(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 }

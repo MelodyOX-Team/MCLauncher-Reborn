@@ -743,10 +743,17 @@ public sealed class ForgeInstallerService
 
         if (download?.Url is not { Length: > 0 } url)
         {
-            if (File.Exists(installedJar))
+            // 没有校验约束时才接受本地 jar；有校验条件但校验失败时不能拿损坏/不匹配的文件继续安装
+            if (File.Exists(installedJar) && (!checker.HasConstraint || checker.Check(installedJar)))
             {
                 File.Copy(installedJar, target, overwrite: true);
                 return target;
+            }
+
+            if (File.Exists(installedJar))
+            {
+                throw new InvalidDataException(
+                    $"{gameVersion} 的客户端 jar 校验失败，且没有可用于重新下载的路径");
             }
 
             throw new InvalidDataException(

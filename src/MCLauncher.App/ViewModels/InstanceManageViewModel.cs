@@ -104,7 +104,29 @@ public sealed class ResourceRowItem : ViewModelBase
 
     public bool HasEnvironmentTag => EnvironmentText is not null;
 
-    public bool IsEnabled => Resource.Enabled;
+    private bool? _enabledOverride;
+
+    // 复选框双向绑定：点击时先写入本地状态，命令失败后再调用 SyncEnabled 恢复为资源真实状态。
+    public bool IsEnabled
+    {
+        get => _enabledOverride ?? Resource.Enabled;
+        set
+        {
+            if (_enabledOverride == value)
+            {
+                return;
+            }
+
+            _enabledOverride = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void SyncEnabled()
+    {
+        _enabledOverride = null;
+        OnPropertyChanged(nameof(IsEnabled));
+    }
 
     public bool CanToggle =>
         Kind is ResourceKind.Mod or ResourceKind.ResourcePack or ResourceKind.ShaderPack;
@@ -277,7 +299,8 @@ public sealed class InstanceManageViewModel : ViewModelBase
     private bool _suppressFilterApply;
     private string _statusText = string.Empty;
     private string _downloadSpeedText = string.Empty;
-    private bool _isBusy;
+    // 忙碌状态按操作持有者计数：扫描、导入、删除、更新等重叠时不会互相提前解除忙碌保护。
+    private readonly HashSet<object> _busyOwners = new();
     private bool _isDownloading;
     private bool _isCheckingUpdates;
     private bool _isUpdateDialogOpen;
@@ -290,10 +313,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
     private double _updateProgress;
     private string _updateSpeedText = string.Empty;
     private readonly ObservableCollection<ResourceUpdateItem> _updateItems = new();
+    private int _instanceGeneration;
     private int _scanVersion;
     private int _updateCheckVersion;
     private CancellationTokenSource? _updateCheckCts;
     private CancellationTokenSource? _applyUpdatesCts;
+    private CancellationTokenSource? _resourceUpdateCts;
     private IReadOnlyDictionary<string, ResourceUpdateInfo> _updatesByPath =
         new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
 
@@ -591,18 +616,44 @@ public sealed class InstanceManageViewModel : ViewModelBase
         private set => SetProperty(ref _downloadSpeedText, value);
     }
 
-    public bool IsBusy
+    public bool IsBusy => _busyOwners.Count > 0;
+
+    private void EnterBusy(object owner)
     {
-        get => _isBusy;
-        private set
+        if (_busyOwners.Add(owner) && _busyOwners.Count == 1)
         {
-            if (SetProperty(ref _isBusy, value))
-            {
-                _refreshCommand.RaiseCanExecuteChanged();
-                _addCommand.RaiseCanExecuteChanged();
-                _checkUpdatesCommand.RaiseCanExecuteChanged();
-            }
+            OnPropertyChanged(nameof(IsBusy));
+            RaiseBusyCommands();
         }
+    }
+
+    private void ExitBusy(object owner)
+    {
+        if (_busyOwners.Remove(owner) && _busyOwners.Count == 0)
+        {
+            OnPropertyChanged(nameof(IsBusy));
+            RaiseBusyCommands();
+        }
+    }
+
+    private void ResetBusy()
+    {
+        if (_busyOwners.Count == 0)
+        {
+            return;
+        }
+
+        _busyOwners.Clear();
+        OnPropertyChanged(nameof(IsBusy));
+        RaiseBusyCommands();
+    }
+
+    private void RaiseBusyCommands()
+    {
+        _refreshCommand.RaiseCanExecuteChanged();
+        _addCommand.RaiseCanExecuteChanged();
+        _checkUpdatesCommand.RaiseCanExecuteChanged();
+        _applyUpdatesCommand.RaiseCanExecuteChanged();
     }
 
     public bool IsCheckingUpdates
@@ -685,7 +736,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
     }
 
     public bool CanApplyUpdates =>
-        !IsApplyingUpdates && !IsCheckingUpdates && _updateItems.Any(item => item.IsSelected);
+        !IsBusy && !IsApplyingUpdates && !IsCheckingUpdates && _updateItems.Any(item => item.IsSelected);
 
     private void RefreshUpdateState()
     {
@@ -766,10 +817,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
         // 旧实例的检查一律作废：递增代号让在途请求回包后自行丢弃，并复位忙碌标记，
         // 否则新实例的检查会被旧的「正在检查」挡住。
-        _updateCheckVersion++;
-        _updateCheckCts?.Cancel();
-        _updateCheckCts = null;
-        IsCheckingUpdates = false;
+        CancelUpdateCheck();
 
         _instanceId = versionId;
         _isolated = _stack.IsIsolated(versionId);
@@ -784,20 +832,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
         if (changed)
         {
-            // 取消在途更新：旧任务只能写它启动时的快照实例，绝不能让它在后台继续写旧实例。
-            _applyUpdatesCts?.Cancel();
+            // 取消在途更新与扫描：旧任务只持有启动时的快照实例，先断开引用，让旧任务的回调与 finally
+            // 因引用或代号不匹配而全部忽略，由旧任务自己释放 CTS。
+            ResetInstanceScopedState();
 
-            // 立即清空上一个实例的行：扫描完成前用户点不到旧路径，避免误删旧实例的数据。
-            _scanVersion++;
-            _allResources = Array.Empty<LocalResource>();
-            Items.Clear();
-            OnPropertyChanged(nameof(HasItems));
             StatusText = "正在扫描…";
-
             Download.Close();
-            ResetUpdateDialogState();
-            IsUpdateDialogOpen = false;
-            _updatesByPath = new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
             SearchText = string.Empty;
             _selectedTab = Tabs[0];
             OnPropertyChanged(nameof(SelectedTab));
@@ -833,6 +873,91 @@ public sealed class InstanceManageViewModel : ViewModelBase
     {
         Show(versionId);
         OpenSettings();
+    }
+
+    private void CancelUpdateCheck()
+    {
+        _updateCheckVersion++;
+        CancelQuietly(_updateCheckCts);
+        _updateCheckCts = null;
+        IsCheckingUpdates = false;
+    }
+
+    private static void CancelQuietly(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 旧任务已经自行释放该 CTS，忽略即可。
+        }
+    }
+
+    private bool IsCurrentInstance(string instanceId, int generation) =>
+        generation == _instanceGeneration
+        && string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase);
+
+    // 切换实例或实例目录变化时，清掉所有属于旧实例的任务引用、筛选条件与缓存。
+    private void ResetInstanceScopedState()
+    {
+        _instanceGeneration++;
+        _scanVersion++;
+        CancelUpdateCheck();
+
+        CancelQuietly(_applyUpdatesCts);
+        _applyUpdatesCts = null;
+        CancelQuietly(_resourceUpdateCts);
+        _resourceUpdateCts = null;
+        CancelQuietly(_metadataCts);
+        _metadataCts = null;
+
+        // 立即复位共享的忙碌、下载与分类状态，避免旧任务收尾时污染新实例。
+        ResetBusy();
+        IsApplyingUpdates = false;
+        IsDownloading = false;
+        UpdateSpeedText = string.Empty;
+        DownloadSpeedText = string.Empty;
+        _downloadRows.Clear();
+        IsCategoryLoading = false;
+        _categoryLookupFailed = false;
+        CategoryStatusText = string.Empty;
+        _modMetadata.Clear();
+        ResetResourceFilters();
+
+        // 立即清空上一个实例的行：扫描完成前用户点不到旧路径，避免误删旧实例的数据。
+        _allResources = Array.Empty<LocalResource>();
+        Items.Clear();
+        OnPropertyChanged(nameof(HasItems));
+
+        ResetUpdateDialogState();
+        IsUpdateDialogOpen = false;
+        _updatesByPath = new Dictionary<string, ResourceUpdateInfo>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void ResetResourceFilters()
+    {
+        _suppressFilterApply = true;
+        try
+        {
+            SelectedEnvironmentFilter = EnvironmentFilters[0];
+        }
+        finally
+        {
+            _suppressFilterApply = false;
+        }
+
+        ModrinthCategoryFilters.Clear();
+        CurseForgeCategoryFilters.Clear();
+        OnPropertyChanged(nameof(HasModrinthCategoryFilters));
+        OnPropertyChanged(nameof(HasCurseForgeCategoryFilters));
+        RefreshFilterState();
     }
 
     private void OpenSettings()
@@ -874,6 +999,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
             return;
         }
 
+        var previousDirectory = _instanceDirectory;
         var renamed = !string.Equals(_instanceId, currentId, StringComparison.OrdinalIgnoreCase);
         _instanceId = currentId;
         _isolated = _stack.IsIsolated(_instanceId);
@@ -885,6 +1011,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
         OnPropertyChanged(nameof(InstanceSubtitle));
         OnPropertyChanged(nameof(InstanceDirectory));
         OnPropertyChanged(nameof(UpdateDialogSubtitle));
+
+        // 改名或切换版本隔离都会换掉实例目录，旧目录的筛选缓存与在途任务不能带到新目录。
+        if (renamed || !string.Equals(previousDirectory, _instanceDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            ResetInstanceScopedState();
+        }
 
         if (_selectedTab is { IsServer: true })
         {
@@ -910,14 +1042,17 @@ public sealed class InstanceManageViewModel : ViewModelBase
         }
 
         var scan = ++_scanVersion;
-        var directory = ResourceRepository.GetDirectory(_instanceDirectory, kind);
+        // 快照目录：后台扫描期间切换实例也只认启动时的目录，结果由 scan 代号判断是否还属于当前页。
+        var instanceDirectory = _instanceDirectory;
+        var directory = ResourceRepository.GetDirectory(instanceDirectory, kind);
 
-        IsBusy = true;
+        var busyOwner = new object();
+        EnterBusy(busyOwner);
         StatusText = $"正在扫描{tab.ShortName}…";
 
         try
         {
-            var resources = await Task.Run(() => _stack.Resources.Scan(_instanceDirectory, kind));
+            var resources = await Task.Run(() => _stack.Resources.Scan(instanceDirectory, kind));
 
             if (scan != _scanVersion)
             {
@@ -951,10 +1086,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
         }
         finally
         {
-            if (scan == _scanVersion)
-            {
-                IsBusy = false;
-            }
+            ExitBusy(busyOwner);
         }
     }
 
@@ -1145,7 +1277,12 @@ public sealed class InstanceManageViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Warn("读取本地模组分类失败", ex);
-            CategoryStatusText = "分类读取失败，可稍后刷新重试。";
+
+            // 已切换实例或刷新过，旧请求的失败提示不能再落到当前页面。
+            if (!cts.IsCancellationRequested && scan == _scanVersion)
+            {
+                CategoryStatusText = "分类读取失败，可稍后刷新重试。";
+            }
         }
         finally
         {
@@ -1403,7 +1540,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
             .Select(item => item.Update)
             .ToList();
 
-        if (selected.Count == 0 || IsApplyingUpdates || IsCheckingUpdates || _instanceId.Length == 0)
+        if (selected.Count == 0 || IsBusy || IsApplyingUpdates || IsCheckingUpdates || _instanceId.Length == 0)
         {
             return;
         }
@@ -1412,13 +1549,14 @@ public sealed class InstanceManageViewModel : ViewModelBase
         var instanceId = _instanceId;
         var instanceDirectory = _instanceDirectory;
         var tab = _selectedTab;
+        var generation = _instanceGeneration;
 
-        _applyUpdatesCts?.Dispose();
         var cts = new CancellationTokenSource();
         _applyUpdatesCts = cts;
+        var busyOwner = new object();
 
         IsApplyingUpdates = true;
-        IsBusy = true;
+        EnterBusy(busyOwner);
         IsDownloading = true;
         UpdateProgress = 0;
         UpdateSpeedText = string.Empty;
@@ -1434,7 +1572,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
         var progress = new Progress<InstallProgress>(value =>
         {
             // 迟到的进度回调不能再刷到已切换的新实例界面上
-            if (!ReferenceEquals(_applyUpdatesCts, cts))
+            if (!ReferenceEquals(_applyUpdatesCts, cts) || generation != _instanceGeneration)
             {
                 return;
             }
@@ -1453,7 +1591,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
             foreach (var update in selected)
             {
                 if (cts.IsCancellationRequested
-                    || !string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase)
+                    || !IsCurrentInstance(instanceId, generation)
                     || !ReferenceEquals(_selectedTab, tab))
                 {
                     cancelled = true;
@@ -1493,21 +1631,25 @@ public sealed class InstanceManageViewModel : ViewModelBase
         }
         finally
         {
-            // 已被新任务接管时不要复位它的状态
+            // 已被新任务接管或切换实例时不要复位它的状态；每个任务只释放自己创建的 CTS。
             if (ReferenceEquals(_applyUpdatesCts, cts))
             {
                 _applyUpdatesCts = null;
                 IsApplyingUpdates = false;
-                IsBusy = false;
                 IsDownloading = false;
                 UpdateSpeedText = string.Empty;
                 _downloadRows.Clear();
             }
+
+            ExitBusy(busyOwner);
+            cts.Dispose();
         }
 
-        if (cancelled)
+        if (cancelled
+            || !IsCurrentInstance(instanceId, generation)
+            || !ReferenceEquals(_selectedTab, tab))
         {
-            // 界面已属于新实例，旧任务的结果和刷新都不能再落到它身上
+            // 界面已属于新实例/新页签，旧任务的结果和刷新都不能再落到它身上
             return;
         }
 
@@ -1567,9 +1709,15 @@ public sealed class InstanceManageViewModel : ViewModelBase
         var title = row.Title;
         var instanceId = _instanceId;
         var instanceDirectory = _instanceDirectory;
+        var tab = _selectedTab;
+        var generation = _instanceGeneration;
         var success = false;
 
-        IsBusy = true;
+        var cts = new CancellationTokenSource();
+        _resourceUpdateCts = cts;
+        var busyOwner = new object();
+
+        EnterBusy(busyOwner);
         IsDownloading = true;
         DownloadSpeedText = string.Empty;
         _downloadRows.Clear();
@@ -1587,8 +1735,8 @@ public sealed class InstanceManageViewModel : ViewModelBase
                 },
                 new Progress<InstallProgress>(progress =>
                 {
-                    // 更新途中切了实例，旧实例的进度不能再刷到新实例的状态栏。
-                    if (!string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+                    // 更新途中切了实例或页签，旧实例的进度不能再刷到新实例的状态栏。
+                    if (!IsCurrentResourceUpdate(cts, instanceId, generation, tab))
                     {
                         return;
                     }
@@ -1597,44 +1745,65 @@ public sealed class InstanceManageViewModel : ViewModelBase
                     DownloadSpeedText = InstallFileItem.FormatSpeed(progress.BytesPerSecond);
                     _downloadRows.Update(progress.ActiveFiles);
                 }),
-                CancellationToken.None);
+                cts.Token);
 
             if (result.Success)
             {
                 success = true;
                 _stack.Log.Info($"更新资源 {title} → {file.FileName}");
             }
-            else if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            else if (IsCurrentResourceUpdate(cts, instanceId, generation, tab))
             {
                 StatusText = result.Error ?? "更新失败。";
             }
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // 切换实例时主动取消，不是失败。
+        }
         catch (Exception ex)
         {
             _stack.Log.Error("更新资源失败", ex);
-            if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            if (IsCurrentResourceUpdate(cts, instanceId, generation, tab))
             {
                 StatusText = "更新失败：" + ex.Message;
             }
         }
         finally
         {
-            IsDownloading = false;
-            DownloadSpeedText = string.Empty;
-            _downloadRows.Clear();
-            IsBusy = false;
+            // 只复位仍属于当前任务的状态；切换实例后新实例的忙碌与下载行不能被旧任务清掉。
+            if (ReferenceEquals(_resourceUpdateCts, cts))
+            {
+                _resourceUpdateCts = null;
+                IsDownloading = false;
+                DownloadSpeedText = string.Empty;
+                _downloadRows.Clear();
+            }
+
+            ExitBusy(busyOwner);
+            cts.Dispose();
         }
 
-        if (success)
+        if (success
+            && IsCurrentInstance(instanceId, generation)
+            && ReferenceEquals(_selectedTab, tab))
         {
-            // 更新期间切了实例：不能拿新实例的列表冒充旧实例的结果。
-            if (string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase))
+            await RefreshAsync();
+            if (IsCurrentInstance(instanceId, generation) && ReferenceEquals(_selectedTab, tab))
             {
-                await RefreshAsync();
                 StatusText = $"已更新 {title}：{file.FileName}";
             }
         }
     }
+
+    private bool IsCurrentResourceUpdate(
+        CancellationTokenSource cts,
+        string instanceId,
+        int generation,
+        ManageTabItem? tab) =>
+        ReferenceEquals(_resourceUpdateCts, cts)
+        && IsCurrentInstance(instanceId, generation)
+        && ReferenceEquals(_selectedTab, tab);
 
     private void OpenFolder()
     {
@@ -1660,13 +1829,19 @@ public sealed class InstanceManageViewModel : ViewModelBase
     private async Task AddAsync()
     {
         var tab = SelectedTab;
-        if (_instanceId.Length == 0 || tab is null || tab.Kind is not ResourceKind kind)
+        if (_instanceId.Length == 0 || tab is null || tab.Kind is not ResourceKind kind || IsBusy)
         {
             return;
         }
 
+        // 模态对话框和后台复制期间可能切换实例，后续导入、状态与刷新只认这份快照。
+        var instanceId = _instanceId;
+        var instanceDirectory = _instanceDirectory;
+        var generation = _instanceGeneration;
         var imported = 0;
+        var busyOwner = new object();
 
+        EnterBusy(busyOwner);
         try
         {
             if (kind == ResourceKind.World)
@@ -1677,7 +1852,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
                     Multiselect = false,
                 };
 
-                var savesRoot = ResourceRepository.GetDirectory(_instanceDirectory, ResourceKind.World);
+                var savesRoot = ResourceRepository.GetDirectory(instanceDirectory, ResourceKind.World);
                 if (Directory.Exists(savesRoot))
                 {
                     dialog.InitialDirectory = savesRoot;
@@ -1694,7 +1869,7 @@ public sealed class InstanceManageViewModel : ViewModelBase
                     return;
                 }
 
-                if (await Task.Run(() => _stack.Resources.Import(_instanceDirectory, kind, dialog.FolderName)))
+                if (await Task.Run(() => _stack.Resources.Import(instanceDirectory, kind, dialog.FolderName)))
                 {
                     imported = 1;
                 }
@@ -1716,7 +1891,13 @@ public sealed class InstanceManageViewModel : ViewModelBase
 
                 foreach (var file in dialog.FileNames)
                 {
-                    if (await Task.Run(() => _stack.Resources.Import(_instanceDirectory, kind, file)))
+                    // 已切换实例就停止剩余导入，文件始终写进启动时的快照目录。
+                    if (!IsCurrentInstance(instanceId, generation))
+                    {
+                        return;
+                    }
+
+                    if (await Task.Run(() => _stack.Resources.Import(instanceDirectory, kind, file)))
                     {
                         imported++;
                     }
@@ -1726,12 +1907,28 @@ public sealed class InstanceManageViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Error("导入资源失败", ex);
-            StatusText = "导入失败：" + ex.Message;
+            if (IsCurrentInstance(instanceId, generation))
+            {
+                StatusText = "导入失败：" + ex.Message;
+            }
+
+            return;
+        }
+        finally
+        {
+            ExitBusy(busyOwner);
+        }
+
+        if (!IsCurrentInstance(instanceId, generation))
+        {
             return;
         }
 
         await RefreshAsync();
-        StatusText = $"已导入 {imported} 个{tab.ShortName}。";
+        if (IsCurrentInstance(instanceId, generation))
+        {
+            StatusText = $"已导入 {imported} 个{tab.ShortName}。";
+        }
     }
 
     private void ToggleEnabled(ResourceRowItem? row)
@@ -1744,11 +1941,14 @@ public sealed class InstanceManageViewModel : ViewModelBase
         var target = !row.Resource.Enabled;
         if (_stack.Resources.SetEnabled(row.Resource, target))
         {
+            row.SyncEnabled();
             StatusText = $"{(target ? "已启用" : "已禁用")} {row.Title}。";
             _ = RefreshAsync();
         }
         else
         {
+            // 切换失败时把复选框恢复为资源真实状态，避免界面显示与实际文件状态不一致。
+            row.SyncEnabled();
             StatusText = "切换启用状态失败，请检查文件是否被占用。";
         }
     }
@@ -1770,13 +1970,22 @@ public sealed class InstanceManageViewModel : ViewModelBase
             return;
         }
 
-        IsBusy = true;
+        var instanceId = _instanceId;
+        var generation = _instanceGeneration;
+        var busyOwner = new object();
+
+        EnterBusy(busyOwner);
         StatusText = $"正在删除 {row.Title}…";
 
         try
         {
             // 大存档/大文件夹的删除是重 IO，不能占 UI 线程
             var deleted = await Task.Run(() => _stack.Resources.Delete(row.Resource));
+            if (!IsCurrentInstance(instanceId, generation))
+            {
+                return;
+            }
+
             StatusText = deleted ? $"已删除 {row.Title}。" : "删除失败，文件可能被占用。";
 
             if (deleted)
@@ -1787,11 +1996,14 @@ public sealed class InstanceManageViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Error($"删除资源失败：{row.Title}", ex);
-            StatusText = "删除失败：" + ex.Message;
+            if (IsCurrentInstance(instanceId, generation))
+            {
+                StatusText = "删除失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsBusy = false;
+            ExitBusy(busyOwner);
         }
     }
 
@@ -1848,26 +2060,36 @@ public sealed class InstanceManageViewModel : ViewModelBase
             return;
         }
 
-        var backups = Path.Combine(_instanceDirectory, "backups");
+        var instanceId = _instanceId;
+        var instanceDirectory = _instanceDirectory;
+        var generation = _instanceGeneration;
+        var backups = Path.Combine(instanceDirectory, "backups");
+        var busyOwner = new object();
 
-        IsBusy = true;
+        EnterBusy(busyOwner);
         StatusText = $"正在备份存档 {row.Title}…";
 
         try
         {
             var target = await Task.Run(() => _stack.Resources.BackupWorld(row.Resource, backups));
-            StatusText = target is null
-                ? "备份失败，请检查磁盘空间或文件占用。"
-                : $"已备份到 {target}";
+            if (IsCurrentInstance(instanceId, generation))
+            {
+                StatusText = target is null
+                    ? "备份失败，请检查磁盘空间或文件占用。"
+                    : $"已备份到 {target}";
+            }
         }
         catch (Exception ex)
         {
             _stack.Log.Error($"备份存档失败：{row.Title}", ex);
-            StatusText = "备份失败：" + ex.Message;
+            if (IsCurrentInstance(instanceId, generation))
+            {
+                StatusText = "备份失败：" + ex.Message;
+            }
         }
         finally
         {
-            IsBusy = false;
+            ExitBusy(busyOwner);
         }
     }
 

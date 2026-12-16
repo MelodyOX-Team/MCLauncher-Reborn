@@ -152,19 +152,20 @@ public static class DirectProtocol
 
             host = value[1..close];
             var rest = value[(close + 1)..];
-            if (rest.StartsWith(':'))
+            if (rest.Length > 0)
             {
-                rest = rest[1..];
-            }
-            else if (rest.Length > 0)
-            {
-                return false;
-            }
+                if (!rest.StartsWith(':'))
+                {
+                    return false;
+                }
 
-            if (rest.Length > 0 && (!int.TryParse(rest, NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
-                                    || !IsValidPort(port)))
-            {
-                return false;
+                var portText = rest[1..];
+                if (portText.Length == 0
+                    || !int.TryParse(portText, NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
+                    || !IsValidPort(port))
+                {
+                    return false;
+                }
             }
 
             return host.Length > 0 && !host.Any(c => char.IsWhiteSpace(c));
@@ -183,6 +184,20 @@ public static class DirectProtocol
 
             host = value[..last];
             return host.Length > 0 && !host.Any(c => char.IsWhiteSpace(c));
+        }
+
+        if (first >= 0)
+        {
+            // 含冒号但不是合法的 host:port 形态时只能是 IPv6 字面量，
+            // 否则 ":25565"、"a:b:c" 之类畸形输入会被当成有效主机。
+            if (!IPAddress.TryParse(value, out var address)
+                || address.AddressFamily != AddressFamily.InterNetworkV6)
+            {
+                return false;
+            }
+
+            host = value;
+            return true;
         }
 
         host = value;

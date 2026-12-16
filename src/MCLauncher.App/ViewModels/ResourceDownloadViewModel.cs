@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Net.Http;
 using System.Text;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -108,7 +107,14 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _downloadCts;
+    private readonly object _detailLock = new();
+    private readonly object _detailIconLock = new();
+    private readonly object _detailLocalizeLock = new();
     private CancellationTokenSource? _detailCts;
+    private CancellationTokenSource? _detailIconCts;
+    private CancellationTokenSource? _detailLocalizeCts;
+    private int _detailIconVersion;
+    private int _detailLocalizeVersion;
     private CancellationTokenSource? _resolveCts;
     private CancellationTokenSource? _dependencyCheckCts;
     private CancellationTokenSource? _dependencyInstallCts;
@@ -745,8 +751,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         _searchCts = null;
         _downloadCts?.Cancel();
         _downloadCts = null;
-        _detailCts?.Cancel();
-        _detailCts = null;
+        CancelDetailRequest();
         _resolveCts?.Cancel();
         _resolveCts = null;
         _filterReloadCts?.Cancel();
@@ -1306,7 +1311,24 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         var source = SelectedSource.Source;
         if (source == ResourceSource.CurseForge && !_stack.CurseForge.IsConfigured)
         {
+            // 切到未配置的 CurseForge 时也要取消上一次检索并清空旧来源结果，避免 Modrinth 行残留。
+            var previous = _searchCts;
+            _searchCts = null;
+            if (previous is not null)
+            {
+                previous.Cancel();
+                IsBusy = false;
+            }
+
+            _pageIndex = 0;
+            _totalPages = 0;
+            _totalCount = 0;
+            Results.Clear();
             StatusText = "CurseForge 检索暂时不可用，请改用 Modrinth。";
+            OnPropertyChanged(nameof(PageText));
+            OnPropertyChanged(nameof(CanPage));
+            _previousPageCommand.RaiseCanExecuteChanged();
+            _nextPageCommand.RaiseCanExecuteChanged();
             return;
         }
 
@@ -1464,6 +1486,11 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            if (cts.IsCancellationRequested || !ReferenceEquals(_searchCts, cts))
+            {
+                return;
+            }
+
             _stack.Log.Warn($"{(source == ResourceSource.Modrinth ? "Modrinth" : "CurseForge")} 检索失败", ex);
             StatusText = "检索失败：" + ex.Message;
         }
@@ -1540,28 +1567,73 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     }
 
     // 详情页只在用户主动打开时补一次中文名，优先复用搜索结果缓存。
-    private async Task LocalizeDetailNameAsync(ResourceProjectSummary project, CancellationToken ct)
+    private void StartLocalizeDetailName(ResourceProjectSummary project)
+    {
+        CancelDetailLocalizeRequest();
+        var cts = new CancellationTokenSource();
+        lock (_detailLocalizeLock)
+        {
+            _detailLocalizeCts = cts;
+        }
+
+        var version = Volatile.Read(ref _detailLocalizeVersion);
+        _ = LocalizeDetailNameAsync(project, cts, version);
+    }
+
+    private void CancelDetailLocalizeRequest()
+    {
+        Interlocked.Increment(ref _detailLocalizeVersion);
+        CancellationTokenSource? previous;
+        lock (_detailLocalizeLock)
+        {
+            previous = _detailLocalizeCts;
+            _detailLocalizeCts = null;
+        }
+
+        // 令牌交给原任务在 finally 里释放，避免后台仍在使用时提前 Dispose。
+        CancelQuietly(previous);
+    }
+
+    private async Task LocalizeDetailNameAsync(ResourceProjectSummary project, CancellationTokenSource cts, int version)
     {
         try
         {
             if (!_stack.Mcmod.TryGetCached(project.Name, out var items))
             {
-                items = await _stack.Mcmod.SearchAsync(project.Name, ct).ConfigureAwait(true);
+                items = await _stack.Mcmod.SearchAsync(project.Name, cts.Token).ConfigureAwait(true);
             }
 
             var match = items.FirstOrDefault(item =>
                 item.EnglishName.Length > 0 && NamesEqual(project.Name, item.EnglishName));
 
             // 用户可能已经切到别的项目，标题被改过就不要再覆盖。
-            if (match is not null && !ct.IsCancellationRequested && DetailName == project.Name)
+            if (match is not null && version == Volatile.Read(ref _detailLocalizeVersion) && DetailName == project.Name)
             {
                 DetailName = match.Title;
             }
         }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // 这是 fire-and-forget 调用：网络异常漏出去会变成未观察任务，也不能让标题一直无提示。
-            _stack.Log.Warn("补全项目中文名失败", ex);
+            if (version == Volatile.Read(ref _detailLocalizeVersion))
+            {
+                _stack.Log.Warn("补全项目中文名失败", ex);
+            }
+        }
+        finally
+        {
+            lock (_detailLocalizeLock)
+            {
+                if (ReferenceEquals(_detailLocalizeCts, cts))
+                {
+                    _detailLocalizeCts = null;
+                }
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -1593,7 +1665,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex) when (ex is HttpApiException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _stack.Log.Trace($"加载项目图标失败：{url}");
         }
@@ -1621,22 +1693,66 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex) when (ex is HttpApiException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _stack.Log.Trace($"加载前置项目图标失败：{url}");
         }
     }
 
-    private async Task LoadDetailIconAsync(string? url, CancellationToken ct)
+    private void StartLoadDetailIcon(string? url)
     {
+        CancelDetailIconRequest();
         if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        lock (_detailIconLock)
+        {
+            _detailIconCts = cts;
+        }
+
+        var version = Volatile.Read(ref _detailIconVersion);
+        _ = LoadDetailIconAsync(url!, cts, version);
+    }
+
+    private void CancelDetailIconRequest()
+    {
+        Interlocked.Increment(ref _detailIconVersion);
+        CancellationTokenSource? previous;
+        lock (_detailIconLock)
+        {
+            previous = _detailIconCts;
+            _detailIconCts = null;
+        }
+
+        // 令牌交给原任务在 finally 里释放，避免后台仍在使用时提前 Dispose。
+        CancelQuietly(previous);
+    }
+
+    // 后台任务可能刚好在 finally 里释放了 CTS，界面线程再取消时忽略 ObjectDisposedException。
+    private static void CancelQuietly(CancellationTokenSource? cts)
+    {
+        if (cts is null)
         {
             return;
         }
 
         try
         {
-            var bytes = await _stack.Downloader.GetBytesAsync(url!, ct).ConfigureAwait(false);
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task LoadDetailIconAsync(string url, CancellationTokenSource cts, int version)
+    {
+        try
+        {
+            var bytes = await _stack.Downloader.GetBytesAsync(url, cts.Token).ConfigureAwait(false);
             var image = DecodeImage(bytes);
             if (image is null)
             {
@@ -1645,7 +1761,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
             UiThread.Post(() =>
             {
-                if (!ct.IsCancellationRequested)
+                // 切换项目后旧图标任务不能再回写共享的 DetailIcon。
+                if (version == Volatile.Read(ref _detailIconVersion))
                 {
                     DetailIcon = image;
                 }
@@ -1654,9 +1771,24 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex) when (ex is HttpApiException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _stack.Log.Trace($"加载项目图标失败：{url}");
+            if (version == Volatile.Read(ref _detailIconVersion))
+            {
+                _stack.Log.Trace($"加载项目图标失败：{url}");
+            }
+        }
+        finally
+        {
+            lock (_detailIconLock)
+            {
+                if (ReferenceEquals(_detailIconCts, cts))
+                {
+                    _detailIconCts = null;
+                }
+            }
+
+            cts.Dispose();
         }
     }
 
@@ -1673,7 +1805,7 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             image.Freeze();
             return image;
         }
-        catch (Exception ex) when (ex is NotSupportedException or ArgumentException or IOException)
+        catch (Exception ex) when (ex is NotSupportedException or ArgumentException or IOException or FileFormatException)
         {
             return null;
         }
@@ -1686,9 +1818,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             return;
         }
 
-        _detailCts?.Cancel();
         var cts = new CancellationTokenSource();
-        _detailCts = cts;
+        StartDetailRequest(cts);
 
         IsBusy = true;
         _detailHistory.Clear();
@@ -1715,12 +1846,19 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
             if (project is null || cts.IsCancellationRequested)
             {
-                DetailStatusText = "无法获取项目信息。";
+                if (IsCurrentDetailRequest(cts))
+                {
+                    DetailStatusText = "无法获取项目信息。";
+                }
+
                 return;
             }
 
-            _ = LocalizeDetailNameAsync(project, cts.Token);
-            await LoadProjectAsync(project, pushHistory: false, cts.Token).ConfigureAwait(true);
+            await LoadProjectAsync(
+                project,
+                pushHistory: false,
+                localizeName: true,
+                cts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -1728,13 +1866,15 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Warn("获取项目详情失败", ex);
-            DetailStatusText = "获取项目详情失败：" + ex.Message;
+            if (IsCurrentDetailRequest(cts))
+            {
+                DetailStatusText = "获取项目详情失败：" + ex.Message;
+            }
         }
         finally
         {
-            if (ReferenceEquals(_detailCts, cts))
+            if (ClearDetailRequest(cts))
             {
-                _detailCts = null;
                 IsBusy = false;
             }
 
@@ -1745,9 +1885,15 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
     private async Task LoadProjectAsync(
         ResourceProjectSummary project,
         bool pushHistory,
+        bool localizeName,
         CancellationToken ct)
     {
         PrepareDetail(project);
+
+        if (localizeName)
+        {
+            StartLocalizeDetailName(project);
+        }
 
         try
         {
@@ -1772,13 +1918,18 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                 ? "该项目没有可下载的文件，换一个项目试试。"
                 : $"共 {versions.Count} 个版本，点击任意版本开始下载。";
 
-            _ = LoadDetailIconAsync(project.IconUrl, ct);
+            StartLoadDetailIcon(project.IconUrl);
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
             _stack.Log.Warn("获取版本列表失败", ex);
             DetailStatusText = "获取版本列表失败：" + ex.Message;
         }
@@ -1786,6 +1937,9 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
     private void PrepareDetail(ResourceProjectSummary project)
     {
+        CancelDetailIconRequest();
+        CancelDetailLocalizeRequest();
+
         DetailName = project.Name;
         DetailSummary = project.Summary;
         DetailCategories = project.Categories;
@@ -1871,26 +2025,61 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         PrepareDetail(snapshot.Project);
         RenderVersions(snapshot.Versions);
         DetailStatusText = $"共 {snapshot.Versions.Count} 个版本，点击任意版本开始下载。";
+        StartLoadDetailIcon(snapshot.Project.IconUrl);
+    }
 
-        var cts = new CancellationTokenSource();
-        _detailCts = cts;
-        _ = LoadDetailIconAsync(snapshot.Project.IconUrl, cts.Token);
+    private void StartDetailRequest(CancellationTokenSource cts)
+    {
+        CancellationTokenSource? previous;
+        lock (_detailLock)
+        {
+            previous = _detailCts;
+            _detailCts = cts;
+        }
+
+        CancelQuietly(previous);
+    }
+
+    private bool IsCurrentDetailRequest(CancellationTokenSource cts)
+    {
+        lock (_detailLock)
+        {
+            return ReferenceEquals(_detailCts, cts);
+        }
+    }
+
+    private bool ClearDetailRequest(CancellationTokenSource cts)
+    {
+        lock (_detailLock)
+        {
+            if (!ReferenceEquals(_detailCts, cts))
+            {
+                return false;
+            }
+
+            _detailCts = null;
+            return true;
+        }
     }
 
     private void CancelDetailRequest()
     {
-        var previous = _detailCts;
-        _detailCts = null;
-        if (previous is not null)
+        CancellationTokenSource? previous;
+        lock (_detailLock)
         {
-            previous.Cancel();
-            previous.Dispose();
+            previous = _detailCts;
+            _detailCts = null;
         }
+
+        // 令牌可能仍被在途请求持有，Dispose 交给拥有它的任务在 finally 里执行。
+        CancelQuietly(previous);
     }
 
     private void ResetDetail()
     {
         CancelDetailRequest();
+        CancelDetailIconRequest();
+        CancelDetailLocalizeRequest();
 
         // 检索页和详情页共用 IsBusy，旧请求已经放弃，得手动清。
         IsBusy = false;
@@ -1950,6 +2139,9 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
             return;
         }
 
+        // 换版本时先取消上一次前置解析，否则旧请求会继续占用忙碌状态并回写新对话框。
+        CancelResolveDependencies();
+
         DialogVersion = row;
         _pendingVersion = row.Version;
         VersionDialogTitle = ResourceRepository.DisplayName(_kind) + "下载 - " + row.Name;
@@ -1995,6 +2187,11 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                     .ToList();
 
                 var projects = await _stack.Modrinth.GetProjectsAsync(ids, cts.Token).ConfigureAwait(true);
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 var map = projects
                     .Where(project => !string.IsNullOrWhiteSpace(project.ModrinthId))
                     .ToDictionary(project => project.ModrinthId!, StringComparer.OrdinalIgnoreCase);
@@ -2017,6 +2214,11 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
                     .ToList();
 
                 var projects = await _stack.CurseForge.GetProjectsAsync(ids, cts.Token).ConfigureAwait(true);
+                if (cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 var map = projects.ToDictionary(project => project.Id);
 
                 foreach (var dependency in dependencies)
@@ -2035,7 +2237,14 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         catch (Exception ex)
         {
             _stack.Log.Warn("获取前置内容失败", ex);
-            VersionDialogStatus = "前置内容获取失败：" + ex.Message;
+
+            if (ReferenceEquals(_resolveCts, cts)
+                && IsVersionDialogOpen
+                && DialogVersion is not null
+                && ReferenceEquals(DialogVersion.Version, version))
+            {
+                VersionDialogStatus = "前置内容获取失败：" + ex.Message;
+            }
         }
         finally
         {
@@ -2049,7 +2258,8 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
 
             cts.Dispose();
 
-            if (IsVersionDialogOpen
+            if (isCurrent
+                && IsVersionDialogOpen
                 && DialogVersion is not null
                 && ReferenceEquals(DialogVersion.Version, version))
             {
@@ -2099,21 +2309,19 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         IsVersionDialogOpen = false;
         IsFileNameDialogOpen = false;
 
-        _detailCts?.Cancel();
         var cts = new CancellationTokenSource();
-        _detailCts = cts;
+        StartDetailRequest(cts);
 
         IsBusy = true;
 
         try
         {
-            await LoadProjectAsync(project, pushHistory: true, cts.Token).ConfigureAwait(true);
+            await LoadProjectAsync(project, pushHistory: true, localizeName: false, cts.Token).ConfigureAwait(true);
         }
         finally
         {
-            if (ReferenceEquals(_detailCts, cts))
+            if (ClearDetailRequest(cts))
             {
-                _detailCts = null;
                 IsBusy = false;
             }
 
@@ -2121,15 +2329,22 @@ public sealed class ResourceDownloadViewModel : ViewModelBase
         }
     }
 
+    private void CancelResolveDependencies()
+    {
+        var previous = _resolveCts;
+        _resolveCts = null;
+        // 旧任务的令牌由它自己在 finally 里释放；这里只取消并复位状态。
+        previous?.Cancel();
+
+        // 旧请求的 finally 会因引用不匹配跳过复位，这里不手动清会永远卡在「解析中」
+        IsResolvingDependencies = false;
+    }
+
     private void CancelVersionDialog()
     {
         IsVersionDialogOpen = false;
         IsFileNameDialogOpen = false;
-        _resolveCts?.Cancel();
-        _resolveCts = null;
-
-        // 旧请求的 finally 会因引用不匹配跳过复位，这里不手动清会永远卡在「解析中」
-        IsResolvingDependencies = false;
+        CancelResolveDependencies();
 
         // 取消详情对话框时如果正在下载，要真正停掉下载，不能只关界面
         if (IsDownloading)

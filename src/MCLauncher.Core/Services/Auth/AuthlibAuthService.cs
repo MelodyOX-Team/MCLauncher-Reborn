@@ -122,14 +122,14 @@ public sealed class AuthlibAuthService
             string? register = null;
             if (meta.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Object)
             {
-                homepage = links.TryGetProperty("homepage", out var h) ? h.GetString() : null;
-                register = links.TryGetProperty("register", out var r) ? r.GetString() : null;
+                homepage = ReadStringProperty(links, "homepage");
+                register = ReadStringProperty(links, "register");
             }
 
             return new AuthServerMetadata
             {
                 RawJson = json,
-                Name = meta.TryGetProperty("serverName", out var n) ? n.GetString() : null,
+                Name = ReadStringProperty(meta, "serverName"),
                 Homepage = homepage,
                 Register = register,
             };
@@ -138,7 +138,17 @@ public sealed class AuthlibAuthService
         {
             throw new AuthlibAuthException("认证服务器返回的内容不是有效 JSON", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            throw new AuthlibAuthException("认证服务器返回的元数据格式不正确", ex);
+        }
     }
+
+    // 元数据字段可能不是字符串，只有真正为 String 时才读取，其余按缺失处理。
+    private static string? ReadStringProperty(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     public async Task<Account> LoginAsync(
         AuthServerEntry server,
@@ -270,7 +280,7 @@ public sealed class AuthlibAuthService
         }
         catch (HttpApiException ex)
         {
-            throw MapAuthError(ex, "外置登录已失效，请重新登录");
+            throw MapAuthError(ex, "外置登录已失效，请重新登录", AuthStage.Refresh);
         }
 
         var response = JsonSerializer.Deserialize<YggdrasilAuthResponse>(json)
@@ -336,11 +346,18 @@ public sealed class AuthlibAuthService
         }
         catch (HttpApiException ex)
         {
-            throw MapAuthError(ex, $"外置{stage}失败");
+            throw MapAuthError(ex, $"外置{stage}失败", AuthStage.Login);
         }
     }
 
-    private static AuthlibAuthException MapAuthError(HttpApiException ex, string fallback)
+    private enum AuthStage
+    {
+        Login,
+
+        Refresh,
+    }
+
+    private static AuthlibAuthException MapAuthError(HttpApiException ex, string fallback, AuthStage stage)
     {
         var message = fallback;
         var code = string.Empty;
@@ -354,10 +371,11 @@ public sealed class AuthlibAuthService
             // 那会把原始的 HttpApiException 替换掉，此处必须只看对象。
             if (root.ValueKind == JsonValueKind.Object)
             {
-                code = root.TryGetProperty("error", out var e) ? e.GetString() ?? string.Empty : string.Empty;
-                if (root.TryGetProperty("errorMessage", out var m) && !string.IsNullOrWhiteSpace(m.GetString()))
+                code = ReadStringProperty(root, "error") ?? string.Empty;
+                var errorMessage = ReadStringProperty(root, "errorMessage");
+                if (!string.IsNullOrWhiteSpace(errorMessage))
                 {
-                    message = m.GetString()!;
+                    message = errorMessage!;
                 }
             }
         }
@@ -367,7 +385,9 @@ public sealed class AuthlibAuthService
 
         message = code switch
         {
-            "ForbiddenOperationException" => "用户名或密码错误，或该账号不存在",
+            // 仅登录场景的 ForbiddenOperationException 代表用户名或密码错误；
+            // 刷新失败时保留「外置登录已失效」提示或服务端原始错误信息，别把用户引去核对密码。
+            "ForbiddenOperationException" when stage == AuthStage.Login => "用户名或密码错误，或该账号不存在",
             "IllegalArgumentException" => string.IsNullOrWhiteSpace(message) ? "登录参数不合法" : message,
             _ => message,
         };

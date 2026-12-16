@@ -76,7 +76,7 @@ public sealed class GameInstallerLiveTests
 
         lock (progress)
         {
-            Assert.Contains(progress, p => p.Stage == "下载资源文件" && p.Total > 100);
+            Assert.Contains(progress, p => p.Stage == "下载游戏文件" && p.Total > 100);
             Assert.Contains(progress, p => p.Stage == "解压 natives");
             Assert.Contains(progress, p => p.Stage == "完成");
         }

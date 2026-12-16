@@ -18,6 +18,8 @@ public sealed class MicrosoftAuthTests
 
         public required HttpDownloader Downloader { get; init; }
 
+        public required HttpMessageHandler Handler { get; init; }
+
         public required IDisposable Temp { get; init; }
 
         public void Dispose()
@@ -40,11 +42,13 @@ public sealed class MicrosoftAuthTests
             config.Settings.MsClientId = clientId;
         }
 
-        var downloader = new HttpDownloader(log, new FakeHttpHandler("{}"));
+        var handler = new FakeHttpHandler("{}");
+        var downloader = new HttpDownloader(log, handler);
         return new AuthContext
         {
             Service = new MicrosoftAuthService(downloader, config, log),
             Downloader = downloader,
+            Handler = handler,
             Temp = temp,
         };
     }
@@ -52,15 +56,26 @@ public sealed class MicrosoftAuthTests
     [Fact]
     public void 未配置客户端ID时给出引导而不是崩溃()
     {
-        using var ctx = CreateService();
+        // 环境变量也是客户端 ID 的正式来源，临时清空并在结束后还原，避免受本机/CI 环境干扰
+        var previous = Environment.GetEnvironmentVariable("MCLR_MS_CLIENT_ID");
+        try
+        {
+            Environment.SetEnvironmentVariable("MCLR_MS_CLIENT_ID", null);
 
-        Assert.False(ctx.Service.IsConfigured);
+            using var ctx = CreateService();
 
-        var exception = Assert.Throws<MsAuthException>(() =>
-            ctx.Service.LoginWithDeviceCodeAsync(null).GetAwaiter().GetResult());
+            Assert.False(ctx.Service.IsConfigured);
 
-        Assert.Equal(MsAuthFailure.NotConfigured, exception.Failure);
-        Assert.Contains("客户端 ID", exception.ToUserMessage());
+            var exception = Assert.Throws<MsAuthException>(() =>
+                ctx.Service.LoginWithDeviceCodeAsync(null).GetAwaiter().GetResult());
+
+            Assert.Equal(MsAuthFailure.NotConfigured, exception.Failure);
+            Assert.Contains("客户端 ID", exception.ToUserMessage());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MCLR_MS_CLIENT_ID", previous);
+        }
     }
 
     [Fact]
@@ -199,12 +214,15 @@ public sealed class MicrosoftAuthTests
     public async Task Mojang拒绝未获许可的应用注册时给出白名单审核指引()
     {
         const string XboxTokenJson = """{"Token":"xbl","DisplayClaims":{"xui":[{"uhs":"user-hash"}]}}""";
+        const string XboxProfileTokenJson =
+            """{"Token":"xsts","DisplayClaims":{"xui":[{"uhs":"user-hash","gtg":"Steve"}]}}""";
 
         using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, MsaTokenJson),
             (HttpStatusCode.OK, XboxTokenJson),
             (HttpStatusCode.OK, XboxTokenJson),
+            (HttpStatusCode.OK, XboxProfileTokenJson),
             (HttpStatusCode.Forbidden,
                 """{"path":"/authentication/login_with_xbox","errorMessage":"Invalid app registration, see https://aka.ms/AppRegInfo for more information"}"""));
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
@@ -213,6 +231,10 @@ public sealed class MicrosoftAuthTests
             ctx.Service.LoginWithDeviceCodeAsync(null, null, cts.Token));
 
         Assert.Equal(MsAuthFailure.AppNotApproved, ex.Failure);
+
+        // 403 必须真正落在 login_with_xbox 请求上，而不是被玩家代号请求消耗、靠响应复用碰巧通过
+        var handler = Assert.IsType<SequencedHttpHandler>(ctx.Handler);
+        Assert.Equal(MsAuthEndpoints.MinecraftLoginUrl, handler.Urls[^1]);
 
         var message = ex.ToUserMessage();
         Assert.Contains("mce-reviewappid", message);
@@ -229,11 +251,13 @@ public sealed class MicrosoftAuthTests
         config.Load();
         config.Settings.MsClientId = "client-123";
 
-        var downloader = new HttpDownloader(log, new SequencedHttpHandler(responses));
+        var handler = new SequencedHttpHandler(responses);
+        var downloader = new HttpDownloader(log, handler);
         return new AuthContext
         {
             Service = new MicrosoftAuthService(downloader, config, log),
             Downloader = downloader,
+            Handler = handler,
             Temp = temp,
         };
     }
@@ -259,9 +283,11 @@ public sealed class MicrosoftAuthTests
     [Fact]
     public async Task 通用401的报错带上接口与服务端原话()
     {
+        // XBL 认证在 d= 失败后会用 t= 重试一次，两次 401 都返回同一个业务错误
         using var ctx = CreateWithHandler(
             (HttpStatusCode.OK, DeviceCodeJson),
             (HttpStatusCode.OK, MsaTokenJson),
+            (HttpStatusCode.Unauthorized, """{"error":"invalid_token","error_description":"ticket rejected"}"""),
             (HttpStatusCode.Unauthorized, """{"error":"invalid_token","error_description":"ticket rejected"}"""));
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(1));
 
@@ -271,6 +297,19 @@ public sealed class MicrosoftAuthTests
         Assert.Contains("user.auth.xboxlive.com", ex.Message);
         Assert.Contains("invalid_token", ex.Message);
         Assert.Contains("401", ex.Message);
+
+        // d= 失败后必须真的用 t= 重试一次，否则重试回归会被静默放过
+        var handler = Assert.IsType<SequencedHttpHandler>(ctx.Handler);
+        const string XboxLiveAuthUrl = "https://user.auth.xboxlive.com/user/authenticate";
+        Assert.Equal(2, handler.Urls.Count(url => url == XboxLiveAuthUrl));
+
+        var xblBodies = handler.Bodies
+            .Where(body => body.Contains("user.auth.xboxlive.com", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, xblBodies.Count);
+        Assert.Contains(xblBodies, body => body.Contains("d=", StringComparison.Ordinal));
+        Assert.Contains(xblBodies, body => body.Contains("t=", StringComparison.Ordinal));
+        Assert.Equal(0, handler.Remaining);
     }
 
     private sealed class SequencedHttpHandler : HttpMessageHandler
@@ -282,14 +321,29 @@ public sealed class MicrosoftAuthTests
 
         public List<string> Bodies { get; } = new();
 
+        // 按请求顺序记录地址，用来确认响应确实落在预期接口上
+        public List<string> Urls { get; } = new();
+
+        // 剩余响应数，用来确认响应序列全部被消费
+        public int Remaining => _responses.Count;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Urls.Add(request.RequestUri?.ToString() ?? string.Empty);
+
             if (request.Content is not null)
             {
                 Bodies.Add(await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
             }
 
-            var response = _responses.Count > 1 ? _responses.Dequeue() : _responses.Peek();
+            // 严格按队列消费：耗尽时直接失败并报出请求地址，避免 Peek 复用掩盖响应序列错位
+            if (_responses.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    $"假处理器响应已耗尽，收到意料之外的请求：{request.RequestUri}；已请求：{string.Join("、", Urls)}");
+            }
+
+            var response = _responses.Dequeue();
 
             return new HttpResponseMessage(response.Status)
             {

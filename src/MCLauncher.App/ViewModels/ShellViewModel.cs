@@ -373,17 +373,45 @@ public sealed class ShellViewModel : ViewModelBase
         }
 
         UpdateMessage = "正在下载更新…";
-        var progress = new Progress<DownloadProgress>(p => UpdateMessage = p.Fraction is { } fraction
-            ? $"正在下载更新… {fraction:P0}"
-            : $"正在下载更新… {p.BytesReceived / 1024.0 / 1024.0:0.0} MB");
+        var progressActive = true;
+        var progress = new Progress<DownloadProgress>(p =>
+        {
+            // 下载失败/取消后不能再被迟到的进度回调覆盖失败提示。
+            if (progressActive)
+            {
+                UpdateMessage = p.Fraction is { } fraction
+                    ? $"正在下载更新… {fraction:P0}"
+                    : $"正在下载更新… {p.BytesReceived / 1024.0 / 1024.0:0.0} MB";
+            }
+        });
 
-        var staged = await _updater.DownloadAsync(asset, progress).ConfigureAwait(true);
+        string? staged;
+        try
+        {
+            staged = await _updater.DownloadAsync(asset, progress).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            progressActive = false;
+            UpdateMessage = "已取消下载，可再次点击重试，或到 Release 页面手动下载";
+            return;
+        }
+        catch (Exception ex)
+        {
+            // 磁盘空间、写权限或下载器异常都要转成界面提示，不能把文案永久卡在「正在下载更新」。
+            progressActive = false;
+            UpdateMessage = $"下载失败：{ex.Message}，可再次点击重试，或到 Release 页面手动下载";
+            return;
+        }
+
         if (staged is null)
         {
+            progressActive = false;
             UpdateMessage = "下载失败，点抽屉可到 Release 页面手动下载";
             return;
         }
 
+        progressActive = false;
         _updateReady = true;
         UpdateMessage = "已下载，再点一次完成替换并重启";
     }

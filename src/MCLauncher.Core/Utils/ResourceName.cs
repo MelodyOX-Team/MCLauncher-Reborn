@@ -49,8 +49,9 @@ public static class ResourceName
 
         name = Path.GetFileNameWithoutExtension(name);
 
+        var tokens = name.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
         var kept = new List<string>();
-        foreach (var token in name.Split(Separators, StringSplitOptions.RemoveEmptyEntries))
+        foreach (var token in tokens)
         {
             if (IsVersionToken(token) || NoiseTokens.Contains(token, StringComparer.OrdinalIgnoreCase))
             {
@@ -60,7 +61,13 @@ public static class ResourceName
             kept.Add(token);
         }
 
-        return Normalize(kept.Count == 0 ? name : string.Join(string.Empty, kept));
+        if (kept.Count == 0)
+        {
+            // 名称全是版本号/加载器噪声时取第一段兜底，别把整个版本串拼进比较键。
+            return Normalize(tokens.Length > 0 ? tokens[0] : name);
+        }
+
+        return Normalize(string.Join(string.Empty, kept));
     }
 
     // 完全相同，或一方包含另一方；较短的至少 8 个字符，避免 "mantle" 这类短名误判
@@ -81,9 +88,28 @@ public static class ResourceName
         return shorter.Length >= 8 && longer.Contains(shorter, StringComparison.Ordinal);
     }
 
+    // 只把纯数字（允许 v 前缀）的片段当版本号，"3dskinlayers" 这类以数字开头的名称不能丢。
     private static bool IsVersionToken(string token)
     {
-        var value = token.TrimStart('v', 'V');
-        return value.Length > 0 && char.IsDigit(value[0]);
+        var value = token.AsSpan();
+        if (value.Length > 0 && (value[0] == 'v' || value[0] == 'V'))
+        {
+            value = value[1..];
+        }
+
+        if (value.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (!char.IsDigit(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

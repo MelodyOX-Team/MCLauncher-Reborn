@@ -19,8 +19,9 @@ public sealed class GameLaunchLiveTests
         using var stack = LiveTestStack.Create(Path.Combine(temp.Path, ".cache"));
         using var cts = new CancellationTokenSource(Timeout);
 
-        var java = stack.Java.Detect(ct: cts.Token).FirstOrDefault(j => j.MajorVersion >= 8)
-                   ?? throw new InvalidOperationException("JavaFact 已通过，但实例栈没有探测到可用的 Java");
+        // 与 JavaFact 使用同一套探测范围，并按原逻辑只接受 Java 8+，避免旧版 Java 假失败
+        var javaPath = JavaServiceTests.FindRealJava(minimumMajor: 8, ct: cts.Token)
+                       ?? throw new InvalidOperationException("JavaFact 已通过，但本机没有探测到 Java 8 及以上版本的可用 Java");
 
         const string versionId = "1.13.2";
         var version = await stack.FetchVersionAsync(versionId, cts.Token);
@@ -39,7 +40,7 @@ public sealed class GameLaunchLiveTests
             versionId,
             account,
             new LaunchOptions { MaxMemoryMb = 1024, MinMemoryMb = 256 },
-            java.Path));
+            javaPath));
 
         foreach (var argument in command.ToArgumentList())
         {
@@ -53,7 +54,7 @@ public sealed class GameLaunchLiveTests
             Assert.True(File.Exists(entry), $"classpath 项不存在：{entry}");
         }
 
-        var startInfo = new ProcessStartInfo(java.Path)
+        var startInfo = new ProcessStartInfo(javaPath)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -92,12 +93,18 @@ public sealed class GameLaunchLiveTests
 
         const string versionId = "1.13.2";
         var version = await stack.FetchVersionAsync(versionId, cts.Token);
-        await stack.Installer.InstallVersionAsync(
+        var report = await stack.Installer.InstallVersionAsync(
             temp.Path,
             version,
             new InstallOptions { DownloadAssets = false, MaxParallel = 16 },
             null,
             cts.Token);
+        Assert.True(report.Success, GameInstallerLiveTests.Describe(report));
+
+        Assert.True(File.Exists(VersionRepository.VersionJsonPath(temp.Path, versionId)), "版本 JSON 缺失");
+        Assert.True(File.Exists(VersionRepository.VersionJarPath(temp.Path, versionId)), "客户端 jar 缺失");
+        Assert.NotEmpty(Directory.GetFiles(
+            GameInstaller.LibrariesDirectory(temp.Path), "*.jar", SearchOption.AllDirectories));
 
         var options = new LaunchOptions { Width = 1280, Height = 720 };
         var context = stack.CreateLaunchContext(
@@ -121,7 +128,6 @@ public sealed class GameLaunchLiveTests
         Assert.Equal(GameInstaller.AssetsDirectory(temp.Path), context.AssetsRoot);
         Assert.Equal(GameInstaller.LibrariesDirectory(temp.Path), context.LibrariesDirectory);
         Assert.True(context.NativesDirectory.Contains("natives-", StringComparison.OrdinalIgnoreCase));
-        Assert.False(File.Exists(VersionRepository.VersionJsonPath(temp.Path, "不存在")));
     }
 
     private static int IndexOf(IReadOnlyList<string> list, string value)

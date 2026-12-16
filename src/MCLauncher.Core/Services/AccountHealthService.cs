@@ -200,26 +200,26 @@ public sealed class AccountHealthService
 
             var refreshed = await refresh(latest).ConfigureAwait(false);
 
-            // 刷新期间账号可能被删除，或被登录/编辑等其它路径更新：不要用旧快照盲写。
-            var current = _accounts.Accounts.FirstOrDefault(a =>
+            // 刷新期间账号可能被删除，或被登录/编辑等其它路径更新：
+            // 检查与写回必须在 AccountService 的同一把锁内完成，避免中间窗口把已删除账号写回去。
+            if (_accounts.TryReplace(latest, refreshed))
+            {
+                return refreshed;
+            }
+
+            // 写回失败：区分账号被删除还是被并发更新。
+            var stillExists = _accounts.Accounts.Any(a =>
                 string.Equals(a.Uuid, account.Uuid, StringComparison.OrdinalIgnoreCase));
 
             // 刷新期间账号被删除：不能把刷新结果交回去，否则调用方会拿已删账号的令牌继续用。
-            if (current is null)
+            if (!stillExists)
             {
                 _log.Warn($"账号 {account.Name} 在刷新期间被删除，已放弃刷新结果");
                 throw new AccountUnavailableException(AccountDeletedMessage);
             }
 
             // 被登录/编辑等其它路径更新过：放弃写回旧快照，但仍可返回刚刷新好的令牌。
-            if (!ReferenceEquals(current, latest))
-            {
-                _log.Warn($"账号 {account.Name} 在刷新期间被修改，已放弃写回刷新结果");
-                return refreshed;
-            }
-
-            _accounts.Update(refreshed);
-            _config.Save();
+            _log.Warn($"账号 {account.Name} 在刷新期间被修改，已放弃写回刷新结果");
             return refreshed;
         }
         finally

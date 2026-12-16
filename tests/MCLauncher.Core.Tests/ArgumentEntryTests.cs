@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MCLauncher.Core.Models;
 using MCLauncher.Core.Utils;
 
@@ -61,11 +62,25 @@ public sealed class ArgumentEntryTests
         """)!;
 
         var json = JsonUtil.Serialize(block);
+        using var doc = JsonDocument.Parse(json);
+        var game = doc.RootElement.GetProperty("game");
 
-        Assert.Contains("\"plain\"", json);
-        Assert.Contains("\"rules\"", json);
-        Assert.Contains("\"x\"", json);
-        Assert.Contains("\"y\"", json);
+        // 纯字符串条目写回仍是 String，不能被统一改写成对象
+        Assert.Equal(JsonValueKind.String, game[0].ValueKind);
+        Assert.Equal("plain", game[0].GetString());
+
+        // 对象条目写回仍是对象，rules 与多值 value 都保持数组形态
+        Assert.Equal(JsonValueKind.Object, game[1].ValueKind);
+        Assert.Equal(JsonValueKind.Array, game[1].GetProperty("rules").ValueKind);
+        var value = game[1].GetProperty("value");
+        Assert.Equal(JsonValueKind.Array, value.ValueKind);
+        Assert.Equal(
+            new[] { "x", "y" },
+            value.EnumerateArray().Select(item => item.GetString()).ToArray());
+
+        // 再反序列化再写回应与第一次输出完全一致
+        var round = JsonUtil.Deserialize<ArgumentsBlock>(json)!;
+        Assert.Equal(json, JsonUtil.Serialize(round));
     }
 
     [Fact]

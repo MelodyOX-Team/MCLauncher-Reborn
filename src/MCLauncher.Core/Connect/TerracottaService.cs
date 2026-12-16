@@ -63,6 +63,12 @@ public sealed class TerracottaService : IDisposable
 
     private const string ReleaseBase = $"https://github.com/burningtnt/Terracotta/releases/download/v{ToolVersion}";
 
+    private const string ProcessExitedMessage = "陶瓦进程已退出，请重试。";
+
+    // 探测成功后短暂确认进程是否继续存活：已有实例时冒出来的 Secondary
+    // 引导进程只写完 port.json 就会退出，不能仅凭探测瞬间存活就认作自有实例。
+    private static readonly TimeSpan ReuseConfirmWindow = TimeSpan.FromMilliseconds(500);
+
     // HMCL 使用的备用线路列表，按地区筛选后作为 public_nodes 传给陶瓦。
     private const string NodeListUrl = "https://terracotta.glavo.site/nodes";
 
@@ -91,6 +97,12 @@ public sealed class TerracottaService : IDisposable
 
     private static IReadOnlyList<string>? _publicNodes;
 
+    private readonly object _processLock = new();
+
+    // 同一时间只允许一次启动或停止流程修改进程集合与整体状态；
+    // 停止流程持有闸门直到旧进程清理完成，等待启动的调用排队到清理结束后再执行。
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
     private Process? _process;
     private HttpClient? _localHttp;
     private CancellationTokenSource? _pollCts;
@@ -98,9 +110,22 @@ public sealed class TerracottaService : IDisposable
     private int _epoch;
     private int _busy;
 
+    // 自有进程在当前会话中意外退出时记录失败代次，供在途启动/轮询识别并报错，
+    // 避免被当成“用户返回主页”的取消而发布 Waiting 覆盖错误状态。
+    private int _failedEpoch = -1;
+    private string? _failedMessage;
+
+    // 每次 Stop 入口递增，供已经排队等待生命周期闸门的启动识别“排队期间被停止”，
+    // 避免停止先撤销旧代次、排队启动随后又拉起新进程。
+    private int _stopGeneration;
+
     // 陶瓦用全局锁保证单实例：锁被占用时新进程只写入已有端口就退出。
     // 这个标志区分“自己拉起的实例”和“复用的外部实例”，决定停止时能否关闭进程。
     private bool _ownsProcess;
+
+    // 进程已拉起但还在等待端口探测/确认复用或共享连接登记：此时 _ownsProcess 已为 true，
+    // 但进程退出属于正常复用或由启动流程统一清理，不应清掉共享连接或发布进程退出错误。
+    private bool _starting;
 
     public TerracottaService(ILogger log, string configDirectory)
     {
@@ -194,6 +219,12 @@ public sealed class TerracottaService : IDisposable
                         Publish(new TerracottaState { Phase = TerracottaPhase.Idle, BinaryReady = true });
                         return;
                     }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        // 用户主动取消不是下载失败：清掉半成品并保留取消语义，不再尝试剩余源。
+                        TryDelete(packagePath);
+                        throw;
+                    }
                     catch (Exception ex) when (ex is HttpRequestException or IOException
                                                    or InvalidDataException or TaskCanceledException
                                                    or UnauthorizedAccessException)
@@ -216,15 +247,15 @@ public sealed class TerracottaService : IDisposable
 
     public async Task<TerracottaState> StartHostAsync(string playerName, CancellationToken ct = default)
     {
-        return await StartAsync(TerracottaPhase.HostScanning, async http =>
+        return await StartAsync(TerracottaPhase.HostScanning, async (http, epoch, token) =>
         {
-            await EnsureWaitingAsync(http, ct).ConfigureAwait(false);
+            await EnsureWaitingAsync(http, token).ConfigureAwait(false);
 
-            var path = await BuildActionPathAsync("/state/scanning", playerName, null, ct)
+            var path = await BuildActionPathAsync("/state/scanning", playerName, null, token)
                 .ConfigureAwait(false);
-            await GetAsync(http, path, ct).ConfigureAwait(false);
+            await GetAsync(http, path, token).ConfigureAwait(false);
 
-            var final = await PollAsync(http, "host", 45, ct).ConfigureAwait(false);
+            var final = await PollAsync(http, "host", 45, epoch, token).ConfigureAwait(false);
             if (!IsValidRoomCode(final.Room))
             {
                 throw new InvalidOperationException("陶瓦没有返回有效的房间码，请重试。");
@@ -254,15 +285,15 @@ public sealed class TerracottaService : IDisposable
             throw new InvalidOperationException("房间码格式应为 U/XXXX-XXXX-XXXX-XXXX。");
         }
 
-        return await StartAsync(TerracottaPhase.GuestConnecting, async http =>
+        return await StartAsync(TerracottaPhase.GuestConnecting, async (http, epoch, token) =>
         {
-            await EnsureWaitingAsync(http, ct).ConfigureAwait(false);
+            await EnsureWaitingAsync(http, token).ConfigureAwait(false);
 
-            var path = await BuildActionPathAsync("/state/guesting", playerName, code, ct)
+            var path = await BuildActionPathAsync("/state/guesting", playerName, code, token)
                 .ConfigureAwait(false);
-            await GetAsync(http, path, ct).ConfigureAwait(false);
+            await GetAsync(http, path, token).ConfigureAwait(false);
 
-            var final = await PollAsync(http, "join", 90, ct).ConfigureAwait(false);
+            var final = await PollAsync(http, "join", 90, epoch, token).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(final.Url))
             {
                 throw new InvalidOperationException("陶瓦没有返回可用的本地地址，请重试。");
@@ -313,86 +344,115 @@ public sealed class TerracottaService : IDisposable
 
     public async Task<TerracottaState> StopAsync(bool resetReused = true)
     {
-        ++_epoch;
+        Process? process;
+        bool owns;
+        HttpClient? http;
+        CancellationTokenSource? sessionCts;
+        int epoch;
 
-        var owns = _ownsProcess;
-        var http = _localHttp;
-        var process = _process;
-
-        if (http is not null)
+        // 先原子地使当前代次失效并摘掉会话字段：在途启动流程看到 epoch 变化/令牌取消后
+        // 不再登记旧进程，也不会覆盖下面发布的 Idle 状态。
+        lock (_processLock)
         {
-            try
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-
-                // 复用的是其他启动器拉起的实例：只让它回到待机，不能顺手把对方的进程关掉。
-                // 启动阶段失败时 resetReused=false，避免把外部实例正在进行的房间一起重置。
-                if (owns || resetReused)
-                {
-                    await GetAsync(http, owns ? "/panic?peaceful=true" : "/state/ide", cts.Token)
-                        .ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
-                                           or IOException or ObjectDisposedException)
-            {
-            }
-
-            http.Dispose();
+            epoch = ++_epoch;
+            _stopGeneration++;
+            _starting = false;
+            _failedEpoch = -1;
+            _failedMessage = null;
+            owns = _ownsProcess;
+            http = _localHttp;
+            process = _process;
             _localHttp = null;
+            _process = null;
+            _ownsProcess = false;
+            sessionCts = _pollCts;
+            _pollCts = null;
         }
 
-        _pollCts?.Cancel();
-        _pollCts?.Dispose();
-        _pollCts = null;
+        // 先取消会话令牌，让在途 Start/Poll 尽快退出并释放生命周期闸门；
+        // HttpClient 等拿到闸门、确认没有在途启动后再释放，避免并发请求撞上 ObjectDisposedException。
+        sessionCts?.Cancel();
 
-        _process = null;
-        _busy = 0;
-        _ownsProcess = false;
-
-        if (process is not null)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            if (!owns)
-            {
-                // Secondary 引导进程通常已经退出，这里只释放句柄。
-                try { process.Dispose(); } catch { }
-            }
-            else
+            sessionCts?.Dispose();
+
+            if (http is not null)
             {
                 try
                 {
-                    if (!process.HasExited)
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
 
-                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                    await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                    // 复用的是其他启动器拉起的实例：只让它回到待机，不能顺手把对方的进程关掉。
+                    // 启动阶段失败时 resetReused=false，避免把外部实例正在进行的房间一起重置。
+                    if (owns || resetReused)
+                    {
+                        await GetAsync(http, owns ? "/panic?peaceful=true" : "/state/ide", cts.Token)
+                            .ConfigureAwait(false);
+                    }
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException
-                                               or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
+                                               or IOException or ObjectDisposedException)
                 {
-                    _log.Warn("停止陶瓦进程失败", ex);
                 }
-                finally
+
+                http.Dispose();
+            }
+
+            if (process is not null)
+            {
+                if (!owns)
                 {
-                    process.Dispose();
+                    // Secondary 引导进程通常已经退出，这里只释放句柄。
+                    try { process.Dispose(); } catch { }
+                }
+                else
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                        await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException
+                                                   or System.ComponentModel.Win32Exception or AggregateException
+                                                   or NotSupportedException)
+                    {
+                        _log.Warn("停止陶瓦进程失败", ex);
+                    }
+                    finally
+                    {
+                        try { process.Dispose(); } catch { }
+                    }
                 }
             }
+
+            // 闸门持有期间新会话无法登记；若期间又有新的 Stop 使代次变化，由它负责发布最终 Idle。
+            if (epoch == Volatile.Read(ref _epoch))
+            {
+                Publish(new TerracottaState
+                {
+                    Phase = TerracottaPhase.Idle,
+                    BinaryReady = IsBinaryReady(),
+                });
+            }
+
+            return _state;
         }
-
-        Publish(new TerracottaState
+        finally
         {
-            Phase = TerracottaPhase.Idle,
-            BinaryReady = IsBinaryReady(),
-        });
-
-        return _state;
+            _lifecycleGate.Release();
+        }
     }
 
     private async Task<TerracottaState> StartAsync(
         TerracottaPhase workingPhase,
-        Func<HttpClient, Task<TerracottaState>> action,
+        Func<HttpClient, int, CancellationToken, Task<TerracottaState>> action,
         CancellationToken ct)
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
@@ -400,86 +460,169 @@ public sealed class TerracottaService : IDisposable
             throw new InvalidOperationException("陶瓦联机正在启动或运行中，请先关闭当前房间。");
         }
 
-        var epoch = ++_epoch;
-
-        // 每次创建/加入都换一个新的轮询令牌，旧房间的后台刷新会随旧令牌一起取消。
-        _pollCts?.Cancel();
-        _pollCts?.Dispose();
-        _pollCts = new CancellationTokenSource();
-
+        var enteredGate = false;
+        var stopGeneration = Volatile.Read(ref _stopGeneration);
         try
         {
-            if (!IsBinaryReady())
-            {
-                throw new InvalidOperationException("请先下载并校验陶瓦联机官方工具。");
-            }
+            // 与 StopAsync 互斥：停止清理完成前不拉起新进程；等待期间响应调用方取消。
+            await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
+            enteredGate = true;
 
-            SetPhase(workingPhase, workingPhase switch
-            {
-                TerracottaPhase.HostScanning => "正在扫描本机游戏端口…",
-                TerracottaPhase.GuestConnecting => "正在加入房间…",
-                _ => "正在准备陶瓦联机…",
-            });
-
-            // 常驻会话：返回主页后再次创建/加入时直接复用已有进程与 HTTP 连接。
-            var http = await EnsureSessionAsync(ct).ConfigureAwait(false);
-            if (epoch != _epoch)
+            // 排队等待闸门期间若已被停止，不要再拉起新进程；由停止流程负责发布最终状态。
+            if (stopGeneration != Volatile.Read(ref _stopGeneration))
             {
                 throw new OperationCanceledException("启动已取消");
             }
 
-            var ready = await action(http).ConfigureAwait(false);
-            if (epoch != _epoch)
+            int epoch;
+            CancellationTokenSource sessionCts;
+            CancellationToken sessionToken;
+            CancellationTokenSource? previousCts;
+
+            // 每次创建/加入都换一个新的会话令牌，停止时连在途的启动/轮询一起取消。
+            lock (_processLock)
             {
-                throw new OperationCanceledException("启动已取消");
+                // 取得闸门后再次确认没有并发的 Stop 先一步完成代次失效。
+                if (stopGeneration != _stopGeneration)
+                {
+                    throw new OperationCanceledException("启动已取消");
+                }
+
+                epoch = ++_epoch;
+                _starting = false;
+                _failedEpoch = -1;
+                _failedMessage = null;
+                sessionCts = new CancellationTokenSource();
+                sessionToken = sessionCts.Token;
+                previousCts = _pollCts;
+                _pollCts = sessionCts;
             }
 
-            Publish(ready);
+            previousCts?.Cancel();
+            previousCts?.Dispose();
 
-            // 就绪后成员列表和难度还会继续变化，启动低频刷新直到返回主页或停止房间。
-            if (ready.Phase is TerracottaPhase.HostReady or TerracottaPhase.GuestReady
-                && _localHttp is { } monitorHttp
-                && _pollCts is { } monitorCts)
+            // 启动动作同时响应调用方取消和本次会话被停止。
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, sessionToken);
+            var token = linkedCts.Token;
+
+            try
             {
-                var mode = ready.Phase == TerracottaPhase.HostReady ? "host" : "join";
-                _ = MonitorReadyAsync(monitorHttp, mode, epoch, monitorCts.Token);
+                if (!IsBinaryReady())
+                {
+                    throw new InvalidOperationException("请先下载并校验陶瓦联机官方工具。");
+                }
+
+                if (epoch != Volatile.Read(ref _epoch))
+                {
+                    throw new OperationCanceledException("启动已取消");
+                }
+
+                SetPhase(workingPhase, workingPhase switch
+                {
+                    TerracottaPhase.HostScanning => "正在扫描本机游戏端口…",
+                    TerracottaPhase.GuestConnecting => "正在加入房间…",
+                    _ => "正在准备陶瓦联机…",
+                });
+
+                // 常驻会话：返回主页后再次创建/加入时直接复用已有进程与 HTTP 连接。
+                var http = await EnsureSessionAsync(epoch, token).ConfigureAwait(false);
+                ThrowIfSessionFailed(epoch);
+                if (epoch != Volatile.Read(ref _epoch))
+                {
+                    throw new OperationCanceledException("启动已取消");
+                }
+
+                var ready = await action(http, epoch, token).ConfigureAwait(false);
+                ThrowIfSessionFailed(epoch);
+                if (epoch != Volatile.Read(ref _epoch))
+                {
+                    throw new OperationCanceledException("启动已取消");
+                }
+
+                Publish(ready);
+
+                // 就绪后成员列表和难度还会继续变化，启动低频刷新直到返回主页或停止房间。
+                if (ready.Phase is TerracottaPhase.HostReady or TerracottaPhase.GuestReady
+                    && epoch == Volatile.Read(ref _epoch)
+                    && !TryGetSessionFailure(epoch, out _)
+                    && _localHttp is { } monitorHttp)
+                {
+                    var mode = ready.Phase == TerracottaPhase.HostReady ? "host" : "join";
+                    _ = MonitorReadySafeAsync(monitorHttp, mode, epoch, sessionToken);
+                }
+
+                return ready;
             }
-
-            return ready;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            // 用户从创建/加入流程返回主页：只复位状态，保留常驻进程供下次使用。
-            Publish(new TerracottaState
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                Phase = TerracottaPhase.Waiting,
-                BinaryReady = IsBinaryReady(),
-                Running = _localHttp is not null,
-            });
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // 失败不杀进程：调用方可以直接重试或返回主页，避免反复启动/占用全局锁。
-            Publish(new TerracottaState
+                throw;
+            }
+            catch (Exception ex) when (TryGetSessionFailure(epoch, out var failure))
             {
-                Phase = TerracottaPhase.Exception,
-                Error = ex.Message,
-                BinaryReady = IsBinaryReady(),
-                Running = _localHttp is not null,
-            });
-            throw;
+                // 自有进程意外退出：保留退出处理发布的 Idle+Error，按可显示错误抛给调用方，
+                // 不能落入取消分支发布 Waiting 覆盖错误状态。
+                throw new InvalidOperationException(failure, ex);
+            }
+            catch (OperationCanceledException) when (epoch != Volatile.Read(ref _epoch))
+            {
+                // 已被停止/新一轮启动取代：不发布状态，避免覆盖 StopAsync 发布的 Idle。
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                // 用户从创建/加入流程返回主页：只复位状态，保留常驻进程供下次使用。
+                Publish(new TerracottaState
+                {
+                    Phase = TerracottaPhase.Waiting,
+                    BinaryReady = IsBinaryReady(),
+                    Running = _localHttp is not null,
+                });
+                throw;
+            }
+            catch (Exception ex) when (epoch != Volatile.Read(ref _epoch))
+            {
+                // 过期流程里的取消或对象已释放异常不再覆盖当前界面状态，按取消收尾。
+                throw new OperationCanceledException("启动已取消", ex);
+            }
+            catch (Exception ex)
+            {
+                // 失败不杀进程：调用方可以直接重试或返回主页，避免反复启动/占用全局锁。
+                Publish(new TerracottaState
+                {
+                    Phase = TerracottaPhase.Exception,
+                    Error = ex.Message,
+                    BinaryReady = IsBinaryReady(),
+                    Running = _localHttp is not null,
+                });
+                throw;
+            }
         }
         finally
         {
-            if (epoch == _epoch)
+            // 启动流程结束就释放忙碌标记；被 StopAsync 取代时也由这里复位，Stop 不再直接改 _busy，
+            // 避免覆盖闸门后排队等待的新启动。
+            Interlocked.Exchange(ref _busy, 0);
+            if (enteredGate)
             {
-                Interlocked.Exchange(ref _busy, 0);
+                _lifecycleGate.Release();
             }
+        }
+    }
+
+    private async Task MonitorReadySafeAsync(
+        HttpClient http,
+        string mode,
+        int epoch,
+        CancellationToken ct)
+    {
+        try
+        {
+            await MonitorReadyAsync(http, mode, epoch, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // 这是 fire-and-forget 后台刷新，异常必须在这里收住，避免变成未观察任务异常。
+            _log.Warn("陶瓦房间状态刷新异常结束", ex);
         }
     }
 
@@ -504,6 +647,10 @@ public sealed class TerracottaService : IDisposable
             {
                 return;
             }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
 
             if (epoch != _epoch)
             {
@@ -513,6 +660,11 @@ public sealed class TerracottaService : IDisposable
             try
             {
                 var body = await GetAsync(http, "/state", ct).ConfigureAwait(false);
+                if (epoch != Volatile.Read(ref _epoch))
+                {
+                    return;
+                }
+
                 var parsed = ParseState(body);
                 if (parsed is null)
                 {
@@ -610,13 +762,37 @@ public sealed class TerracottaService : IDisposable
         return true;
     }
 
-    private async Task<HttpClient> EnsureSessionAsync(CancellationToken ct)
+    private async Task<HttpClient> EnsureSessionAsync(int epoch, CancellationToken ct)
     {
-        var existing = _localHttp;
-        if (existing is not null && (!_ownsProcess || IsProcessAlive(_process)))
+        HttpClient? existing;
+        bool owns;
+        Process? ownedProcess;
+        lock (_processLock)
+        {
+            existing = _localHttp;
+            owns = _ownsProcess;
+            ownedProcess = _process;
+        }
+
+        if (existing is not null && owns && ownedProcess is not null && !IsProcessAlive(ownedProcess))
+        {
+            // 自有进程在 Exited 回调执行前已经退出：先走统一的退出处理，
+            // 若复核发现端口上仍有外部实例，会按复用会话继续。
+            await HandleOwnedProcessExitAsync(ownedProcess).ConfigureAwait(false);
+            ThrowIfSessionFailed(epoch);
+            ct.ThrowIfCancellationRequested();
+            lock (_processLock)
+            {
+                existing = _localHttp;
+                owns = _ownsProcess;
+                ownedProcess = _process;
+            }
+        }
+
+        if (existing is not null && (!owns || IsProcessAlive(ownedProcess)))
         {
             // 自己拉起的实例看进程；复用的外部实例只能探测端口，进程可能随时被对方关掉。
-            if (_ownsProcess)
+            if (owns)
             {
                 return existing;
             }
@@ -635,21 +811,331 @@ public sealed class TerracottaService : IDisposable
             {
                 throw;
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
+                                           or IOException or ObjectDisposedException)
             {
             }
         }
 
-        existing?.Dispose();
-        _localHttp = null;
+        ThrowIfSessionFailed(epoch);
+        ct.ThrowIfCancellationRequested();
+        if (epoch != Volatile.Read(ref _epoch))
+        {
+            throw new OperationCanceledException("启动已取消");
+        }
 
-        var http = await StartProcessAsync(ct).ConfigureAwait(false);
-        _localHttp = http;
-        return http;
+        if (existing is not null)
+        {
+            lock (_processLock)
+            {
+                if (ReferenceEquals(_localHttp, existing))
+                {
+                    _localHttp = null;
+                }
+            }
+
+            existing.Dispose();
+        }
+
+        var session = await StartProcessAsync(epoch, ct).ConfigureAwait(false);
+
+        // 先尝试登记共享连接；若已确认的自有进程在登记前退出（Exited 回调已清掉所有权），
+        // 需要复核端口是否仍有外部实例在服务：可能是退出稍慢的 Secondary 引导进程，不能直接误报退出。
+        var needsPortRecheck = false;
+        lock (_processLock)
+        {
+            if (epoch == _epoch
+                && !ct.IsCancellationRequested
+                && (session.OwnedProcess is null
+                    || (_ownsProcess && ReferenceEquals(_process, session.OwnedProcess))))
+            {
+                _localHttp = session.Http;
+                if (session.OwnedProcess is not null)
+                {
+                    // 共享连接登记完成后才结束“启动中”阶段，期间进程退出不会误拆会话。
+                    _starting = false;
+                }
+
+                return session.Http;
+            }
+
+            needsPortRecheck = epoch == _epoch
+                                && session.OwnedProcess is not null
+                                && (!_ownsProcess || !ReferenceEquals(_process, session.OwnedProcess));
+        }
+
+        if (needsPortRecheck && await IsSessionServingAsync(session.Http).ConfigureAwait(false))
+        {
+            lock (_processLock)
+            {
+                if (epoch == _epoch && !ct.IsCancellationRequested)
+                {
+                    // 引导进程已退出但端口仍有人服务：按复用会话登记。
+                    _localHttp = session.Http;
+                    _ownsProcess = false;
+                    _starting = false;
+                    return session.Http;
+                }
+            }
+
+            session.Http.Dispose();
+            throw new OperationCanceledException("启动已取消");
+        }
+
+        Process? orphan = null;
+        HttpClient? failedHttp = null;
+        CancellationTokenSource? failedCts = null;
+        var processExited = false;
+        lock (_processLock)
+        {
+            if (epoch == _epoch
+                && session.OwnedProcess is not null
+                && (!_ownsProcess || !ReferenceEquals(_process, session.OwnedProcess)))
+            {
+                // 已确认的自有进程在登记共享连接前退出，且端口已不可访问：按进程退出错误收尾。
+                _starting = false;
+                _ownsProcess = false;
+                _failedEpoch = epoch;
+                _failedMessage = ProcessExitedMessage;
+                _epoch = epoch + 1;
+                failedHttp = session.Http;
+                failedCts = _pollCts;
+                _pollCts = null;
+                _localHttp = null;
+                processExited = true;
+            }
+            else if (epoch == _epoch
+                     && session.OwnedProcess is not null
+                     && _ownsProcess
+                     && ReferenceEquals(_process, session.OwnedProcess))
+            {
+                // 调用方取消导致连接不能登记：本次刚拉起且仍登记在自己名下的进程必须清理，
+                // 否则下一次启动覆盖 _process 后会变成无人跟踪的孤儿并占用单实例锁。
+                // 若是 StopAsync 已递增代次并接管进程，则 epoch 不匹配，跳过以免误杀。
+                _process = null;
+                _ownsProcess = false;
+                _starting = false;
+                orphan = session.OwnedProcess;
+            }
+        }
+
+        if (processExited)
+        {
+            failedCts?.Cancel();
+            failedCts?.Dispose();
+            failedHttp?.Dispose();
+            Publish(new TerracottaState
+            {
+                Phase = TerracottaPhase.Idle,
+                Error = ProcessExitedMessage,
+                BinaryReady = IsBinaryReady(),
+            });
+            throw new InvalidOperationException(ProcessExitedMessage);
+        }
+
+        if (orphan is not null)
+        {
+            await TerminateProcessAsync(orphan, "清理启动已取消的陶瓦进程").ConfigureAwait(false);
+        }
+
+        // 停止流程可能已接管或新连接不能登记：直接释放 HTTP 连接。
+        session.Http.Dispose();
+        throw new OperationCanceledException("启动已取消");
     }
 
-    private async Task<HttpClient> StartProcessAsync(CancellationToken ct)
+    private async Task HandleProcessExitAsync(Process process)
     {
+        try
+        {
+            await HandleOwnedProcessExitAsync(process).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Exited 是事件回调，异常必须在这里收住，不能变成未观察任务异常。
+            _log.Warn("处理陶瓦进程退出事件失败", ex);
+            try { process.Dispose(); } catch { }
+        }
+    }
+
+    private async Task HandleOwnedProcessExitAsync(Process process)
+    {
+        HttpClient? http = null;
+        CancellationTokenSource? cts = null;
+        int sessionEpoch = 0;
+        var candidate = false;
+
+        lock (_processLock)
+        {
+            // 旧进程的退出事件不能影响新会话。
+            if (!ReferenceEquals(_process, process))
+            {
+                return;
+            }
+
+            // 不能用 _busy 挡：Ready 后 _busy 已经归 0，会把这个退出事件整个吞掉。
+            _process = null;
+
+            // 启动阶段（复用的 Secondary 引导进程会正常退出）或复用的外部实例：
+            // 只释放句柄，不能把共享连接或启动流程一起清掉。
+            if (_starting || !_ownsProcess)
+            {
+                _starting = false;
+                _ownsProcess = false;
+            }
+            else
+            {
+                // 进程已退出，不再有可关闭的自有实例；但暂不拆除共享连接，
+                // 先复核端口上是否仍有外部实例在服务（可能是误判为自有的 Secondary 引导进程）。
+                _ownsProcess = false;
+                _starting = false;
+                sessionEpoch = _epoch;
+                http = _localHttp;
+                cts = _pollCts;
+                candidate = true;
+            }
+        }
+
+        try
+        {
+            if (!candidate)
+            {
+                return;
+            }
+
+            if (http is not null && await IsSessionServingAsync(http).ConfigureAwait(false))
+            {
+                // 引导进程退出但外部实例仍在正常服务：保持共享连接与会话令牌。
+                _log.Info("陶瓦进程已退出，但本地端口仍可访问，继续使用复用会话");
+                return;
+            }
+
+            // 文件哈希不在锁内计算，避免持锁做耗时 IO。
+            var binaryReady = IsBinaryReady();
+            HttpClient? httpToDispose = null;
+            CancellationTokenSource? ctsToCancel = null;
+            var failed = false;
+            lock (_processLock)
+            {
+                // 复核期间若已被 StopAsync 或新会话接管，不能覆盖当前状态或释放对方的连接。
+                if (sessionEpoch == _epoch
+                    && ReferenceEquals(_localHttp, http)
+                    && ReferenceEquals(_pollCts, cts))
+                {
+                    _localHttp = null;
+                    _pollCts = null;
+                    _ownsProcess = false;
+                    _starting = false;
+                    _failedEpoch = _epoch;
+                    _failedMessage = ProcessExitedMessage;
+                    _epoch = sessionEpoch + 1;
+                    httpToDispose = http;
+                    ctsToCancel = cts;
+                    failed = true;
+
+                    // 与代次修改在同一锁内发布状态，避免并发 Stop/新启动的较新状态被这条迟到的错误覆盖。
+                    Publish(new TerracottaState
+                    {
+                        Phase = TerracottaPhase.Idle,
+                        Error = ProcessExitedMessage,
+                        BinaryReady = binaryReady,
+                    });
+                }
+            }
+
+            if (!failed)
+            {
+                return;
+            }
+
+            // 先取消会话令牌唤醒轮询，再释放 HttpClient，避免并发请求撞上未捕获的 ObjectDisposedException。
+            ctsToCancel?.Cancel();
+            httpToDispose?.Dispose();
+            ctsToCancel?.Dispose();
+
+            _log.Warn("陶瓦进程已退出");
+        }
+        finally
+        {
+            try { process.Dispose(); } catch { }
+        }
+    }
+
+    private static async Task<bool> IsSessionServingAsync(HttpClient http)
+    {
+        if (http.BaseAddress is not { } baseAddress || baseAddress.Port <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            using var response = await ProbeHttp
+                .GetAsync($"http://127.0.0.1:{baseAddress.Port}/meta", cts.Token)
+                .ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
+                                       or IOException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private bool TryGetSessionFailure(int epoch, out string message)
+    {
+        lock (_processLock)
+        {
+            if (_failedEpoch == epoch && _failedMessage is not null)
+            {
+                message = _failedMessage;
+                return true;
+            }
+        }
+
+        message = string.Empty;
+        return false;
+    }
+
+    private void ThrowIfSessionFailed(int epoch)
+    {
+        if (TryGetSessionFailure(epoch, out var message))
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private async Task TerminateProcessAsync(Process process, string logMessage)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException
+                                       or System.ComponentModel.Win32Exception or AggregateException
+                                       or NotSupportedException)
+        {
+            _log.Warn(logMessage, ex);
+        }
+        finally
+        {
+            try { process.Dispose(); } catch { }
+        }
+    }
+
+    private async Task<StartedTerracottaSession> StartProcessAsync(int epoch, CancellationToken ct)
+    {
+        if (epoch != Volatile.Read(ref _epoch) || ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("启动已取消");
+        }
+
         Directory.CreateDirectory(_directory);
         var portFile = Path.Combine(_directory, "port.json");
         TryDelete(portFile);
@@ -666,46 +1152,36 @@ public sealed class TerracottaService : IDisposable
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.Exited += (_, _) =>
         {
-            // 旧进程的退出事件不能影响新会话。
-            if (!ReferenceEquals(_process, process))
-            {
-                return;
-            }
-
-            // 不能用 _busy 挡：Ready 后 _busy 已经归 0，会把这个退出事件整个吞掉。
-            _process = null;
-
-            // 锁被其他实例持有（例如 HMCL 已经开了陶瓦）时，这个进程只负责把已有端口
-            // 写进 port.json 然后退出，属于正常复用，不能把共享连接一起清掉。
-            if (!_ownsProcess)
-            {
-                try { process.Dispose(); } catch { }
-                return;
-            }
-
-            var http = _localHttp;
-            _localHttp = null;
-            http?.Dispose();
-
-            _pollCts?.Cancel();
-            _pollCts?.Dispose();
-            _pollCts = null;
-
-            _log.Warn("陶瓦进程已退出");
-            Publish(new TerracottaState
-            {
-                Phase = TerracottaPhase.Idle,
-                Error = "陶瓦进程已退出，请重试。",
-                BinaryReady = IsBinaryReady(),
-            });
-
-            try { process.Dispose(); } catch { }
+            _ = HandleProcessExitAsync(process);
         };
 
         if (!process.Start())
         {
             process.Dispose();
             throw new InvalidOperationException("无法启动陶瓦联机工具。");
+        }
+
+        var pid = process.Id;
+
+        // 进程一启动就登记所有权：启动阶段用户点停止也能结束它，不会变成孤儿进程。
+        bool registered;
+        lock (_processLock)
+        {
+            registered = epoch == Volatile.Read(ref _epoch) && !ct.IsCancellationRequested;
+            if (registered)
+            {
+                _process = process;
+                _ownsProcess = true;
+                _starting = true;
+            }
+        }
+
+        if (!registered)
+        {
+            // 进程启动期间停止流程已经完成了代次切换：这里自己结束刚拉起的进程并等待退出，
+            // 避免紧邻重试时旧进程仍持有单实例锁。
+            await TerminateProcessAsync(process, "清理未登记启动的陶瓦进程").ConfigureAwait(false);
+            throw new OperationCanceledException("启动已取消");
         }
 
         // 挂到 Job Object：启动器崩了内核会把陶瓦一起清掉。
@@ -718,46 +1194,124 @@ public sealed class TerracottaService : IDisposable
             _log.Warn("陶瓦进程未成功挂到 Job Object，崩溃时可能残留子进程", ex);
         }
 
-        _process = process;
-        _log.Info($"已启动陶瓦联机工具（PID {process.Id}）");
+        _log.Info($"已启动陶瓦联机工具（PID {pid}）");
 
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(120);
-        while (DateTimeOffset.UtcNow < deadline)
+        var sessionEstablished = false;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-
-            // 已有实例运行时，新进程只把它的端口写进 port.json 就退出；
-            // 必须先读端口文件，再判断进程存活，否则会把正常复用当成启动崩溃。
-            var port = await TryReadPortFileAsync(portFile, ct).ConfigureAwait(false);
-            if (port is { } value && await ProbeMetaAsync(value, ct).ConfigureAwait(false))
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(120);
+            while (DateTimeOffset.UtcNow < deadline)
             {
-                _ownsProcess = IsProcessAlive(process);
-                if (!_ownsProcess && ReferenceEquals(_process, process))
+                ct.ThrowIfCancellationRequested();
+                if (epoch != Volatile.Read(ref _epoch))
                 {
-                    _process = null;
-
-                    // 复用的这个进程已经退出，句柄只能在这里释放：之后再没人持有它。
-                    try { process.Dispose(); } catch { }
+                    throw new OperationCanceledException("启动已取消");
                 }
 
-                _log.Info($"陶瓦 HTTP 端口：{value}（{(_ownsProcess ? "新实例" : "复用已有实例")}）");
-                return new HttpClient(CreateLocalHandler())
+                // 已有实例运行时，新进程只把它的端口写进 port.json 就退出；
+                // 必须先读端口文件，再判断进程存活，否则会把正常复用当成启动崩溃。
+                var port = await TryReadPortFileAsync(portFile, ct).ConfigureAwait(false);
+                if (port is { } value && await ProbeMetaAsync(value, ct).ConfigureAwait(false))
                 {
-                    BaseAddress = new Uri($"http://127.0.0.1:{value}/"),
-                    Timeout = TimeSpan.FromSeconds(8),
-                };
+                    // 探测成功瞬间进程可能仍是只写端口就退出的 Secondary 引导进程：
+                    // 短暂确认它是否继续存活，退出则按复用处理，不能认作自有实例。
+                    var confirmDeadline = DateTimeOffset.UtcNow + ReuseConfirmWindow;
+                    var exitedDuringConfirm = false;
+                    while (!exitedDuringConfirm && DateTimeOffset.UtcNow < confirmDeadline)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (epoch != Volatile.Read(ref _epoch))
+                        {
+                            throw new OperationCanceledException("启动已取消");
+                        }
+
+                        exitedDuringConfirm = !IsProcessAlive(process);
+                        if (!exitedDuringConfirm)
+                        {
+                            await Task.Delay(50, ct).ConfigureAwait(false);
+                        }
+                    }
+
+                    // 只判定一次进程是否已退出；无论何时判定退出，都先复核端口是否仍有人服务：
+                    // 有外部实例才算复用，否则就是进程崩溃。锁内不再用新的存活判断改判，避免绕过端口复核。
+                    var processExited = exitedDuringConfirm || !IsProcessAlive(process);
+                    if (processExited && !await ProbeMetaAsync(value, ct).ConfigureAwait(false))
+                    {
+                        throw new InvalidOperationException(ProcessExitedMessage);
+                    }
+
+                    bool ownsSession;
+                    lock (_processLock)
+                    {
+                        if (epoch != _epoch)
+                        {
+                            throw new OperationCanceledException("启动已取消");
+                        }
+
+                        ownsSession = !processExited;
+                        _ownsProcess = ownsSession;
+                        if (!ownsSession)
+                        {
+                            // 复用的引导进程已退出；自有实例则保持 _starting，
+                            // 直到 EnsureSessionAsync 登记共享连接后再结束启动阶段。
+                            _starting = false;
+                            if (ReferenceEquals(_process, process))
+                            {
+                                _process = null;
+                            }
+                        }
+                    }
+
+                    if (!ownsSession)
+                    {
+                        // 复用的这个进程已经退出，句柄只能在这里释放：之后再没人持有它。
+                        try { process.Dispose(); } catch { }
+                    }
+
+                    sessionEstablished = true;
+                    _log.Info($"陶瓦 HTTP 端口：{value}（{(ownsSession ? "新实例" : "复用已有实例")}）");
+                    var http = new HttpClient(CreateLocalHandler())
+                    {
+                        BaseAddress = new Uri($"http://127.0.0.1:{value}/"),
+                        Timeout = TimeSpan.FromSeconds(8),
+                    };
+                    return new StartedTerracottaSession(http, ownsSession ? process : null);
+                }
+
+                if (!IsProcessAlive(process))
+                {
+                    throw new InvalidOperationException(
+                        "陶瓦联机工具启动后立即退出。可能已有另一个陶瓦实例在运行（如 HMCL 或残留进程），请先关闭后重试。");
+                }
+
+                await Task.Delay(500, ct).ConfigureAwait(false);
             }
 
-            if (!IsProcessAlive(process))
-            {
-                throw new InvalidOperationException(
-                    "陶瓦联机工具启动后立即退出。可能已有另一个陶瓦实例在运行（如 HMCL 或残留进程），请先关闭后重试。");
-            }
-
-            await Task.Delay(500, ct).ConfigureAwait(false);
+            throw new InvalidOperationException("陶瓦联机工具启动超时（120 秒），请重试。");
         }
+        finally
+        {
+            if (!sessionEstablished)
+            {
+                var cleanup = false;
+                lock (_processLock)
+                {
+                    if (ReferenceEquals(_process, process))
+                    {
+                        _process = null;
+                        _ownsProcess = false;
+                        _starting = false;
+                        cleanup = true;
+                    }
+                }
 
-        throw new InvalidOperationException("陶瓦联机工具启动超时（120 秒），请重试。");
+                // 启动失败/超时且进程仍在登记状态：结束并等待退出后释放，避免留下孤儿或仍持锁的旧进程。
+                if (cleanup)
+                {
+                    await TerminateProcessAsync(process, "清理未完成启动的陶瓦进程").ConfigureAwait(false);
+                }
+            }
+        }
     }
 
     // HMCL 的“抗干扰备用线路”：从官方节点列表拉取备用公共节点，
@@ -874,6 +1428,7 @@ public sealed class TerracottaService : IDisposable
         HttpClient http,
         string mode,
         int timeoutSeconds,
+        int epoch,
         CancellationToken ct)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
@@ -882,11 +1437,29 @@ public sealed class TerracottaService : IDisposable
         while (DateTimeOffset.UtcNow < deadline)
         {
             ct.ThrowIfCancellationRequested();
-
-            // 复用的外部实例没有属于我们的进程，只看 HTTP 是否还能响应。
-            if (_ownsProcess && !IsProcessAlive(_process))
+            ThrowIfSessionFailed(epoch);
+            if (epoch != Volatile.Read(ref _epoch))
             {
-                throw new InvalidOperationException("陶瓦进程已退出，请重试。");
+                throw new OperationCanceledException("启动已取消");
+            }
+
+            // 复用的外部实例没有属于我们的进程，只看 HTTP 是否还能响应；
+            // 自有进程即使退出回调已清空字段，也会先通过 _failedEpoch 标记被识别。
+            Process? ownedProcess;
+            lock (_processLock)
+            {
+                ownedProcess = _ownsProcess && !_starting ? _process : null;
+            }
+
+            if (ownedProcess is not null && !IsProcessAlive(ownedProcess))
+            {
+                await HandleOwnedProcessExitAsync(ownedProcess).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                ThrowIfSessionFailed(epoch);
+                if (epoch != Volatile.Read(ref _epoch))
+                {
+                    throw new OperationCanceledException("启动已取消");
+                }
             }
 
             string body;
@@ -894,9 +1467,15 @@ public sealed class TerracottaService : IDisposable
             {
                 body = await GetAsync(http, "/state", ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested
-                                       && ex is HttpRequestException or IOException or TaskCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException
+                                           or TaskCanceledException or ObjectDisposedException)
             {
+                if (ct.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException("陶瓦请求已取消", ex, ct);
+                }
+
+                ThrowIfSessionFailed(epoch);
                 // 本地 HTTP 超过 8 秒会抛 TaskCanceledException，按单次失败重试，不能整体中断
                 await Task.Delay(500, ct).ConfigureAwait(false);
                 continue;
@@ -955,7 +1534,8 @@ public sealed class TerracottaService : IDisposable
                         await GetAsync(http, "/state/ide", ct).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested
-                                               && ex is HttpRequestException or IOException or TaskCanceledException)
+                                               && ex is HttpRequestException or IOException
+                                                   or TaskCanceledException or ObjectDisposedException)
                     {
                     }
 
@@ -1206,8 +1786,12 @@ public sealed class TerracottaService : IDisposable
 
     private void Publish(TerracottaState state)
     {
-        _state = state;
-        StateChanged?.Invoke(this, state);
+        // 与代次/会话字段共用同一把锁，保证并发 Stop、启动与进程退出事件的状态发布顺序一致。
+        lock (_processLock)
+        {
+            _state = state;
+            StateChanged?.Invoke(this, state);
+        }
     }
 
     private static string Sha256OfFile(string path)
@@ -1252,14 +1836,31 @@ public sealed class TerracottaService : IDisposable
 
     public void Dispose()
     {
-        ++_epoch;
-        _pollCts?.Cancel();
-        _pollCts?.Dispose();
-        _pollCts = null;
+        Process? process;
+        bool owns;
+        HttpClient? http;
+        CancellationTokenSource? sessionCts;
 
-        var owns = _ownsProcess;
-        var http = _localHttp;
-        _localHttp = null;
+        lock (_processLock)
+        {
+            ++_epoch;
+            _stopGeneration++;
+            _starting = false;
+            _failedEpoch = -1;
+            _failedMessage = null;
+            owns = _ownsProcess;
+            http = _localHttp;
+            process = _process;
+            _localHttp = null;
+            _process = null;
+            _ownsProcess = false;
+            sessionCts = _pollCts;
+            _pollCts = null;
+        }
+
+        sessionCts?.Cancel();
+        sessionCts?.Dispose();
+
         if (http is not null)
         {
             try
@@ -1282,10 +1883,7 @@ public sealed class TerracottaService : IDisposable
             }
         }
 
-        var process = _process;
-        _process = null;
-        _busy = 0;
-        _ownsProcess = false;
+        Interlocked.Exchange(ref _busy, 0);
 
         if (process is not null)
         {
@@ -1310,12 +1908,13 @@ public sealed class TerracottaService : IDisposable
                     {
                     }
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception
+                                               or AggregateException or NotSupportedException)
                 {
                 }
                 finally
                 {
-                    process.Dispose();
+                    try { process.Dispose(); } catch { }
                 }
             }
         }
@@ -1323,6 +1922,8 @@ public sealed class TerracottaService : IDisposable
         // 句柄一关，内核会把 Job 里剩下的子进程都杀掉，启动器被强杀时也靠这个。
         _job.Dispose();
     }
+
+    private sealed record StartedTerracottaSession(HttpClient Http, Process? OwnedProcess);
 
     private sealed record TerracottaAsset(
         string PackageName,

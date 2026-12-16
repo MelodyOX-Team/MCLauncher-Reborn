@@ -28,8 +28,12 @@ public static class PathUtil
     {
         var p = Normalize(parent);
         var c = Normalize(child);
+        // 盘符根目录规范化后自带分隔符（如 C:\），不能再追加一个，否则子路径永远匹配不上。
+        var prefix = p.EndsWith(Path.DirectorySeparatorChar) || p.EndsWith(Path.AltDirectorySeparatorChar)
+            ? p
+            : p + Path.DirectorySeparatorChar;
         return c.Equals(p, StringComparison.OrdinalIgnoreCase)
-               || c.StartsWith(p + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+               || c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
     public static string GetRelative(string basePath, string fullPath) =>

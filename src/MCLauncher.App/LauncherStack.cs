@@ -8,6 +8,7 @@ using MCLauncher.Core.Models;
 using MCLauncher.Core.Network;
 using MCLauncher.Core.Services;
 using MCLauncher.Core.Services.Auth;
+using MCLauncher.Core.Utils;
 
 namespace MCLauncher.App;
 
@@ -346,7 +347,7 @@ public sealed class LauncherStack : IDisposable
                 merged = leaf;
             }
 
-            var baseVersionId = ResolveBaseVersionId(merged, leaf.Id ?? id);
+            var baseVersionId = ResolveBaseVersionId(merged, leaf.Id ?? id, leaf.InheritsFrom);
             var (loaderName, loaderVersion, loaderText) = DetectLoaderDetails(merged, leaf.Id ?? id);
 
             result.Add(new InstalledVersionInfo
@@ -375,7 +376,7 @@ public sealed class LauncherStack : IDisposable
         return result;
     }
 
-    private string? ResolveBaseVersionId(GameVersionJson merged, string leafId)
+    private string? ResolveBaseVersionId(GameVersionJson merged, string leafId, string? parentId)
     {
         var args = FlattenGameArgs(merged);
         var fmlMc = TryGetFlagArg(args, "--fml.mcVersion");
@@ -414,34 +415,34 @@ public sealed class LauncherStack : IDisposable
             var parts = (library.Name ?? string.Empty).Split(':');
             if (parts.Length < 3) continue;
             var (group, artifact, version) = (parts[0], parts[1], parts[2]);
+            if (string.IsNullOrWhiteSpace(version)) continue;
+            version = version.Trim();
 
-            if (group == "net.fabricmc" && artifact == "intermediary" && !string.IsNullOrWhiteSpace(version))
+            if (group == "net.fabricmc" && artifact == "intermediary")
             {
-                return version.Trim();
+                return version;
             }
 
-            if (group == "org.quiltmc" && artifact == "hashed" && !string.IsNullOrWhiteSpace(version))
+            if (group == "org.quiltmc" && artifact == "hashed")
             {
-                return version.Trim();
+                return version;
             }
 
-            if (group == "net.neoforged" && artifact == "neoforge" && !string.IsNullOrWhiteSpace(version))
+            if (group == "net.neoforged" && artifact == "neoforge")
             {
-                var dash = version.IndexOf('-', StringComparison.Ordinal);
-                if (dash >= 0) return version[(dash + 1)..].Trim();
-                return version.Trim();
-            }
-
-            if (group == "net.minecraftforge" && artifact == "forge" && !string.IsNullOrWhiteSpace(version))
-            {
-                var dash = version.IndexOf('-', StringComparison.Ordinal);
-                if (dash >= 0 && dash < version.Length - 1)
+                var neoBase = TryResolveNeoForgeBaseVersion(version);
+                if (!string.IsNullOrWhiteSpace(neoBase))
                 {
-                    var suffix = version[(dash + 1)..].Trim();
-                    if (!string.IsNullOrWhiteSpace(suffix))
-                    {
-                        return suffix;
-                    }
+                    return neoBase;
+                }
+            }
+
+            if (group == "net.minecraftforge" && (artifact == "forge" || artifact == "fmlloader"))
+            {
+                var forgeBase = TryResolveForgeBaseVersion(version);
+                if (!string.IsNullOrWhiteSpace(forgeBase))
+                {
+                    return forgeBase;
                 }
             }
         }
@@ -455,8 +456,76 @@ public sealed class LauncherStack : IDisposable
             }
         }
 
+        // 库坐标看不出原版版本时（例如 1.20.1 的 NeoForge 47.x），用继承的父版本兜底。
+        if (!string.IsNullOrWhiteSpace(parentId))
+        {
+            return parentId.Trim();
+        }
+
         return null;
     }
+
+    // Forge 坐标的版本形如 1.20.4-49.0.30 / 26.3-66.1.9，连字符前是 Minecraft 版本，后面才是加载器版本。
+    private static string? TryResolveForgeBaseVersion(string version)
+    {
+        var dash = version.IndexOf('-', StringComparison.Ordinal);
+        if (dash <= 0)
+        {
+            return null;
+        }
+
+        var mcVersion = version[..dash].Trim();
+        return IsLikelyMinecraftVersion(mcVersion) ? mcVersion : null;
+    }
+
+    // NeoForge 坐标版本通常不带连字符：1.20 时代 20.4.237 → 1.20.4（21.0.167 → 1.21）；
+    // 年份版本（26.x）起前缀直接是 Minecraft 版本，如 26.3.0.119 → 26.3；
+    // 旧版 1.20.1 的 47.1.x 光看版本号无法还原，返回 null 交给 jar / 父版本兜底。
+    private static string? TryResolveNeoForgeBaseVersion(string version)
+    {
+        var dash = version.IndexOf('-', StringComparison.Ordinal);
+        if (dash > 0)
+        {
+            var prefix = version[..dash].Trim();
+            // 少数坐标直接写成 <MC 版本>-<加载器版本>，连字符前就是原版版本。
+            if (prefix.StartsWith("1.", StringComparison.Ordinal) && IsLikelyMinecraftVersion(prefix))
+            {
+                return prefix;
+            }
+        }
+
+        var core = dash > 0 ? version[..dash].Trim() : version;
+        var parts = core.Split('.');
+        if (parts.Length < 2
+            || !int.TryParse(parts[0], out var major)
+            || !int.TryParse(parts[1], out var minor))
+        {
+            return null;
+        }
+
+        // 1.20.1 的 NeoForge 沿用 Forge 的 47.x 版本号，不能按年份版本规则推断。
+        if (major == 47)
+        {
+            return null;
+        }
+
+        if (major is >= 20 and <= 21)
+        {
+            return minor > 0 ? $"1.{major}.{minor}" : $"1.{major}";
+        }
+
+        if (major >= 22)
+        {
+            return $"{major}.{minor}";
+        }
+
+        return null;
+    }
+
+    private static bool IsLikelyMinecraftVersion(string value) =>
+        McVersionUtil.IsPlainRelease(value)
+        || McVersionUtil.IsSnapshot(value)
+        || McVersionUtil.IsOldAlphaBeta(value);
 
     private static bool HasLoaderMarker(IReadOnlyList<string> args, List<Library>? libraries)
     {

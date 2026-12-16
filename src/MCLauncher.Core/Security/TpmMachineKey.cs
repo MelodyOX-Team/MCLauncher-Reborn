@@ -84,8 +84,7 @@ internal sealed class TpmMachineKey : IDisposable
 
             if (NCryptFinalizeKey(key, 0) != 0)
             {
-                NCryptDeleteKey(key, 0);
-                NCryptFreeObject(key);
+                DeleteKeyHandle(key);
                 NCryptFreeObject(provider);
                 return null;
             }
@@ -119,14 +118,7 @@ internal sealed class TpmMachineKey : IDisposable
                     return false;
                 }
 
-                try
-                {
-                    return NCryptDeleteKey(key, 0) == 0;
-                }
-                finally
-                {
-                    NCryptFreeObject(key);
-                }
+                return DeleteKeyHandle(key);
             }
             finally
             {
@@ -137,6 +129,19 @@ internal sealed class TpmMachineKey : IDisposable
         {
             return false;
         }
+    }
+
+    // NCryptDeleteKey 成功时句柄已由系统释放，不能再调用 NCryptFreeObject，否则是重复释放；
+    // 只有删除失败（返回非 0）时句柄仍有效，才需要调用方释放。
+    private static bool DeleteKeyHandle(IntPtr key)
+    {
+        var status = NCryptDeleteKey(key, 0);
+        if (status != 0)
+        {
+            NCryptFreeObject(key);
+        }
+
+        return status == 0;
     }
 
     public byte[] Wrap(byte[] data)

@@ -154,6 +154,11 @@ public sealed class GameLaunchService
                 authlibPrefetched = Convert.ToBase64String(
                     System.Text.Encoding.UTF8.GetBytes(metadata.RawJson));
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // 用户主动取消必须中断启动；只有网络或解析失败才降级给游戏内自行获取
+                throw;
+            }
             catch (Exception ex)
             {
                 // 预取只为加速，失败就让 authlib-injector 自己拉

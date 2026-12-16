@@ -77,6 +77,7 @@ public sealed class HomeViewModel : ViewModelBase
     private string _accountName = "未选择账号";
     private string _accountTypeText = string.Empty;
     private ImageSource? _accountAvatar;
+    private readonly object _avatarLock = new();
     private CancellationTokenSource? _avatarCts;
     private string? _avatarUuid;
     private (string Host, int Port)? _pendingServer;
@@ -547,8 +548,7 @@ public sealed class HomeViewModel : ViewModelBase
         }
 
         _avatarUuid = account?.Uuid;
-        _avatarCts?.Cancel();
-        _avatarCts = null;
+        CancelAvatarLoad();
 
         if (account is null)
         {
@@ -569,7 +569,10 @@ public sealed class HomeViewModel : ViewModelBase
         }
 
         var cts = new CancellationTokenSource();
-        _avatarCts = cts;
+        lock (_avatarLock)
+        {
+            _avatarCts = cts;
+        }
 
         if (account.IsMicrosoft || account.IsExternal)
         {
@@ -578,6 +581,30 @@ public sealed class HomeViewModel : ViewModelBase
         else
         {
             _ = LoadOfflineAccountAvatarAsync(account, cts);
+        }
+    }
+
+    // 取消旧头像加载：先与后台收尾互斥地摘下引用，再取消；后台任务可能刚好释放了 CTS。
+    private void CancelAvatarLoad()
+    {
+        CancellationTokenSource? previous;
+        lock (_avatarLock)
+        {
+            previous = _avatarCts;
+            _avatarCts = null;
+        }
+
+        if (previous is null)
+        {
+            return;
+        }
+
+        try
+        {
+            previous.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -611,11 +638,15 @@ public sealed class HomeViewModel : ViewModelBase
         }
         finally
         {
-            cts.Dispose();
-            if (ReferenceEquals(_avatarCts, cts))
+            lock (_avatarLock)
             {
-                _avatarCts = null;
+                if (ReferenceEquals(_avatarCts, cts))
+                {
+                    _avatarCts = null;
+                }
             }
+
+            cts.Dispose();
         }
     }
 
@@ -649,11 +680,15 @@ public sealed class HomeViewModel : ViewModelBase
         }
         finally
         {
-            cts.Dispose();
-            if (ReferenceEquals(_avatarCts, cts))
+            lock (_avatarLock)
             {
-                _avatarCts = null;
+                if (ReferenceEquals(_avatarCts, cts))
+                {
+                    _avatarCts = null;
+                }
             }
+
+            cts.Dispose();
         }
     }
 
@@ -664,9 +699,19 @@ public sealed class HomeViewModel : ViewModelBase
         var settings = _stack.Config.Settings;
         var instance = _stack.Instances.Load(_stack.GameRoot, version.Id);
 
-        var width = instance.Width ?? settings.DefaultWidth;
-        var height = instance.Height ?? settings.DefaultHeight;
         var mode = instance.WindowMode ?? settings.WindowMode;
+
+        // 实例尺寸只在实例明确选择窗口化且宽高有效时生效；
+        // 跟随全局 / 全屏 / 最大化一律使用全局默认尺寸，避免旧配置残留覆盖全局分辨率。
+        var width = settings.DefaultWidth;
+        var height = settings.DefaultHeight;
+        if (instance.WindowMode == GameWindowMode.Windowed
+            && instance.Width > 0
+            && instance.Height > 0)
+        {
+            width = instance.Width.Value;
+            height = instance.Height.Value;
+        }
 
         // 最大化其实是按主屏分辨率窗口化启动。
         if (mode == GameWindowMode.Maximized)

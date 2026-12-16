@@ -240,7 +240,10 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             GameWindowMode.Maximized => "最大化",
             _ => FollowGlobal,
         };
-        WindowSize = config.Width > 0 && config.Height > 0
+        // 只有窗口化模式会保留实例尺寸；其它模式读到的旧宽高视为无效，不显示禁用输入框里的残留值。
+        WindowSize = config.WindowMode == GameWindowMode.Windowed
+                     && config.Width > 0
+                     && config.Height > 0
             ? $"{config.Width}x{config.Height}"
             : string.Empty;
         VersionType = config.VersionType ?? string.Empty;
@@ -264,7 +267,11 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
             return;
         }
 
-        if (!TryParseOptionalWindowSize(WindowSize, out var width, out var height))
+        // 窗口尺寸只在窗口化模式下生效；其它模式输入框被禁用，不再校验也不保存旧宽高。
+        var isWindowed = SelectedWindowMode == "窗口化";
+        int? width = null;
+        int? height = null;
+        if (isWindowed && !TryParseOptionalWindowSize(WindowSize, out width, out height))
         {
             return;
         }
@@ -316,8 +323,9 @@ public sealed class InstanceSettingsViewModel : ViewModelBase
                 "最大化" => GameWindowMode.Maximized,
                 _ => null,
             };
-            config.Width = width;
-            config.Height = height;
+            // 跟随全局 / 全屏 / 最大化的实例不保留窗口尺寸，避免启动时继续覆盖全局默认宽高。
+            config.Width = isWindowed ? width : (int?)null;
+            config.Height = isWindowed ? height : (int?)null;
             config.VersionType = NormalizeOptional(VersionType);
             config.ForceVersionTypeDisplay = ForceVersionTypeDisplay ? true : null;
             config.IconPath = NormalizeOptional(IconPath);

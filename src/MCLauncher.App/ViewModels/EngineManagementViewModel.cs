@@ -54,6 +54,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
     private ModLoaderKind? _pendingKind;
     private LoaderVersionOption? _selectedLoaderVersion;
+    private string _dialogInstanceId = string.Empty;
 
     // 关闭对话框时取消仍在进行的版本列表请求，避免安装按钮一直灰到网络超时。
     private CancellationTokenSource? _loaderVersionsCts;
@@ -96,6 +97,10 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
     public void Show(string versionId)
     {
+        var instanceChanged = !string.Equals(_instanceId, versionId, StringComparison.OrdinalIgnoreCase);
+        var dialogOwnedByOther = _dialogInstanceId.Length > 0
+                                 && !string.Equals(_dialogInstanceId, versionId, StringComparison.OrdinalIgnoreCase);
+
         _instanceId = versionId;
         _instance = _stack.GetInstalledVersions()
             .FirstOrDefault(version => string.Equals(version.Id, versionId, StringComparison.OrdinalIgnoreCase));
@@ -103,7 +108,16 @@ public sealed class EngineManagementViewModel : ViewModelBase
         InstanceDisplay = _instance?.Display ?? versionId;
         _baseVersion = _instance?.BaseVersionId ?? versionId;
 
-        CloseDialog();
+        if (instanceChanged || dialogOwnedByOther)
+        {
+            // 切换实例时旧对话框必须立即失效并清理界面状态；正在进行的安装继续写入启动时快照的原实例。
+            ResetDialogState();
+        }
+        else
+        {
+            CloseDialog();
+        }
+
         BuildComponents();
 
         StatusText = _instance?.HasLoader == true
@@ -262,14 +276,18 @@ public sealed class EngineManagementViewModel : ViewModelBase
     public bool CanConfirmInstall =>
         IsDialogOpen && !IsInstalling && !IsLoadingVersions && SelectedLoaderVersion is not null;
 
+    private bool IsCurrentInstance(string instanceId) =>
+        string.Equals(_instanceId, instanceId, StringComparison.OrdinalIgnoreCase);
+
     private async Task OpenInstallAsync(EngineComponent? component)
     {
-        if (component?.Kind is null || !component.ShowInstall)
+        if (IsInstalling || component?.Kind is null || !component.ShowInstall)
         {
             return;
         }
 
         _pendingKind = component.Kind;
+        _dialogInstanceId = _instanceId;
         DialogTitle = $"安装 {component.Name}";
         DialogSubtitle = $"Minecraft {_baseVersion} · 安装到当前实例";
         LoaderVersions.Clear();
@@ -346,10 +364,13 @@ public sealed class EngineManagementViewModel : ViewModelBase
             return;
         }
 
+        // 安装可能持续数分钟，期间用户可能切到别的实例；所有实例参数在开始时快照，await 后不再读可变字段。
         var kind = _pendingKind.Value;
         var loaderVersion = SelectedLoaderVersion.Version;
         var loaderName = ModLoaderService.DisplayName(kind);
         var instanceId = _instanceId;
+        var baseVersionId = _baseVersion;
+        var gameRoot = _stack.GameRoot;
 
         IsInstalling = true;
         InstallProgress = 0;
@@ -357,7 +378,7 @@ public sealed class EngineManagementViewModel : ViewModelBase
         InstallStatus = $"正在安装 {loaderName} {loaderVersion}…";
 
         // 原地安装会覆盖版本 JSON，失败时用它恢复原版实例
-        var versionJsonPath = VersionRepository.VersionJsonPath(_stack.GameRoot, instanceId);
+        var versionJsonPath = VersionRepository.VersionJsonPath(gameRoot, instanceId);
         string? backupJson = null;
         var installed = false;
 
@@ -370,6 +391,12 @@ public sealed class EngineManagementViewModel : ViewModelBase
 
             var progress = new Progress<InstallProgress>(value =>
             {
+                // 安装期间切到别的实例后，后台安装继续写入原实例，但不再刷新新实例的界面状态。
+                if (!IsCurrentInstance(instanceId))
+                {
+                    return;
+                }
+
                 InstallStatus = string.IsNullOrWhiteSpace(value.Stage)
                     ? InstallStatus
                     : value.Stage;
@@ -379,22 +406,22 @@ public sealed class EngineManagementViewModel : ViewModelBase
             });
 
             // 原版 JSON 按需拉取，只在内存里和加载器合并，然后写回当前实例。
-            var baseVersion = await _stack.GetBaseVersionJsonAsync(_baseVersion);
+            var baseVersion = await _stack.GetBaseVersionJsonAsync(baseVersionId);
 
             var loaderProfile = kind is ModLoaderKind.Fabric or ModLoaderKind.Quilt
-                ? await _stack.ModLoaders.GetFabricLikeProfileAsync(kind, _baseVersion, loaderVersion)
+                ? await _stack.ModLoaders.GetFabricLikeProfileAsync(kind, baseVersionId, loaderVersion)
                 : await _stack.ModLoaders.GetForgeLikeVersionAsync(
                     kind,
-                    _stack.GameRoot,
-                    _baseVersion,
+                    gameRoot,
+                    baseVersionId,
                     loaderVersion,
                     baseVersion,
-                    VersionRepository.VersionJarPath(_stack.GameRoot, instanceId),
+                    VersionRepository.VersionJarPath(gameRoot, instanceId),
                     _stack.BuildInstallOptions(),
                     progress);
 
             var report = await _stack.Installer.InstallInstanceAsync(
-                _stack.GameRoot, instanceId, baseVersion, loaderProfile,
+                gameRoot, instanceId, baseVersion, loaderProfile,
                 _stack.BuildInstallOptions(), progress);
 
             if (!report.Success)
@@ -403,8 +430,12 @@ public sealed class EngineManagementViewModel : ViewModelBase
             }
 
             installed = true;
-            InstallProgress = 1;
-            IsDialogOpen = false;
+            if (IsCurrentInstance(instanceId))
+            {
+                InstallProgress = 1;
+                IsDialogOpen = false;
+            }
+
             _stack.RaiseChanged();
             _stack.Log.Info($"引擎管理安装 {loaderName} {loaderVersion} → 实例 {instanceId}");
         }
@@ -424,13 +455,24 @@ public sealed class EngineManagementViewModel : ViewModelBase
             }
 
             _stack.Log.Error($"引擎管理安装 {loaderName} 失败", ex);
-            InstallStatus = "安装失败：" + ex.Message;
+            if (IsCurrentInstance(instanceId))
+            {
+                InstallStatus = "安装失败：" + ex.Message;
+            }
         }
         finally
         {
             InstallSpeedText = string.Empty;
             _installRows.Clear();
             IsInstalling = false;
+        }
+
+        if (!IsCurrentInstance(instanceId))
+        {
+            // 安装期间已切到别的实例：无论成功失败都强制清理旧对话框状态，
+            // 不调用 Show(instanceId) 强切回旧实例，也不把旧实例状态写进新实例界面。
+            ResetDialogState();
+            return;
         }
 
         if (!installed)
@@ -450,6 +492,12 @@ public sealed class EngineManagementViewModel : ViewModelBase
             return;
         }
 
+        ResetDialogState();
+    }
+
+    // 清理对话框界面与待安装状态；不触碰 IsInstalling，也不中断已经启动的后台安装。
+    private void ResetDialogState()
+    {
         // 让尚未返回的版本列表请求立即作废，安装按钮马上恢复可用。
         _loaderVersionsSession++;
         var cts = _loaderVersionsCts;
@@ -463,6 +511,10 @@ public sealed class EngineManagementViewModel : ViewModelBase
         LoaderVersions.Clear();
         SelectedLoaderVersion = null;
         _pendingKind = null;
+        _dialogInstanceId = string.Empty;
+        DialogTitle = string.Empty;
+        DialogSubtitle = string.Empty;
+        InstallStatus = string.Empty;
     }
 
     private async Task UninstallAsync(EngineComponent? component)

@@ -156,7 +156,7 @@ public sealed class GameInstallerLegacyAssetsTests
     }
 
     [Fact]
-    public void 清理受管目录会删除旧清单与空目录()
+    public void 清理受管目录会删除旧清单并移除空的受管目录()
     {
         using var temp = new TempDirectory();
         var directory = Path.Combine(temp.Path, ".mclauncher");
@@ -166,7 +166,5 @@ public sealed class GameInstallerLegacyAssetsTests
         GameInstaller.CleanupManagedDirectory(temp.Path);
 
         Assert.False(Directory.Exists(directory));
-        Assert.False(Directory.Exists(Path.Combine(temp.Path, "mods")));
-        Assert.False(Directory.Exists(Path.Combine(temp.Path, "schematics")));
     }
 }

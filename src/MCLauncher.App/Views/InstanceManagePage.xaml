@@ -435,7 +435,7 @@
 
                                         <CheckBox Grid.Column="0" VerticalAlignment="Center"
                                                   ToolTip="启用 / 禁用"
-                                                  IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                  IsChecked="{Binding IsEnabled, Mode=TwoWay}"
                                                   Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}"
                                                   Command="{Binding Owner.ToggleEnabledCommand}"
                                                   CommandParameter="{Binding}"/>

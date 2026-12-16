@@ -58,6 +58,8 @@ public sealed class SetupViewModel : ViewModelBase
     private string _customServerError = string.Empty;
     private bool _isCustomServerBusy;
     private int _accountCountAtDialogOpen;
+    private Account? _selectedAccountAtDialogOpen;
+    private bool _accountsDialogWasOpen;
     private bool _closeAfterAccountAdded;
 
     public SetupViewModel(LauncherStack stack, bool needsSetup, AccountsViewModel? accounts = null)
@@ -288,6 +290,7 @@ public sealed class SetupViewModel : ViewModelBase
             if (!IsCustomServer && value is not null && _accounts is not null)
             {
                 _accounts.OpenExternalDialogCommand.Execute(value);
+                _accountsDialogWasOpen = _accounts.IsDialogOpen;
             }
         }
     }
@@ -419,6 +422,7 @@ public sealed class SetupViewModel : ViewModelBase
 
         RefreshExternalServerChoices(accounts);
         _accountCountAtDialogOpen = _stack.Accounts.Accounts.Count;
+        _selectedAccountAtDialogOpen = _stack.Accounts.Selected;
         ErrorText = string.Empty;
         IsAddAccountOpen = true;
 
@@ -486,6 +490,9 @@ public sealed class SetupViewModel : ViewModelBase
 
                 break;
         }
+
+        // 自定义认证服务器不打开 AccountsViewModel 的内置对话框，需要记录当前是否真的有对话框可关闭。
+        _accountsDialogWasOpen = _accounts?.IsDialogOpen == true;
     }
 
     private void CancelAddAccount()
@@ -504,10 +511,18 @@ public sealed class SetupViewModel : ViewModelBase
     {
         RefreshAccount();
 
-        if (IsAddAccountOpen && _stack.Accounts.Accounts.Count > _accountCountAtDialogOpen)
+        if (IsAddAccountOpen)
         {
-            _accounts?.CloseDialogCommand.Execute(null);
-            IsAddAccountOpen = false;
+            // 登录/选择已存在账号时账号总数不变，但 AccountsViewModel 会关闭自己的对话框并触发 Changed；
+            // 因此把「新增账号」「选中账号变化」或「对话框已关闭」都视为操作完成，避免弹窗一直停着。
+            var accountAdded = _stack.Accounts.Accounts.Count > _accountCountAtDialogOpen;
+            var selectedChanged = !ReferenceEquals(_stack.Accounts.Selected, _selectedAccountAtDialogOpen);
+            var dialogClosed = _accountsDialogWasOpen && _accounts is { IsDialogOpen: false };
+            if (accountAdded || selectedChanged || dialogClosed)
+            {
+                _accounts?.CloseDialogCommand.Execute(null);
+                IsAddAccountOpen = false;
+            }
         }
 
         if (_closeAfterAccountAdded && HasAccount)

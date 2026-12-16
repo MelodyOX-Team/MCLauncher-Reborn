@@ -161,17 +161,24 @@ public sealed class JavaServiceTests
         Is64Bit = true,
     };
 
-    internal static string? FindRealJava()
+    // 默认参数保持 JavaFact 等既有调用点兼容；minimumMajor 用来排除旧版 Java（如 Live 用例要求 Java 8+）
+    internal static string? FindRealJava(int minimumMajor = 0, CancellationToken ct = default)
     {
         var service = new JavaService(new TestLog());
         foreach (var candidate in service.EnumerateCandidates())
         {
-            if (service.Probe(candidate) is not null)
+            ct.ThrowIfCancellationRequested();
+
+            var info = service.Probe(candidate, ct);
+            // Probe 内部会把取消当作探测失败返回 null，这里补一次检查，避免把取消当成“没有 Java”。
+            ct.ThrowIfCancellationRequested();
+            if (info is not null && info.MajorVersion >= minimumMajor)
             {
                 return candidate;
             }
         }
 
+        ct.ThrowIfCancellationRequested();
         return null;
     }
 }

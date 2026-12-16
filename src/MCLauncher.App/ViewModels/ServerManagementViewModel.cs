@@ -379,27 +379,40 @@ public sealed class ServerManagementViewModel : ViewModelBase
             if (end > 1)
             {
                 var host = text[1..end];
-                return end + 1 < text.Length && text[end + 1] == ':'
-                       && int.TryParse(text[(end + 2)..], out var bracketedPort)
-                    ? (host, ClampPort(bracketedPort))
-                    : (host, 25565);
+                if (end + 1 < text.Length)
+                {
+                    // 方括号主机后要么没有内容，要么只能是 :合法端口。
+                    if (text[end + 1] != ':'
+                        || !TryParsePort(text[(end + 2)..], out var bracketedPort))
+                    {
+                        return (string.Empty, 25565);
+                    }
+
+                    return (host, bracketedPort);
+                }
+
+                return (host, 25565);
             }
         }
 
         var colon = text.LastIndexOf(':');
-        if (colon > 0 && text.IndexOf(':') == colon)
+        if (colon >= 0 && text.IndexOf(':') == colon)
         {
-            var host = text[..colon];
-            if (int.TryParse(text[(colon + 1)..], out var port))
+            // 单个冒号按 host:port 解析；主机为空或端口非法时返回空主机，由调用方提示格式错误。
+            var host = text[..colon].Trim();
+            if (host.Length == 0 || !TryParsePort(text[(colon + 1)..], out var port))
             {
-                return (host, ClampPort(port));
+                return (string.Empty, 25565);
             }
+
+            return (host, port);
         }
 
         return (text, 25565);
     }
 
-    private static int ClampPort(int port) => port is > 0 and <= 65535 ? port : 25565;
+    private static bool TryParsePort(string text, out int port) =>
+        int.TryParse(text, out port) && port is > 0 and <= 65535;
 
     private void LoadEditor(ServerRowItem? row)
     {

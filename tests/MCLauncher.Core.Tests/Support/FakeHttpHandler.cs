@@ -14,6 +14,7 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
     private readonly bool _ignoreRangeAfterProbe;
     private readonly int? _shortBodyLength;
     private readonly long? _reportedTotal;
+    private readonly bool _throwOnRequest;
 
     public FakeHttpHandler(
         string content,
@@ -24,7 +25,8 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
         int failFirstSegmentRequests = 0,
         bool ignoreRangeAfterProbe = false,
         int? shortBodyLength = null,
-        long? reportedTotal = null)
+        long? reportedTotal = null,
+        bool throwOnRequest = false)
         : this(
             Encoding.UTF8.GetBytes(content),
             supportsRange,
@@ -34,7 +36,8 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
             failFirstSegmentRequests,
             ignoreRangeAfterProbe,
             shortBodyLength,
-            reportedTotal)
+            reportedTotal,
+            throwOnRequest)
     {
     }
 
@@ -47,7 +50,8 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
         int failFirstSegmentRequests = 0,
         bool ignoreRangeAfterProbe = false,
         int? shortBodyLength = null,
-        long? reportedTotal = null)
+        long? reportedTotal = null,
+        bool throwOnRequest = false)
     {
         _content = content;
         _supportsRange = supportsRange;
@@ -58,6 +62,7 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
         _ignoreRangeAfterProbe = ignoreRangeAfterProbe;
         _shortBodyLength = shortBodyLength;
         _reportedTotal = reportedTotal;
+        _throwOnRequest = throwOnRequest;
     }
 
     private readonly object _gate = new();
@@ -69,6 +74,9 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 
     // 记录所有 Range 请求头文本，保留旧断言用
     public List<string?> RangeHeaders { get; } = new();
+
+    // 按请求顺序记录请求地址，意外请求时便于定位
+    public List<string> RequestUrls { get; } = new();
 
     // 记录每次请求的 (路径, From, To)，供分片边界/覆盖断言使用；To 为 null 表示开放区间
     public List<RangeRequestRecord> RangeRecords { get; } = new();
@@ -95,8 +103,15 @@ internal sealed class FakeHttpHandler : HttpMessageHandler
 
         lock (_gate)
         {
+            RequestUrls.Add(request.RequestUri?.ToString() ?? string.Empty);
             RangeHeaders.Add(range?.ToString());
             RangeRecords.Add(new RangeRequestRecord(path, from, to));
+        }
+
+        if (_throwOnRequest)
+        {
+            // 离线用例一收到请求就明确失败并报出地址，避免回 503 被下载器当成可重试错误反复重试/切源
+            throw new InvalidOperationException($"unexpected request: {request.RequestUri}");
         }
 
         if (requestCount <= _failFirstRequests)

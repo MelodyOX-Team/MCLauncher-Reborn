@@ -329,11 +329,13 @@ public static class ArchiveUtil
         }
     }
 
-    private static void CopyEntryToFile(
+    // 供整合包导入等自定义解压流程复用：按实际写出字节再校验一次上限。
+    internal static void CopyEntryToFile(
         ZipArchiveEntry entry,
         string target,
         bool overwrite,
-        ref long actualBytes)
+        ref long actualBytes,
+        ICollection<string>? cleanupOnFailure = null)
     {
         using var source = entry.Open();
         using var destination = new FileStream(
@@ -342,6 +344,10 @@ public static class ArchiveUtil
             FileAccess.Write,
             FileShare.None,
             81920);
+
+        // 条目已成功打开且目标文件已创建，失败时才需要登记进清理列表；
+        // entry.Open() 失败时目标文件尚未被触碰，不能误删既有同名文件。
+        cleanupOnFailure?.Add(target);
 
         var buffer = new byte[81920];
         var written = 0L;
@@ -383,7 +389,7 @@ public static class ArchiveUtil
         }
     }
 
-    private static void GuardLimits(ZipArchiveEntry entry, ref int entryCount, ref long totalBytes)
+    internal static void GuardLimits(ZipArchiveEntry entry, ref int entryCount, ref long totalBytes)
     {
         entryCount++;
         totalBytes += entry.Length;
@@ -399,7 +405,7 @@ public static class ArchiveUtil
         }
     }
 
-    private static void CleanupExtracted(IEnumerable<string> files)
+    internal static void CleanupExtracted(IEnumerable<string> files)
     {
         foreach (var path in files)
         {
